@@ -43,3 +43,14 @@
 - Commit inicial publicado: 9c268577e0898c32a3684c7c4ff917e6c3b4ccbe (chore: initialize AIOps repository).
 - Bloqueo: no hay bloqueo para repositorio; las seis etapas funcionales siguen pendientes por falta de implementación.
 - Siguiente paso: iniciar etapa 001 creando estructura y contratos conforme a P0.
+
+## 2026-11-14 19:23:32 -05:00 — protección de la rama principal
+
+- Agente: Codex; worktree principal; rama main.
+- Requerimiento: proteger main conforme al contrato del repositorio.
+- Cambio: GitHub Branch Protection activada; PR requerido, administración incluida, borrado y force push deshabilitados; sin requisito de aprobaciones porque todavía no hay equipo revisor configurado.
+- Comandos/resultados: gh api --method PUT repos/jeffersonmejia/app-personal-distribuidas/branches/main/protection — PASS; lectura posterior de la API confirmó nforce_admins=true, llow_force_pushes=false, llow_deletions=false; git status --short --branch — PASS, limpio.
+- Pruebas de aplicación: NO EJECUTADO; no hay código de aplicación.
+- Commit de esta evidencia: pendiente al registrar la entrada.
+- Bloqueos: no se detectan para creación y protección del repositorio.
+- Siguiente paso: iniciar la implementación de etapa 001 mediante PR.
