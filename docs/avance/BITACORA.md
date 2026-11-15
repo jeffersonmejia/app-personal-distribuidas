@@ -54,3 +54,15 @@
 - Commit de esta evidencia: pendiente al registrar la entrada.
 - Bloqueos: no se detectan para creación y protección del repositorio.
 - Siguiente paso: iniciar la implementación de etapa 001 mediante PR.
+
+## 2026-11-14 20:02:00 -05:00 — cierre de etapa 001
+
+- Agente: Codex; worktree `app-personal-distribuidas-etapa-001`; rama `feat/etapa-001-fundamentos`; rol integrador.
+- Etapa/requerimientos: 001 P0, fundamentos, entorno, límites y contratos.
+- Cambios: monorepo Spring Boot/React, organización hexagonal/features-first, PostgreSQL AIOps y laboratorio separados, esquema y configuración segura, contratos OpenAPI/WS versionados, scripts locales, documentación de plataforma y estructura. Se movieron las seis etapas a `etapas_aiops/` y se corrigió el índice. Estado 001 actualizado a VERIFICADO 100% (8/8); el canal Windows–executor–WSL queda pendiente en 004 y las acciones correctivas siguen deshabilitadas.
+- Archivos: `pom.xml`, `aiops/`, `compose.yaml`, `database/`, `scripts/`, `docs/arquitectura/`, `docs/avance/`, `etapas_aiops/`, `requerimientos.md`, `.gitignore`, `.gitattributes`, `redocly.yaml`, estructura `laboratorio/`, `ml/`, `observabilidad/`, `sonarqube/`, `tests/`.
+- Comandos/resultados: `mvnw -pl aiops\app -am verify` — PASS, 7/7 pruebas; intento anterior FAIL por contraseña local de `aiops_app` divergente del volumen, sincronizada desde el archivo secreto local ignorado sin imprimirla, repetición PASS. `npm run build` — PASS. `scripts/Validate-Contracts.ps1` — PASS, OpenAPI válido. `docker compose --env-file .env --file compose.yaml config --quiet` — PASS. PostgreSQL Desktop AIOps y laboratorio healthy; límites y roles cruzados observados previamente; raíz WSL2 rootless y límites efectivos verificados previamente. `git diff --cached --check` — PASS excepto aviso existente de línea vacía final en `application.yml`. Secretos locales `.env` y `.secrets/` ignorados y excluidos del commit.
+- Métricas de rendimiento/k6: NO EJECUTADO (fuera de etapa 001).
+- Commit de implementación: `243084570930b2944a2ffe78f43d5346f815be75` (`feat: establish AIOps stage 001 foundation`).
+- Bloqueo/pendencia: transporte autenticado y aislado a Recovery Executor no implementado; criterio P0 de etapa 004 permanece PENDIENTE. No se publica Docker TCP ni se entrega socket Docker al backend.
+- Siguiente paso: publicar rama, abrir PR, revisar e integrar con `main` protegida; después iniciar etapa 002.
