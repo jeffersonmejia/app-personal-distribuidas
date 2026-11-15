@@ -14,6 +14,7 @@ if ([string]::IsNullOrWhiteSpace($env:COMPOSE_PROJECT_NAME)) {
 }
 if (-not (Test-Path -LiteralPath $environmentFile) -or
     -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-bootstrap-password')) -or
+    -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-jwt-signing-key')) -or
     -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-app-password'))) {
     throw 'Missing .env. Run scripts/Initialize-LocalSecrets.ps1 first.'
 }
@@ -25,6 +26,7 @@ foreach ($line in Get-Content -LiteralPath $environmentFile) {
     [Environment]::SetEnvironmentVariable($Matches[1].Trim(), $Matches[2], 'Process')
 }
 $env:AIOPS_BOOTSTRAP_SECRET_FILE = Join-Path $repositoryRoot '.secrets\aiops-bootstrap-password'
+$env:AIOPS_JWT_SIGNING_KEY_FILE = Join-Path $repositoryRoot '.secrets\aiops-jwt-signing-key'
 
 Push-Location $repositoryRoot
 try {

@@ -1,5 +1,63 @@
 # Bitácora de avance
 
+## 2026-11-14 20:57:56 -05:00 — revisión previa a integrar PR #4
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
+- Etapa/requerimiento: 002 P0, autenticación, refresh rotativo, administración ADMIN/OPERADOR; integración protegida a `main`.
+- Revisión: PR [#4](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/4) — `MERGEABLE`, abierto hacia `main`; 2 commits (`c65fa47` implementación, `3fcc958` evidencia); cambios listados por GitHub limitados a backend, contrato, pruebas, scripts y avance. No hay reviews ni comentarios. `gh pr checks 4` — sin checks configurados/reportados; validación local reproducible registrada arriba.
+- Comandos/resultados: `mvnw -q -pl aiops\app -am verify` — PASS 19/19; `scripts/Validate-Contracts.ps1` — PASS; PostgreSQL 18.7 runtime aislado — PASS; `git diff --check` — PASS; `git status --short --branch` — limpio y sincronizado con la rama remota.
+- Métricas k6/ML: NO EJECUTADO, fuera del incremento.
+- Bloqueo: el repositorio no reportó checks automáticos para este PR; las verificaciones locales requeridas pasaron y no existe requisito de aprobación adicional configurado.
+- Siguiente paso: integrar PR #4 y después consolidar el estado de avance en el worktree integrador.
+
+## 2026-11-14 20:56:50 -05:00 — revisión previa al commit de autenticación/RBAC
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
+- Etapa/requerimiento: 002 P0; completar el incremento de autenticación AIOps y preparar revisión de integración.
+- Revisión: código, migraciones V2/V3, restricciones ADMIN, revocación de sesión, contrato OpenAPI, pruebas y exclusión de secretos local inspeccionados; archivos reales `.env` y `.secrets/` ignorados por Git.
+- Comandos/resultados finales: `mvnw -q -pl aiops\app -am verify` — PASS 19/19; `scripts/Validate-Contracts.ps1` — PASS; `git diff --check` — PASS; runtime PostgreSQL 18.7 descrito en la entrada anterior — PASS; volúmenes de ensayo retirados y PostgreSQL principal saludable.
+- Métricas k6, ML y laboratorio: NO EJECUTADO, no aplican a este incremento.
+- Commit de implementación: `c65fa47143791bf4f01f188fd85d4687af247c97` (`feat: add AIOps JWT sessions and user RBAC`); commit documental de evidencia pendiente.
+- Estado: criterios de bootstrap, login/JWT/RBAC y refresh rotativo verificados; etapa 002 50% (3/6), sin declarar terminado el proyecto.
+- Siguiente paso: crear commit semántico, abrir PR y hacer revisión final antes de integrar en `main`.
+
+## 2026-11-14 20:54:11 -05:00 — gestión ADMIN/OPERADOR y revocación de cuentas
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
+- Etapa/requerimiento: 002 P0, gestión de usuarios ADMIN/OPERADOR con RBAC; proteger último ADMIN activo y revocar sesiones cuando se desactive una cuenta.
+- Cambios: rutas contract-first `POST /api/v1/auth/users` y `DELETE /api/v1/auth/users/{userId}`; contraseñas BCrypt, eventos auditados en la transacción, bloqueo de mutaciones por fila guard, invalidación de access JWT consultando estado activo y revocación de refresh tokens al desactivar.
+- Archivos: `aiops/app/src/main/java/.../features/auth/`, `aiops/app/src/main/java/.../shared/error/ApiExceptionHandler.java`, migración `V3__serialize_user_administration.sql`, contrato OpenAPI y pruebas auth/contrato, `docs/avance/{ESTADO,CRITERIOS,DECISIONES,BITACORA}.md`.
+- Comandos/resultados: primera `mvnw -q -pl aiops\app -am verify` — FAIL porque `ApiContractsTest` esperaba el conjunto anterior de rutas; se amplió la prueba para el contrato nuevo y la repetición — PASS, 19/19 (2 contrato, 6 bootstrap, 6 sesión/RBAC, 3 correlación, 2 seguridad). `scripts/Validate-Contracts.ps1` — PASS (Redocly); `git diff --check` — PASS.
+- PostgreSQL 18.7/HTTP aislado: `scripts/Start-AIOps.ps1` — PASS, Flyway V1–V3 y Hibernate `validate`; bootstrap 201, login 200, crear ADMIN/OPERADOR 201; OPERADOR sin permiso 403; desactivar OPERADOR 200, access token revocado 401 y refresh revocado 401; desactivar primer ADMIN 200 y desactivar al único ADMIN restante 409. Estado de la cuenta seguía autenticado tras rechazo 409.
+- Limpieza: `docker compose -p app-personal-distribuidas-etapa-002-auth-tokens down -v` — PASS; quitados solo los volúmenes del worktree. `docker ps` confirmó PostgreSQL base en loopback 55432/55433.
+- Build frontend, servicios de laboratorio, flujo catálogo/pedido, caos, k6 y métricas ML: NO EJECUTADO / pendiente de su alcance.
+- Commit/hash de implementación: `c65fa47143791bf4f01f188fd85d4687af247c97` (`feat: add AIOps JWT sessions and user RBAC`); documentación pendiente de commit/PR.
+- Resultado verificable: criterios 002 de login/JWT/RBAC y refresh rotativo quedan VERIFICADOS; etapa 002 en 50% (3/6), faltan los tres criterios del laboratorio.
+- Siguiente paso: implementar Auth, Productos y Pedidos con sus bases segregadas y contratos de integración.
+
+## 2026-11-14 20:45:03 -05:00 — login JWT y refresh rotativo AIOps
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
+- Etapa/requerimiento: 002 P0, login con access JWT de 15 minutos y refresh de 7 días con rotación/revocación familiar; criterio de gestión ADMIN/OPERADOR permanece EN_PROGRESO porque falta la administración de usuarios.
+- Cambios: login, refresh, logout, `/me`, token CSRF, firma JWT local, persistencia hash del refresh y revocación familiar al detectar reutilización; contrato OpenAPI actualizado antes del consumo. Secretos de ensayo generados solo localmente.
+- Archivos: `aiops/app/pom.xml`, código auth bajo `aiops/app/src/main/java/.../features/auth/`, migración `V2__refresh_token_families.sql`, `aiops/contracts/v1/openapi.yaml`, pruebas auth y configuración/scripts locales, `docs/avance/{ESTADO,CRITERIOS,DECISIONES,BITACORA}.md`.
+- Comandos/resultados: `mvnw -q -pl aiops\app -am verify` — PASS, 17/17; `scripts/Validate-Contracts.ps1` — PASS (Redocly); `git diff --check` — PASS. `scripts/Start-AIOps.ps1` contra PostgreSQL 18.7 aislado en 55434 con API 18080 — PASS, Flyway V1/V2 y Hibernate `validate`; bootstrap 201, login 200, `/me` autenticado ADMIN, refresh 200 con token rotado; reuso del token anterior 401 y rechazo del token sustituto por revocación familiar 401.
+- Pruebas CSRF: primera llamada HTTP manual FAIL (403), porque el cliente de prueba no envió explícitamente la cookie `Secure` por HTTP; repetida con cookie/header explícitos — PASS. El fallo inicial no altera el resultado final; documenta el requisito del cliente HTTP de ensayo.
+- Limpieza/evidencia: `docker compose -p app-personal-distribuidas-etapa-002-auth-tokens down -v` — PASS; removidos solo los dos volúmenes de prueba nombrados por el worktree. `docker ps` confirmó que las instancias base siguen en loopback 55432/55433.
+- Build frontend, CRUD de usuarios, servicios de laboratorio, carga/k6 y métricas de ML: NO EJECUTADO / pendientes de su alcance.
+- Commit/hash: pendiente; cambios en revisión local sin commit ni PR todavía.
+- Bloqueo/pendencia: falta gestión administrativa de usuarios y pruebas RBAC para completar criterio de login/autorización; etapa 002 queda EN_PROGRESO (33%, 2/6).
+- Siguiente paso: implementar endpoints administrativos contract-first y probar ADMIN/OPERADOR, incluyendo protección del último ADMIN activo; luego registrar nuevo criterio antes de integrar.
+
+## 2026-11-14 20:28:29 -05:00 — consolidación posterior al merge de PR #3
+
+- Agente: Codex Backend integrador; worktree principal `app-personal-distribuidas`; rama `main`.
+- Etapa/requerimiento: 002 P0, bootstrap inicial del ADMIN AIOps.
+- Resultado: PR #3 quedó MERGED en `main`, merge commit `c5d394371667bcdf9ca17a2628d2406544f83b7d`. El checkout principal hizo `git pull --ff-only origin main` — PASS; `main...origin/main` limpio y sincronizado.
+- Commits integrados: `97e535a93767bd3590b9b68bfd903dc6ac1fa832`, `f9ea00e4b38a415320fe73b103d91caf7b5edc7d` y `4528b72` (entrada previa a merge).
+- Criterios: bootstrap único verificado; etapa 002 continúa EN_PROGRESO (17%, 1/6). Login/JWT, RBAC y refresh siguen pendientes.
+- Siguiente paso: implementar autenticación con access JWT y refresh rotativo en worktree separado; después cerrar administración de usuarios y continuar el laboratorio.
+
 ## 2026-11-14 20:27:00 -05:00 — revisión previa a integrar PR #3
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002`; rama `feat/etapa-002-aiops-auth-base`.

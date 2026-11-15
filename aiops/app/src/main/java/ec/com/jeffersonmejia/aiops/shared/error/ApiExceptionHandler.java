@@ -13,6 +13,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import ec.com.jeffersonmejia.aiops.features.auth.application.services.BootstrapAlreadyUsedException;
 import ec.com.jeffersonmejia.aiops.features.auth.application.services.BootstrapRejectedException;
 import ec.com.jeffersonmejia.aiops.features.auth.application.services.BootstrapUnavailableException;
+import ec.com.jeffersonmejia.aiops.features.auth.application.services.InvalidCredentialsException;
+import ec.com.jeffersonmejia.aiops.features.auth.application.services.InvalidRefreshTokenException;
+import ec.com.jeffersonmejia.aiops.features.auth.application.services.LastActiveAdministratorException;
+import ec.com.jeffersonmejia.aiops.features.auth.application.services.ManagedUserNotFoundException;
+import ec.com.jeffersonmejia.aiops.features.auth.application.services.UserAlreadyExistsException;
 
 import ec.com.jeffersonmejia.aiops.shared.observability.CorrelationIdFilter;
 
@@ -37,6 +42,30 @@ public class ApiExceptionHandler {
     ResponseEntity<ProblemDetail> handleBootstrapAlreadyUsed(BootstrapAlreadyUsedException exception) {
         return problem(HttpStatus.CONFLICT, "Bootstrap already used", "BOOTSTRAP_ALREADY_USED",
                 "The initial administrator has already been created.");
+    }
+
+    @ExceptionHandler(UserAlreadyExistsException.class)
+    ResponseEntity<ProblemDetail> handleUserAlreadyExists(UserAlreadyExistsException exception) {
+        return problem(HttpStatus.CONFLICT, "Username already exists", "USERNAME_ALREADY_EXISTS",
+                "A user with the supplied username already exists.");
+    }
+
+    @ExceptionHandler(ManagedUserNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleManagedUserNotFound(ManagedUserNotFoundException exception) {
+        return problem(HttpStatus.NOT_FOUND, "User not found", "USER_NOT_FOUND",
+                "The requested user does not exist.");
+    }
+
+    @ExceptionHandler(LastActiveAdministratorException.class)
+    ResponseEntity<ProblemDetail> handleLastActiveAdministrator(LastActiveAdministratorException exception) {
+        return problem(HttpStatus.CONFLICT, "Last administrator is protected", "LAST_ADMINISTRATOR_PROTECTED",
+                "The last active administrator cannot be deactivated.");
+    }
+
+    @ExceptionHandler({InvalidCredentialsException.class, InvalidRefreshTokenException.class})
+    ResponseEntity<ProblemDetail> handleInvalidAuthentication(Exception exception) {
+        return problem(HttpStatus.UNAUTHORIZED, "Authentication failed", "INVALID_AUTHENTICATION",
+                "The supplied credentials or refresh token are invalid.");
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HandlerMethodValidationException.class,

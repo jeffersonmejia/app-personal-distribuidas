@@ -8,3 +8,4 @@ spring:
 aiops:
   auth:
     bootstrap-secret-file: src/test/resources/aiops-bootstrap-test-secret
+    jwt-signing-key-file: src/test/resources/aiops-jwt-test-key

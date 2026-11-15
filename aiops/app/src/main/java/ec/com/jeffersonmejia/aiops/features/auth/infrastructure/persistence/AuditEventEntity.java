@@ -44,4 +44,17 @@ public class AuditEventEntity {
         this.correlationId = correlationId;
         this.occurredAt = occurredAt;
     }
+
+    static AuditEventEntity forUserEvent(
+            String eventType, UUID actorId, UUID subjectId, UUID correlationId, Instant occurredAt) {
+        var event = new AuditEventEntity();
+        event.id = UUID.randomUUID();
+        event.eventType = eventType;
+        event.actorType = "USER";
+        event.actorId = actorId;
+        event.subjectId = subjectId;
+        event.correlationId = correlationId;
+        event.occurredAt = occurredAt;
+        return event;
+    }
 }

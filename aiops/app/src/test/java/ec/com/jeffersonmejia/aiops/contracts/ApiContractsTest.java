@@ -18,7 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 class ApiContractsTest {
 
     @Test
-    void openApiContractPublishesOnlyImplementedBootstrapAndHealthOperations() throws IOException {
+    void openApiContractPublishesImplementedAuthenticationAndHealthOperations() throws IOException {
         var contract = findRepositoryRoot().resolve("aiops/contracts/v1/openapi.yaml");
         Map<String, Object> openApi;
         try (var input = Files.newInputStream(contract)) {
@@ -27,7 +27,10 @@ class ApiContractsTest {
 
         assertEquals("3.1.1", openApi.get("openapi"));
         var paths = (Map<String, Object>) openApi.get("paths");
-        assertThat(paths).containsOnlyKeys("/api/v1/auth/bootstrap", "/actuator/health");
+        assertThat(paths).containsOnlyKeys(
+                "/api/v1/auth/bootstrap", "/api/v1/auth/csrf", "/api/v1/auth/login",
+                "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/me",
+                "/api/v1/auth/users", "/api/v1/auth/users/{userId}", "/actuator/health");
         var authOperations = (Map<String, Object>) paths.get("/api/v1/auth/bootstrap");
         var post = (Map<String, Object>) authOperations.get("post");
         assertEquals("bootstrapAioPsAdministrator", post.get("operationId"));
@@ -38,6 +41,21 @@ class ApiContractsTest {
                     assertEquals("X-AIOps-Bootstrap-Key", parameter.get("name"));
                     assertEquals(Boolean.TRUE, parameter.get("required"));
                 });
+
+        var login = (Map<String, Object>) ((Map<String, Object>) paths.get("/api/v1/auth/login")).get("post");
+        assertEquals("loginAioPsUser", login.get("operationId"));
+        assertThat((Map<String, Object>) login.get("responses")).containsKeys("200", "400", "401", "403");
+        assertThat((java.util.List<?>) login.get("security")).isEmpty();
+        var refresh = (Map<String, Object>) ((Map<String, Object>) paths.get("/api/v1/auth/refresh")).get("post");
+        assertEquals("rotateAioPsRefreshToken", refresh.get("operationId"));
+        assertThat((Map<String, Object>) refresh.get("responses")).containsKeys("200", "401", "403");
+        var createUser = (Map<String, Object>) ((Map<String, Object>) paths.get("/api/v1/auth/users")).get("post");
+        assertEquals("createAioPsUser", createUser.get("operationId"));
+        assertThat((Map<String, Object>) createUser.get("responses")).containsKeys("201", "400", "401", "403", "409");
+        var deactivateUser = (Map<String, Object>) ((Map<String, Object>) paths
+                .get("/api/v1/auth/users/{userId}")).get("delete");
+        assertEquals("deactivateAioPsUser", deactivateUser.get("operationId"));
+        assertThat((Map<String, Object>) deactivateUser.get("responses")).containsKeys("200", "401", "403", "404", "409");
         var operations = (Map<String, Object>) paths.get("/actuator/health");
         var get = (Map<String, Object>) operations.get("get");
         assertEquals("getHealth", get.get("operationId"));
@@ -48,7 +66,7 @@ class ApiContractsTest {
         var components = (Map<String, Object>) openApi.get("components");
         assertThat((Map<String, Object>) components.get("securitySchemes")).containsKey("accessToken");
         assertThat((Map<String, Object>) components.get("schemas")).containsKeys(
-                "ApiProblem", "PageResponse", "AioPsRole");
+                "ApiProblem", "PageResponse", "AioPsRole", "CreateAioPsUserRequest", "ManagedAioPsUser");
     }
 
     @Test
