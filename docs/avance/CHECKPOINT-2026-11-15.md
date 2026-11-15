@@ -12,8 +12,8 @@
 ## Estado funcional
 
 - Etapa 001: `VERIFICADO`, 100% (8/8 criterios). La petición de reanudar desde 001 queda atendida: etapa 001 ya estaba completada; Docker abierto permite seguir con etapa 002.
-- Etapa 002: `EN_PROGRESO`, 67% (4/6 criterios). Verificados: bootstrap AIOps, login/RBAC AIOps, refresh rotativo y servicios Auth/Products/Orders con BDD segregadas.
-- Implementados: Laboratory Auth, Products y Orders. El flujo API real Auth→Products→Orders funcionó en PostgreSQL: pedido 201, replay idéntico 200, reuso de clave con distinto cuerpo 409, historial/detalle 200, producto desconocido 404; caída de Products da 503 sin persistencia y circuit breaker abre.
+- Etapa 002: `EN_PROGRESO`, 50% (3/6 criterios). Verificados: bootstrap AIOps, login/RBAC AIOps y refresh rotativo.
+- Implementados: Laboratory Auth, Products y Orders. El flujo API real Auth→Products→Orders funcionó en procesos Windows con PostgreSQL Desktop: pedido 201, replay idéntico 200, reuso de clave con distinto cuerpo 409, historial/detalle 200, producto desconocido 404; caída de Products da 503 sin persistencia y circuit breaker abre. Este resultado no verifica el despliegue de esos servicios en WSL rootless.
 - Pendientes P0 de 002: cliente React del laboratorio y sus recorridos UI; cinco mecanismos reproducibles de fallo y evidencia t0/t1/t2. No declarar etapa terminada.
 - Mantener deshabilitada toda recuperación correctiva AIOps hasta la validación del Recovery Executor/canal autenticado de etapa 004.
 
@@ -24,15 +24,17 @@
 - `OrderControllerTest` — PASS, 6/6; incluye carrera concurrente con misma clave, una orden persistida y códigos 200/201 con idéntico ID.
 - PostgreSQL aislado en 55437 confirmó bases distintas `auth_db`, `products_db`, `orders_db`, cada una con owner de servicio y Flyway v1 aplicado.
 - Readiness HTTP 200 en Auth/Products/Orders del stack 55436 (18081–18083); Auth y Orders del stack 55437 (18181,18183) también 200. Products del stack 55437 (18182) permanece detenido de forma deliberada tras la prueba de caída; Products en 18082 está healthy.
+- Ubuntu WSL rootless Engine 29.9.3 está disponible, pero sin contenedores del laboratorio. PostgreSQL en Docker Desktop solo está enlazado al loopback de Windows, inaccesible desde WSL NAT. El usuario eligió probar mirrored; WSL no pudo iniciar con `0x8007054f`, así que se quitó la configuración temporal y se restauró NAT. Consultar/habilitar `HypervisorPlatform` requiere privilegios de administrador; aún no se cambió ninguna característica de Windows.
 - `git diff --check` — PASS antes de documentar esta reanudación. Repetir luego de editar documentación.
 
 ## Próximos pasos
 
 1. Continuar desde este worktree y rama; revisar `git status` antes de cambios.
-2. Diseñar e implementar mecanismos de evaluación internos, protegidos y apagados fuera del perfil de evaluación: caída, latencia, 5xx, dependencia y CPU/RAM.
-3. Capturar para cada fallo t0 (inyección efectiva), t1 (detección), t2 (recuperación verificada), más logs/mediciones reproducibles. No confundir circuit breaker con recuperación.
-4. Mantener contratos publicados antes de que el cliente React los consuma; integrar el cliente vía el flujo Frontend previsto y probarlo en navegador.
-5. Actualizar `ESTADO.md`, `CRITERIOS.md`, `BITACORA.md` y `DECISIONES.md` al cambiar el estado; commit semántico por cambio lógico.
+2. Resolver la conectividad segura WSL→PostgreSQL localhost necesaria para desplegar los tres microservicios en Docker rootless; no abrir Docker TCP ni publicar PostgreSQL a interfaces externas. Está pendiente la autorización del usuario para verificar/cambiar `HypervisorPlatform` con privilegios elevados y reiniciar Windows si hace falta.
+3. Diseñar e implementar mecanismos de evaluación internos, protegidos y apagados fuera del perfil de evaluación: caída, latencia, 5xx, dependencia y CPU/RAM.
+4. Capturar para cada fallo t0 (inyección efectiva), t1 (detección), t2 (recuperación verificada), más logs/mediciones reproducibles. No confundir circuit breaker con recuperación.
+5. Mantener contratos publicados antes de que el cliente React los consuma; integrar el cliente vía el flujo Frontend previsto y probarlo en navegador.
+6. Actualizar `ESTADO.md`, `CRITERIOS.md`, `BITACORA.md` y `DECISIONES.md` al cambiar el estado; commit semántico por cambio lógico.
 
 ## Restricciones
 

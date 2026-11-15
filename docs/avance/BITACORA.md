@@ -353,6 +353,28 @@
 - Evidencia de flujo real Auth→Products→Orders en el stack PostgreSQL aislado: pedido 201 con total USD 25.50; reenvío idéntico 200 con el mismo ID; reutilización con cuerpo distinto 409; historial y detalle propios 200; producto desconocido 404 sin escritura. Durante parada de Products, Orders devolvió 503 y no escribió; cinco solicitudes posteriores también 503 y el siguiente rechazo por circuit breaker tardó 16 ms. El proceso Products de ese stack permanece detenido intencionalmente; el stack regular en 18082 está saludable.
 - Commit de código: `520e3ac74a133920b88272b2ca13c45cb42d9dfe` (`feat: implement laboratory orders service`).
 - Métricas k6 y escenarios de fallo con t0/t1/t2: NO EJECUTADO. Cliente React del laboratorio: NO IMPLEMENTADO; por eso el criterio del recorrido UI permanece EN_PROGRESO.
-- Estado: etapa 001 VERIFICADO, 100% (8/8). Etapa 002 EN_PROGRESO, 67% (4/6): quedó verificado el criterio de los tres servicios reales y BDD segregadas; el recorrido UI y los mecanismos de fallo siguen pendientes.
+- Estado inicial registrado: etapa 001 VERIFICADO, 100% (8/8). Se corrigió luego en la entrada 11:22:31: etapa 002 permanece en 50% (3/6), pues falta ejecutar los tres servicios como contenedores rootless WSL2 y validar su acceso PostgreSQL.
 - Bloqueos: ninguno para la implementación backend de Orders. No habilitar recuperación automática; el executor aislado pertenece a etapa 004.
 - Siguiente paso: implementar y verificar mecanismos de inyección reproducibles para los cinco fallos P0; luego conectar/validar el cliente React del laboratorio con el flujo frontend previsto.
+
+## 2026-11-15 11:22:31 -05:00 — corrección del criterio de despliegue rootless
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, ejecutar servicios del laboratorio en Docker Engine rootless de WSL2, conservando PostgreSQL Desktop en loopback.
+- Corrección: el comentario previo que movía etapa 002 a 67% contaba los servicios Windows como criterio de contenedores. La etapa exige despliegue rootless real; por ello no se verifica el criterio y el porcentaje vuelve a 50% (3/6). La implementación y pruebas Orders no se retiran.
+- Evidencia: Docker Desktop Windows Engine 29.8.0 disponible. `wsl --list --verbose` mostró Ubuntu inicialmente detenida; luego `wsl -d Ubuntu` confirmó Docker Engine 29.9.3 rootless con `docker ps` vacío. Desde WSL falló TCP a `127.0.0.1:55432/55433` y al gateway `172.25.160.1:55433`; Compose publica PostgreSQL solo en `127.0.0.1` como exige seguridad. No se expuso TCP ni se cambió configuración de red/WSL.
+- Estado de etapa 001: sigue VERIFICADO, 100% (8/8); etapa 002 EN_PROGRESO, 50% (3/6). El criterio de servicios permanece EN_PROGRESO hasta el despliegue rootless con conectividad segura a PostgreSQL; el recorrido React y los cinco fallos también siguen pendientes.
+- Próximo paso: diagnosticar por qué WSL no inicia mirrored; la consulta de `HypervisorPlatform` requiere elevación y DISM devolvió error 740. No se intentará habilitar características Windows ni reiniciar el host sin autorización expresa.
+- Commit de esta corrección documental: pendiente.
+
+## 2026-11-15 11:26:49 -05:00 — resultado y reversión de prueba WSL mirrored
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 002 P0, despliegue del laboratorio en Docker Engine rootless WSL2; el usuario eligió probar WSL mirrored para conectar a PostgreSQL Windows enlazado a loopback.
+- Cambio de entorno: se creó temporalmente `%USERPROFILE%\.wslconfig` con `[wsl2] networkingMode=mirrored`, se reinició WSL y el arranque devolvió `CreateInstance/CreateVm/ConfigureNetworking/0x8007054f`, seguido de fallback a `networkingMode=None`.
+- Reversión/estado: se quitó el archivo temporal (no existía antes) y se reinició WSL otra vez; Ubuntu volvió a la ruta NAT `default via 172.25.160.1`, Engine 29.9.3 rootless operativo y `docker ps` vacío. Docker Desktop se recuperó: los seis contenedores listados quedaron `running/healthy`, incluidos los cuatro PostgreSQL con puertos bound a 127.0.0.1:55432–55437; los procesos de Apps siguen escuchando. No se tocaron volúmenes ni secretos.
+- Diagnóstico no elevado: Windows build 26300.9974, WSL 2.7.14, kernel 6.18.33.2-2. `netsh` mostró rango TCP dinámico 1024–65535 con varias exclusiones; `Get-WindowsOptionalFeature` y DISM no pudieron leer `HypervisorPlatform` porque requieren elevación (DISM error 740). El mismo código WSL está reportado en el repositorio oficial microsoft/WSL, pero no se atribuye una causa raíz a este host sin más evidencia.
+- Seguridad: no se expuso Docker TCP ni PostgreSQL a interfaces no-loopback. La conexión WSL→127.0.0.1:55432/55433 sigue sin funcionar en NAT, así que no se lanzaron microservicios en el Engine rootless.
+- Porcentaje: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El 67% de la entrada previa se revoca: el criterio de servicios requiere contenedores rootless, aún no cumplido.
+- Siguiente paso: esperar decisión/autorización para consultar/habilitar `HypervisorPlatform` y reiniciar Windows si fuese necesario; alternativa: diseñar un túnel autenticado y limitado a PostgreSQL localhost. Luego desplegar microservicios y verificar acceso/aislamiento.
+- Commit de esta entrada documental: pendiente.
