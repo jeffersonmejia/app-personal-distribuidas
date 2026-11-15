@@ -1,5 +1,12 @@
 # Bitácora de avance
 
+## 2026-11-14 21:18:59 -05:00 — exclusión local de AGENTS.md
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Cambio solicitado: el usuario pidió dejar `AGENTS.md` ignorado por Git.
+- Resultado: se añadió `AGENTS.md` a `.gitignore`, se quitó el archivo del índice y se conservó en el worktree (`Test-Path AGENTS.md` — True; `git check-ignore -v AGENTS.md` — PASS). La eliminación del índice quedó incluida en `f0bbb2d2d5047500b5aaa97b9c03b2a724925051`; la regla `.gitignore` y este registro se comprometen en el cambio actual.
+- Riesgo de colaboración registrado: las instrucciones seguirán disponibles localmente, pero ya no llegarán a otros clones por Git.
+
 ## 2026-11-14 21:18:28 -05:00 — contrato inicial del catálogo de Productos
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
