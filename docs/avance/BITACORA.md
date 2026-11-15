@@ -311,3 +311,13 @@
 - Commit/hash pre-merge: `6a9fab71d2e4efc500b7c70b9c2899cf842e0323` (`docs: record stage 002 pre-merge review`).
 - Riesgo/conflicto anticipado: posible solapamiento en `.gitignore` y documentos de avance por los PR #5/#6; resolver conservando ambas entradas y evidencia. No usar reset ni force push.
 - Siguiente paso: confirmar hash del registro, fusionar `origin/main`, resolver y revisar conflictos, repetir `git diff --check`, y registrar resultado post-merge antes de abrir PR.
+
+## 2026-11-15 10:50 -05:00 — integración de main en etapa 002
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapas/requerimientos: 001 P0, consolidar evidencia de los PR #5/#6; 002 P0, preservar evidencia y código de Auth/Products.
+- Cambio: se integró `origin/main` (`7f48574`, PR #5/#6) en la rama. Conflictos manuales en `BITACORA.md`, `CRITERIOS.md` y `DECISIONES.md` resueltos manteniendo la evidencia de revalidación de etapa 001 y las entradas de etapa 002; estado y matriz resultante mantienen etapa 002 EN_PROGRESO (3/6 criterios verificados, 50%).
+- Hash de integración: `afb017ff8936830151ae0be9fec21cbf7da58342` (`chore: merge latest main into stage 002`). Registro previo al merge: `6a9fab71d2e4efc500b7c70b9c2899cf842e0323`.
+- Verificación: `git diff --check` — PASS antes de completar el merge; merge commit creado sin usar reset/force. `AGENTS.md` local sigue ignorado (`git check-ignore -v` confirma `.gitignore:16`). Código de aplicación no cambió en la integración; build y pruebas no se repitieron durante este merge documental.
+- Bloqueos: no detectados en la integración. Orders y flujo completo de etapa 002 continúan pendientes.
+- Siguiente paso: revisar contratos de Laboratory Auth y Products para diseñar Orders antes de implementar el consumidor.
