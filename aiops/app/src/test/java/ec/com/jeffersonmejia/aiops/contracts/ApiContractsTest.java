@@ -18,7 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 class ApiContractsTest {
 
     @Test
-    void openApiContractPublishesOnlyImplementedHealthOperation() throws IOException {
+    void openApiContractPublishesOnlyImplementedBootstrapAndHealthOperations() throws IOException {
         var contract = findRepositoryRoot().resolve("aiops/contracts/v1/openapi.yaml");
         Map<String, Object> openApi;
         try (var input = Files.newInputStream(contract)) {
@@ -27,7 +27,17 @@ class ApiContractsTest {
 
         assertEquals("3.1.1", openApi.get("openapi"));
         var paths = (Map<String, Object>) openApi.get("paths");
-        assertThat(paths).containsOnlyKeys("/actuator/health");
+        assertThat(paths).containsOnlyKeys("/api/v1/auth/bootstrap", "/actuator/health");
+        var authOperations = (Map<String, Object>) paths.get("/api/v1/auth/bootstrap");
+        var post = (Map<String, Object>) authOperations.get("post");
+        assertEquals("bootstrapAioPsAdministrator", post.get("operationId"));
+        assertThat((Map<String, Object>) post.get("responses")).containsKeys("201", "400", "403", "409", "503");
+        assertThat((java.util.List<?>) post.get("security")).isEmpty();
+        assertThat((java.util.List<Map<String, Object>>) post.get("parameters"))
+                .anySatisfy(parameter -> {
+                    assertEquals("X-AIOps-Bootstrap-Key", parameter.get("name"));
+                    assertEquals(Boolean.TRUE, parameter.get("required"));
+                });
         var operations = (Map<String, Object>) paths.get("/actuator/health");
         var get = (Map<String, Object>) operations.get("get");
         assertEquals("getHealth", get.get("operationId"));

@@ -1,5 +1,18 @@
 # Bitácora de avance
 
+## 2026-11-14 20:25:41 -05:00 — bootstrap seguro del primer administrador AIOps
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002`; rama `feat/etapa-002-aiops-auth-base`.
+- Etapa/requerimiento: 002 P0, autenticación AIOps — bootstrap único sin cuentas predeterminadas, contraseña protegida, roles backend y auditoría.
+- Cambios: endpoint contractual `POST /api/v1/auth/bootstrap`; secreto local comparado en tiempo constante, hash BCrypt, guard serializado con bloqueo pesimista, creación del ADMIN + consumo del guard + evento auditado en una transacción (`actor_type=SYSTEM_BOOTSTRAP`). Se añadió la migración Flyway y pruebas H2. Los cinco criterios restantes de etapa 002 siguen PENDIENTE.
+- Archivos: `aiops/app/src/main/java/.../features/auth/`, `aiops/app/src/main/resources/db/migration/V1__aiops_auth_foundation.sql`, `aiops/contracts/v1/openapi.yaml`, pruebas de auth, `scripts/Initialize-LocalSecrets.ps1`, `scripts/Start-AIOps.ps1`, `docs/avance/ESTADO.md`, `CRITERIOS.md`, `DECISIONES.md`.
+- Comandos/resultados: `mvnw -q -pl aiops\app -am verify` — primera ejecución FAIL por configuración de esquema de prueba; tras alinear H2/PostgreSQL, el perfil de pruebas y el fixture del secreto, PASS final 13/13 (2 contratos, 6 bootstrap incluyendo carrera concurrente, 3 correlación, 2 seguridad); `scripts/Validate-Contracts.ps1` — PASS (Redocly); `git diff --check` — PASS. La inicialización de secretos falló inicialmente en Windows PowerShell 5.1 por API aleatoria estática no disponible; se cambió a `RandomNumberGenerator.Create()` y se comprobó PASS sin imprimir valores. El primer arranque contra PostgreSQL falló por sintaxis de nombre de índice cualificado; corregida la migración, `scripts/Start-AIOps.ps1` — PASS, arranque y apagado graceful. PostgreSQL 18.7 temporal por loopback — Flyway + Hibernate `validate` PASS, salud HTTP 200, bootstrap real 201 y repetición 409 `BOOTSTRAP_ALREADY_USED`; consulta SQL: 1 usuario / 1 evento `SYSTEM_BOOTSTRAP` / guard consumido.
+- Operación local: un primer `docker compose up` desde worktree compartió el nombre de proyecto y recreó los contenedores PostgreSQL originales; se restauraron enseguida con el `.env` y secretos del worktree 001, verificando `healthy` y puertos originales 55432/55433. El script ahora deriva el nombre Compose del worktree; el proyecto temporal se apagó y se retiraron únicamente sus volúmenes identificados por etiqueta, sin tocar los volúmenes base.
+- Build frontend, pruebas de laboratorio, login/JWT/refresh y k6: NO EJECUTADO; fuera del alcance de este incremento. Rendimiento/métricas: NO EJECUTADO.
+- Commit: pendiente de crear para esta rama; no se ha abierto PR ni hecho merge.
+- Bloqueos: login JWT, gestión RBAC, refresh familiar y servicios de laboratorio todavía no existen; la etapa 002 permanece EN_PROGRESO (1/6).
+- Siguiente paso: registrar y revisar este cambio en un commit/PR; continuar con login, autorización por rol y refresh rotativo antes de servicios laboratorio.
+
 ## 2026-11-14 18:49:22 -05:00 — revisión de alcance y bloqueo
 
 - Agente: Codex; directorio de trabajo indicado por el usuario; no existe worktree ni rama Git.

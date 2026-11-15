@@ -6,11 +6,18 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $secretDirectory = Join-Path $repositoryRoot '.secrets'
 $environmentFile = Join-Path $repositoryRoot '.env'
 
-if ((Test-Path -LiteralPath $secretDirectory) -or (Test-Path -LiteralPath $environmentFile)) {
+if (Test-Path -LiteralPath $environmentFile) {
     throw 'Local secrets already exist. Preserve them and inspect the existing files before changing them.'
 }
 
-New-Item -ItemType Directory -Path $secretDirectory | Out-Null
+if (Test-Path -LiteralPath $secretDirectory) {
+    if (@(Get-ChildItem -LiteralPath $secretDirectory -Force).Count -gt 0) {
+        throw 'Local secrets already exist. Preserve them and inspect the existing files before changing them.'
+    }
+}
+else {
+    New-Item -ItemType Directory -Path $secretDirectory | Out-Null
+}
 $secretNames = @(
     'aiops-bootstrap-password',
     'aiops-app-password',
@@ -21,7 +28,14 @@ $secretNames = @(
 )
 
 function New-LocalSecret {
-    $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48)
+    $bytes = New-Object byte[] 48
+    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $generator.GetBytes($bytes)
+    }
+    finally {
+        $generator.Dispose()
+    }
     return [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 }
 
