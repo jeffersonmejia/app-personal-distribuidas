@@ -16,7 +16,7 @@ describe('laboratory API client', () => {
 
     await expect(labApi.login('operator', 'passphrase')).resolves.toEqual(session)
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit]
-    expect(String(url)).toBe('http://127.0.0.1:18081/api/v1/auth/login')
+    expect(url.pathname).toBe('/lab-api/auth/api/v1/auth/login')
     expect(new Headers(init.headers).get('X-Correlation-Id')).toMatch(/^[0-9a-f-]{36}$/i)
     expect(new Headers(init.headers).get('Authorization')).toBeNull()
     expect(init.body).toBe(JSON.stringify({ username: 'operator', password: 'passphrase' }))

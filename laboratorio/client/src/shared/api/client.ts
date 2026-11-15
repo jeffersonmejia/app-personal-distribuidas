@@ -1,9 +1,9 @@
 import type { AccessTokenResponse, ApiProblem, LabOrder, OrderPage, ProductPage } from './contracts'
 
 const origins = {
-  auth: import.meta.env.VITE_LAB_AUTH_API_URL ?? 'http://127.0.0.1:18081',
-  products: import.meta.env.VITE_LAB_PRODUCTS_API_URL ?? 'http://127.0.0.1:18082',
-  orders: import.meta.env.VITE_LAB_ORDERS_API_URL ?? 'http://127.0.0.1:18083',
+  auth: import.meta.env.VITE_LAB_AUTH_API_URL ?? (import.meta.env.DEV ? '/lab-api/auth' : 'http://127.0.0.1:18081'),
+  products: import.meta.env.VITE_LAB_PRODUCTS_API_URL ?? (import.meta.env.DEV ? '/lab-api/products' : 'http://127.0.0.1:18082'),
+  orders: import.meta.env.VITE_LAB_ORDERS_API_URL ?? (import.meta.env.DEV ? '/lab-api/orders' : 'http://127.0.0.1:18083'),
 }
 
 export class LabApiError extends Error {
@@ -35,7 +35,10 @@ async function request<T>(base: string, path: string, init: RequestInit = {}, to
 
   let response: Response
   try {
-    response = await fetch(new URL(path, `${base.replace(/\/$/, '')}/`), { ...init, headers })
+    const target = base.startsWith('/')
+      ? new URL(`${base}${path}`, window.location.origin)
+      : new URL(path, `${base.replace(/\/$/, '')}/`)
+    response = await fetch(target, { ...init, headers })
   } catch {
     throw new LabApiError('No se pudo conectar con el servicio. Intenta nuevamente.', 0)
   }
