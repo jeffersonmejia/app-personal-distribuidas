@@ -391,3 +391,24 @@
 - Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). Construir imágenes no satisface despliegue/flujo real, así que el criterio sigue pendiente.
 - Bloqueo: acceso WSL→PostgreSQL localhost; prueba mirrored fallida con `0x8007054f`. La solicitud de autorización para verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows está pendiente de respuesta.
 - Siguiente paso: una vez resuelta la red, arrancar los tres contenedores con montajes de secretos read-only, recursos acotados y publicación solo loopback; validar migraciones, healthchecks y flujo API real.
+
+## 2026-11-15 11:37:53 -05:00 — publicación para revisión backend
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Cambio: se publicó la rama de etapa 002 y se abrió PR #7 en estado Draft para revisión del incremento de Auth/Products/Orders y empaquetado rootless. El PR documenta los resultados verificables y las condiciones pendientes; no se fusionó.
+- Comandos/resultados: `git push --set-upstream origin feat/etapa-002-laboratory-services` — PASS; `gh pr create --draft --base main --head feat/etapa-002-laboratory-services` — PASS; `gh pr view` confirma #7 OPEN/Draft, base `main`. `git status --short --branch` — limpio y sincronizado con `origin`.
+- Commit de código más reciente: `27e0abab602136e76722a73494edbb6440058553`; documentación de evidencia del build: `b45085c0dc86b812ec313b2f929f67d30a763df6`.
+- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El PR es parcial y no proclama cumplimiento P0 completo.
+- Bloqueos: WSL→PostgreSQL localhost, cliente React y ensayos de fallos permanecen pendientes; no habilitar acciones correctivas.
+- Siguiente paso: obtener resultado de la prueba de red autorizada o decidir el túnel local; luego ejecutar contenedores e integrar solo tras completar las verificaciones necesarias.
+
+## 2026-11-15 11:38:57 -05:00 — confirmación de ruta de red para reanudación
+
+- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 002 P0, conectividad segura entre WSL rootless y PostgreSQL de Docker Desktop.
+- Decisión del usuario: probar WSL mirrored (opción recomendada). La prueba ya ejecutada para esta sesión devolvió `CreateInstance/CreateVm/ConfigureNetworking/0x8007054f`; se retiró el `.wslconfig` temporal y WSL volvió a NAT. No se habilitaron características de Windows ni se reinició el host.
+- Archivos: `docs/avance/BITACORA.md`, `docs/avance/CHECKPOINT-2026-11-15.md`.
+- Comandos/resultados: no se repitió el cambio de red porque el resultado de la prueba autorizada ya está registrado arriba; `git diff --check` — pendiente tras actualizar.
+- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). PR #7 sigue abierto en Draft.
+- Bloqueo: acceso WSL→PostgreSQL localhost. Verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows, si hiciera falta, requiere autorización aparte.
+- Siguiente paso: resolver conectividad segura sin publicar PostgreSQL fuera de loopback; luego desplegar y validar los tres servicios.

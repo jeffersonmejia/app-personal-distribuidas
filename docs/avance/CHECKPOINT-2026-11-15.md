@@ -6,6 +6,7 @@
 - Worktree activo: `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`.
 - Rama de trabajo: `feat/etapa-002-laboratory-services`.
 - Últimos commits de código: `520e3ac74a133920b88272b2ca13c45cb42d9dfe` (Orders) y `27e0abab602136e76722a73494edbb6440058553` (imágenes rootless).
+- PR draft #7: [implement laboratory services and rootless images](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/7); rama publicada y todavía no fusionada.
 - Docker Desktop/Engine está abierto y responde. PostgreSQL de fundamentos en 55432/55433 y stacks de etapa 002 en 55436/55437 están healthy. No eliminar contenedores ni volúmenes sin identificar explícitamente el recurso temporal.
 - `AGENTS.md` es una copia local ignorada por Git. Preservarla y nunca incluirla en commits.
 
@@ -44,3 +45,7 @@
 - No eliminar volúmenes, especialmente los de etapa 001 y las BDD de etapa 002.
 - Mantener secretos locales en `.secrets/` y `.env`; no imprimirlos ni versionarlos.
 - No alterar contratos sin revisión del agente afectado.
+
+## Reanudación de red
+
+El usuario eligió probar WSL mirrored; el intento ya ejecutado falló con `0x8007054f` y se revirtió a NAT. No se habilitaron características de Windows ni se reinició el host. La acción elevada sobre `HypervisorPlatform` permanece pendiente de autorización explícita. La etapa 002 sigue al 50% y PR #7 continúa Draft, sin merge.
