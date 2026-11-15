@@ -229,7 +229,7 @@
 - Comandos/resultados: `uv lock` — PASS, 18 paquetes; `uv export --locked --no-dev --format requirements-txt --output-file requirements-colab.txt` — PASS; `uv lock --check` — PASS; parse AST — PASS; imports numpy/onnx/onnxruntime/scikit-learn/skl2onnx — PASS en `/tmp/aiops-ml-validation-env`. Primer import en `ml/.venv` sobre `/mnt/c` — FAIL por SciPy incompleto (`scipy._lib._sparse`); entorno temporal en `/tmp` con `UV_LINK_MODE=copy` resolvió el problema.
 - Colab: el usuario aportó autorización OAuth, pero la CLI informó sesión inexistente y podó metadato local stale. La revalidación posterior de `colab status -s ml` volvió a solicitar OAuth y terminó `Aborted`. No se registró ni pidió código en la bitácora. `gcloud` no está instalado en WSL.
 - Entrenamiento, métricas ML, ONNX exportado y evaluación externa: NO EJECUTADO.
-- Commit: pendiente.
+- Commit del dashboard: `1faadcbebeebd5ad59d33c63e8aa32b91304f68d` (`feat: add AIOps Grafana overview dashboard`).
 - Bloqueo: confirmar creación de sesión CPU `ml`; runtime API/Prometheus requiere `.env` y secretos locales ausentes; evaluación P0 requiere secuencias reales de servicios aún no implementados.
 - Siguiente paso: confirmar salida de `colab new -s ml`, ejecutar script sintético en Colab CPU y revisar artefactos como desarrollo no aceptable.
 
