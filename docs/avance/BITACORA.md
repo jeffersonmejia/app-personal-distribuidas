@@ -342,3 +342,17 @@
 - Commit del contrato: `4d2faebcfa43565d6edc25cb0220382a47d0132f` (`feat: define laboratory orders API`); documentación en commit separado pendiente.
 - Estado: etapa 002 permanece EN_PROGRESO 50% (3/6 criterios verificados); Auth→catálogo verificado; crear pedido/historial y fallos siguen pendientes.
 - Siguiente paso: implementar Orders con `orders_db` y sus pruebas, siguiendo contrato y evitando llamadas REST bajo transacción.
+
+## 2026-11-15 11:17:50 -05:00 — reanudación, servicio Orders y verificación del laboratorio
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 001 (Docker disponible y revalidado) y etapa 002 P0, Orders, BDD segregadas, idempotencia, historial y correlación.
+- Cambios: se implementó el servicio Spring Boot Laboratory Orders conforme a `laboratorio/pedidos/contracts/v1/openapi.yaml`, su persistencia Flyway, validación RS256 offline, cliente REST protegido hacia Products, reintentos/circuit breaker, ownership de pedidos, snapshots monetarios y manejo de idempotencia concurrente. Se agregó al reactor Maven y un script Windows de arranque.
+- Archivos principales: `pom.xml`, `laboratorio/pedidos/`, `scripts/Start-LaboratoryOrders.ps1`.
+- Verificación: prueba dirigida `OrderControllerTest` — PASS, 6/6 incluyendo dos POST simultáneos con misma clave (una sola fila; respuestas 200 y 201 con mismo ID). `mvnw.cmd -q verify` — PASS, 35/35 (AIOps 19, Auth 5, Products 5, Orders 6). `scripts/Validate-Contracts.ps1` — PASS para los cuatro OpenAPI. `git diff --check` — PASS. PostgreSQL Docker Desktop disponible: cuatro contenedores reportados healthy; PostgreSQL aislado puerto 55437 contiene `auth_db`, `products_db`, `orders_db`, owners por servicio y migración Flyway v1 exitosa en cada base. Readiness de Auth, Products y Orders devolvió HTTP 200 en 18081–18083; Auth y Orders adicionales devolvieron 200 en 18181 y 18183. `AGENTS.md` local permanece ignorado según `.gitignore`.
+- Evidencia de flujo real Auth→Products→Orders en el stack PostgreSQL aislado: pedido 201 con total USD 25.50; reenvío idéntico 200 con el mismo ID; reutilización con cuerpo distinto 409; historial y detalle propios 200; producto desconocido 404 sin escritura. Durante parada de Products, Orders devolvió 503 y no escribió; cinco solicitudes posteriores también 503 y el siguiente rechazo por circuit breaker tardó 16 ms. El proceso Products de ese stack permanece detenido intencionalmente; el stack regular en 18082 está saludable.
+- Commit de código: `520e3ac74a133920b88272b2ca13c45cb42d9dfe` (`feat: implement laboratory orders service`).
+- Métricas k6 y escenarios de fallo con t0/t1/t2: NO EJECUTADO. Cliente React del laboratorio: NO IMPLEMENTADO; por eso el criterio del recorrido UI permanece EN_PROGRESO.
+- Estado: etapa 001 VERIFICADO, 100% (8/8). Etapa 002 EN_PROGRESO, 67% (4/6): quedó verificado el criterio de los tres servicios reales y BDD segregadas; el recorrido UI y los mecanismos de fallo siguen pendientes.
+- Bloqueos: ninguno para la implementación backend de Orders. No habilitar recuperación automática; el executor aislado pertenece a etapa 004.
+- Siguiente paso: implementar y verificar mecanismos de inyección reproducibles para los cinco fallos P0; luego conectar/validar el cliente React del laboratorio con el flujo frontend previsto.
