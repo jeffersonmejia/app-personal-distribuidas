@@ -201,8 +201,8 @@
 - Etapa/requerimiento: 001 entorno; 003 entrenamiento ML P0; criterios de avance.
 - Cambio: documentado WSL2 como puente de CLI hacia Colab, conservando Windows como entorno principal. Se establece cuenta gratuita estándar, CPU como base y ausencia de garantías de GPU/cuotas/duración; se prohíben credenciales y datos sensibles en transferencias y Git.
 - Archivos: `requerimientos.md`, `etapas_aiops/001_fundamentos_y_contratos.md`, `etapas_aiops/003_observabilidad_y_diagnostico.md`, `docs/avance/DECISIONES.md`, `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/BITACORA.md`.
-- Comandos/resultados: lectura de requerimientos y etapas 001–006 — PASS; lectura de documentación de avance — PASS; revisión de la salida pegada por el usuario — PASS, CLI instalado y sesión `ml` READY/IDLE CPU; `git diff --check` — pendiente.
+- Comandos/resultados: lectura de requerimientos y etapas 001–006 — PASS; lectura de documentación de avance — PASS; revisión de la salida pegada por el usuario — PASS, CLI instalado y sesión `ml` READY/IDLE CPU; `git diff --cached --check` — PASS.
 - Entrenamiento, métricas ML y exportación ONNX: NO EJECUTADO.
-- Commit: pendiente; no se creó commit en `main` protegida.
+- Commit del cambio: `5e8c151f7ad58ce88f5fbc823ef53cf480943f5d` (`docs: define Colab training flow for free account`), rama `docs/colab-colab-cli-training`; `main` sin modificar.
 - Bloqueo/pendencia: etapa 002 y datos/scripts de entrenamiento aún incompletos; compatibilidad y finalización del entrenamiento no verificadas. Google puede terminar o limitar el runtime gratuito.
 - Siguiente paso: completar dependencias P0, preparar script/dataset sintético o anonimizado y ejecutar en Colab con CPU como base; descargar y validar artefactos antes de integrarlos.
