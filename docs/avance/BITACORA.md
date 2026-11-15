@@ -228,3 +228,16 @@
 - Commit de implementación: `243084570930b2944a2ffe78f43d5346f815be75` (`feat: establish AIOps stage 001 foundation`).
 - Bloqueo/pendencia: transporte autenticado y aislado a Recovery Executor no implementado; criterio P0 de etapa 004 permanece PENDIENTE. No se publica Docker TCP ni se entrega socket Docker al backend.
 - Siguiente paso: publicar rama, abrir PR, revisar e integrar con `main` protegida; después iniciar etapa 002.
+# Bitácora de trabajo AIOps
+
+## 2026-11-15 10:43 -05:00 — pausa y checkpoint etapa 002
+
+- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimientos: 002 P0, laboratorio Auth/Products y preparación para Orders.
+- Cambio: se creó `docs/avance/CHECKPOINT-2026-11-15.md` con ubicación exacta, rama/HEAD, modificaciones sin commit, evidencia de pruebas/runtime conocida, desfases documentales y pasos para reanudar. Se actualizó el puntero local de `AGENTS.md`; ese archivo está ignorado por Git a petición del usuario.
+- Archivos: `docs/avance/CHECKPOINT-2026-11-15.md`, `docs/avance/BITACORA.md`; cambio local ignorado `AGENTS.md`.
+- Comandos/resultados de esta pausa: `git status --short --branch` — PASS, rama correcta; Products tiene cambios sin commit según la lista detallada en el checkpoint; `git check-ignore -v AGENTS.md` — PASS, ignorado por `.gitignore:16`. No se ejecutó build ni pruebas en esta pausa.
+- Evidencia previa resumida, aún pendiente de consolidación en CRITERIOS: `mvnw.cmd -q verify` — PASS 29/29; validación de contratos — PASS; Auth→Products con PostgreSQL aislado y JWT real — PASS según sesión anterior. Orders y flujo completo — NO EJECUTADO.
+- Commit/hash de esta pausa: pendiente; no se hizo commit.
+- Bloqueo: documentación fuente (`ESTADO.md` y `CRITERIOS.md`) está desfasada respecto a Products. La etapa 002 permanece EN_PROGRESO; se debe sincronizar la matriz con evidencia antes de continuar.
+- Siguiente paso: reanudar con el checkpoint, revisar el diff Products, actualizar estado/criterios/decisiones, registrar hashes reales y luego continuar con contrato Orders.
