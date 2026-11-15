@@ -1,0 +1,23 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:lab-auth-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+  flyway:
+    default-schema: auth
+    schemas: auth
+
+lab:
+  auth:
+    bootstrap-secret-file: src/test/resources/keys/lab-auth-bootstrap-key
+    jwt-private-key-file: src/test/resources/keys/lab-auth-private-key.pem
+    jwt-public-key-file: src/test/resources/keys/lab-auth-public-key.pem
+    jwt-issuer: laboratory-auth-test
+
+management:
+  health:
+    defaults:
+      enabled: false

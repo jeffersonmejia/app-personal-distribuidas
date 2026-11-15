@@ -27,5 +27,6 @@
 
     <modules>
         <module>aiops/app</module>
+        <module>laboratorio/auth</module>
     </modules>
 </project>
