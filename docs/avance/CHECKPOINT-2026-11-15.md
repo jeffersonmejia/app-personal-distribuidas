@@ -3,7 +3,7 @@
 ## Estado vigente — cierre de etapa 002
 
 - Etapa 001: `VERIFICADO`, 100% (8/8); etapa 002: `VERIFICADO`, 100% (6/6 criterios de etapa), según `ESTADO.md` y `CRITERIOS.md`.
-- Worktree backend: `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`, rama `feat/etapa-002-laboratory-services`; commits locales `7c0e324` (cierre/verificación backend), `fac79a0` (cliente) y `90778a5` (proxy). Rama 5 commits por delante de `origin`; no se hizo push ni merge.
+- Worktree backend: `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`, rama `feat/etapa-002-laboratory-services`; commits locales `7c0e324` (cierre/verificación backend), `fac79a0` (cliente), `90778a5` (proxy) y `af2a1d0` (documentación/checkpoint). Los cambios están locales; no se hizo push ni merge.
 - Auth/Products/Orders rootless activos en WSL mirrored, readiness UP en 18081–18083; Auth verificación aislado en 18084. PostgreSQL Docker Desktop en Windows, bind solo loopback 55436.
 - Flujo API y UI navegador real PASS. Fault runner de cinco escenarios PASS; evidencia consolidada `docs/avance/evidencias/etapa-002/fault-checks-20261115-184840Z.json`.
 - Límites explícitos: t1 no existe hasta etapa 003; el reinicio de la verificación tardó 48 478 ms y fue manual, no cumple/pretende cumplir el umbral de recuperación automática de etapa 005. CORS cross-origin para build estático quedó pendiente; Vite proxy same-origin funciona.
