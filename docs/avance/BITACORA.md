@@ -6,6 +6,7 @@
 - Cambio: eliminar `AGENTS.md` del índice Git, conservar la copia local e ignorarla; `.gitignore` y `DECISIONES.md` registran la decisión.
 - Verificación: `Test-Path AGENTS.md` — True; tras `git rm --cached`, `git check-ignore -v AGENTS.md` debe mostrar la regla; `git diff --check` — PASS.
 - Commit de evidencia de etapa 001 inmediatamente anterior: `6f135a32a74b8576a4c446088eeae055dbbffd7a`.
+- Commit del cambio: `2bec4c642f30c2a89da509aaf3d084df9bab629f` (`chore: ignore local agent instructions`).
 - Siguiente paso: revisar y confirmar el commit del cambio de exclusión; luego abrir PR de esta rama, sin push directo a `main`.
 
 ## 2026-11-15 10:25:07 -05:00 — revalidación de etapa 001 con Docker Desktop abierto
