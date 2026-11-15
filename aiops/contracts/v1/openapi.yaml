@@ -3,8 +3,8 @@ info:
   title: AIOps API
   version: 1.0.0
   description: >-
-    Contrato inicial compartido. Solo incluye el endpoint de salud de Spring Boot
-    Actuator; las rutas de producto se incorporan después de revisión de contrato.
+    Contrato AIOps versionado. Incluye salud y operaciones iniciales de bootstrap,
+    autenticación y sesión; las operaciones de producto se incorporan antes del consumo.
 servers:
   - url: http://127.0.0.1:8080
     description: Desarrollo local; el servidor se enlaza a loopback.
@@ -12,7 +12,7 @@ tags:
   - name: system
     description: Comprobaciones técnicas del servicio.
   - name: authentication
-    description: Bootstrap inicial protegido de la identidad AIOps.
+    description: Bootstrap, sesiones y administración de identidades AIOps.
 security:
   - accessToken: []
 paths:
@@ -81,6 +81,244 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ApiProblem'
+  /api/v1/auth/csrf:
+    get:
+      operationId: getCsrfToken
+      tags: [authentication]
+      summary: Obtiene el token CSRF para iniciar o renovar sesión.
+      description: >-
+        El backend establece la cookie Secure XSRF-TOKEN con el valor sin máscara. El
+        token devuelto en el cuerpo usa la protección BREACH del framework y debe
+        enviarse en el encabezado indicado. El navegador envía la cookie automáticamente.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Token CSRF temporal.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Set-Cookie:
+              description: Cookie XSRF-TOKEN con atributo Secure.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfTokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /api/v1/auth/login:
+    post:
+      operationId: loginAioPsUser
+      tags: [authentication]
+      summary: Autentica un usuario AIOps.
+      description: >-
+        Devuelve el access JWT de 15 minutos en el cuerpo y establece el refresh token
+        de 7 días únicamente en cookie HttpOnly, Secure y SameSite=Strict. El token
+        CSRF se exige también para login. No guardar el access JWT en localStorage.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Credenciales aceptadas y sesión iniciada.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Set-Cookie:
+              description: Cookie aiops_refresh HttpOnly, Secure, SameSite=Strict y duración de siete días.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessTokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/auth/refresh:
+    post:
+      operationId: rotateAioPsRefreshToken
+      tags: [authentication]
+      summary: Rota el refresh token y entrega un access JWT nuevo.
+      description: >-
+        Requiere cookie aiops_refresh y CSRF válido. Cada token se consume una sola vez;
+        detectar su reutilización revoca toda su familia. El refresh token nuevo solo se
+        envía en cookie HttpOnly, Secure y SameSite=Strict.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: aiops_refresh
+          in: cookie
+          required: true
+          description: Refresh token vigente, no legible por JavaScript.
+          schema:
+            type: string
+            minLength: 40
+            maxLength: 64
+      responses:
+        '200':
+          description: Token rotado correctamente.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Set-Cookie:
+              description: Nueva cookie aiops_refresh; sustituye la anterior.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessTokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutAioPsUser
+      tags: [authentication]
+      summary: Revoca la familia de refresh token y cierra la sesión.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: aiops_refresh
+          in: cookie
+          required: false
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Sesión cerrada y cookie refresh expirada.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Set-Cookie:
+              description: Cookie aiops_refresh expirada.
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentAioPsUser
+      tags: [authentication]
+      summary: Devuelve la identidad y rol del access JWT autenticado.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Identidad derivada del JWT verificado.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticatedUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/auth/users:
+    post:
+      operationId: createAioPsUser
+      tags: [authentication]
+      summary: Crea un usuario AIOps con rol ADMIN u OPERADOR.
+      description: Solo ADMIN puede crear usuarios. La contraseña se almacena con BCrypt; el evento se audita en la misma transacción.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAioPsUserRequest'
+      responses:
+        '201':
+          description: Usuario creado.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Location:
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedAioPsUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: El nombre de usuario ya existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+  /api/v1/auth/users/{userId}:
+    delete:
+      operationId: deactivateAioPsUser
+      tags: [authentication]
+      summary: Desactiva un usuario y revoca sus refresh tokens.
+      description: Solo ADMIN puede desactivar usuarios. Una operación serializada impide desactivar el último ADMIN activo; el cambio y su auditoría son atómicos.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Usuario desactivado; una repetición devuelve el estado actual.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedAioPsUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: El usuario no existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+        '409':
+          description: No se permite desactivar al último ADMIN activo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
   /actuator/health:
     get:
       operationId: getHealth
@@ -122,8 +360,8 @@ components:
       description: >-
         Access token de AIOps con duración de 15 minutos. Roles previstos: ADMIN
         (gestión y aprobación de operaciones críticas) y OPERADOR (supervisión y
-        ejecución de acciones seguras autorizadas). La autenticación se implementa
-        en etapa 002; todavía no hay operaciones de negocio que consuman este esquema.
+        ejecución de acciones seguras autorizadas). Las rutas de administración requieren
+        ADMIN; las rutas operativas comprobarán permisos y estado de cuenta.
   parameters:
     CorrelationId:
       name: X-Correlation-Id
@@ -133,6 +371,20 @@ components:
       schema:
         type: string
         format: uuid
+    CsrfHeader:
+      name: X-CSRF-TOKEN
+      in: header
+      required: true
+      description: Token CSRF devuelto por GET /api/v1/auth/csrf.
+      schema:
+        type: string
+    CsrfCookie:
+      name: XSRF-TOKEN
+      in: cookie
+      required: true
+      description: Cookie con valor sin máscara; el framework valida el encabezado enmascarado.
+      schema:
+        type: string
   headers:
     CorrelationId:
       description: UUID asociado a esta petición y a sus logs.
@@ -151,12 +403,18 @@ components:
             $ref: '#/components/schemas/ApiProblem'
     Unauthorized:
       description: Falta una credencial válida.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ApiProblem'
     Forbidden:
       description: El actor autenticado no tiene el permiso requerido.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
       content:
         application/problem+json:
           schema:
@@ -241,6 +499,100 @@ components:
         role:
           $ref: '#/components/schemas/AioPsRole'
       required: [id, username, role]
+      additionalProperties: false
+    CsrfTokenResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        headerName:
+          type: string
+          const: X-CSRF-TOKEN
+      required: [token, headerName]
+      additionalProperties: false
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+        password:
+          type: string
+          format: password
+          minLength: 14
+          maxLength: 72
+      required: [username, password]
+      additionalProperties: false
+    AccessTokenResponse:
+      type: object
+      description: Access token enviado al cliente; el refresh token solo se entrega en cookie.
+      properties:
+        accessToken:
+          type: string
+          description: JWT de acceso; mantener únicamente en memoria en el cliente.
+        tokenType:
+          type: string
+          const: Bearer
+        expiresInSeconds:
+          type: integer
+          const: 900
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/AioPsRole'
+      required: [accessToken, tokenType, expiresInSeconds, userId, username, role]
+      additionalProperties: false
+    AuthenticatedUser:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/AioPsRole'
+      required: [id, username, role]
+      additionalProperties: false
+    CreateAioPsUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+        password:
+          type: string
+          format: password
+          minLength: 14
+          maxLength: 72
+          description: Máximo 72 bytes UTF-8 por compatibilidad BCrypt.
+        role:
+          $ref: '#/components/schemas/AioPsRole'
+      required: [username, password, role]
+      additionalProperties: false
+    ManagedAioPsUser:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/AioPsRole'
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, username, role, active, createdAt]
       additionalProperties: false
     PageResponse:
       type: object

@@ -20,6 +20,7 @@ else {
 }
 $secretNames = @(
     'aiops-bootstrap-password',
+    'aiops-jwt-signing-key',
     'aiops-app-password',
     'laboratory-bootstrap-password',
     'auth-db-password',

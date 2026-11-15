@@ -46,6 +46,7 @@ spring:
 aiops:
   auth:
     bootstrap-secret-file: ${AIOPS_BOOTSTRAP_SECRET_FILE:.secrets/aiops-bootstrap-password}
+    jwt-signing-key-file: ${AIOPS_JWT_SIGNING_KEY_FILE:.secrets/aiops-jwt-signing-key}
   cors:
     allowed-origins: ${AIOPS_CORS_ALLOWED_ORIGINS:}
 
