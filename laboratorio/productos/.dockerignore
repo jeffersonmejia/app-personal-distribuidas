@@ -1,0 +1,5 @@
+src/test/
+target/classes/
+target/test-classes/
+target/surefire-reports/
+target/*.jar.original
