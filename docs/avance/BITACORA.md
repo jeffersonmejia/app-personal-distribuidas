@@ -216,7 +216,7 @@
 - Comandos/resultados: primer `mvnw -q -pl aiops/app -am verify` — FAIL, 3 pruebas con 404 al usar puerto de gestión separado; se retiró el puerto aparte. Repetición `mvnw -q -pl aiops/app -am verify` — PASS. `mvnw -q -pl aiops/app -am -Dtest=SecurityConfigurationTest -Dsurefire.failIfNoSpecifiedTests=false test` — PASS, 3/3. AST de `Start-Prometheus.ps1` — PASS. `git diff --check` — PASS.
 - Runtime API/scrape: NO EJECUTADO. `.env` y secretos `.secrets/aiops-app-password`, `aiops-bootstrap-password`, `aiops-jwt-signing-key` ausentes; no se inicializan ni se inventan en esta sesión. Se requiere configuración local válida alineada con PostgreSQL para demostrar scrape real.
 - Métricas/resultados ML: NO EJECUTADO; falta laboratorio/telemetría real.
-- Commit: pendiente.
+- Commit del pipeline: `bd9c6e3a44d963744ef6f9dd06cfe83981d4e484` (`feat: add synthetic ML development pipeline`).
 - Bloqueo: dependencia 002 incompleta y runtime local de API sin configuración/secrets; Grafana y pipeline ML siguen pendientes.
 - Siguiente paso: preparar pipeline ML en `ml/` y luego levantar entorno local cuando configuración/secretos reales estén disponibles; comprobar Prometheus `up` antes de crear dashboards basados en series.
 
@@ -239,5 +239,5 @@
 - Etapa/requerimiento: 003 P0, conectividad Colab CLI.
 - Comando/resultado: `wsl.exe -- bash -lc 'source "$HOME/.local/bin/env" && colab status -s ml'` — BLOQUEADO; keyring sin backend, muestra OAuth y termina `Aborted` al no recibir código. No se pudo consultar el estado remoto; no se afirma que la sesión exista o no exista.
 - Entrenamiento/métricas: NO EJECUTADO.
-- Commit: pendiente para cambios ML; último commit Prometheus `6cf98c950b675896be89d3071d1e60be34e56695`.
+- Commit ML: `bd9c6e3a44d963744ef6f9dd06cfe83981d4e484` (`feat: add synthetic ML development pipeline`); commit Prometheus `6cf98c950b675896be89d3071d1e60be34e56695`.
 - Siguiente paso: crear la sesión con `colab new -s ml` en terminal interactiva de Ubuntu WSL y compartir solo la línea READY/hardware/estado, nunca el código OAuth.
