@@ -80,11 +80,11 @@ components:
       properties:
         mode:
           type: string
-          enum: [LATENCY, HTTP_5XX]
+          enum: [LATENCY, HTTP_5XX, CPU_PRESSURE]
         durationMillis:
           type: integer
           minimum: 100
-          maximum: 60000
+          maximum: 5000
     FaultState:
       type: object
       additionalProperties: false
@@ -92,7 +92,7 @@ components:
       properties:
         mode:
           type: string
-          enum: [NONE, LATENCY, HTTP_5XX]
+          enum: [NONE, LATENCY, HTTP_5XX, CPU_PRESSURE]
         expiresAt:
           type: string
           format: date-time

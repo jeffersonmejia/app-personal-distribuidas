@@ -1,0 +1,14 @@
+{
+  "scenario": "latency",
+  "status": "PASS",
+  "t0": "2026-11-15T18:41:19.3341599+00:00",
+  "t1": null,
+  "t1Status": "NOT_AVAILABLE_STAGE_003_MONITORING_NOT_IMPLEMENTED",
+  "t2": "2026-11-15T18:41:21.3774393+00:00",
+  "elapsedMs": 2043.0,
+  "details": {
+    "configuredLatencyMs": 2000,
+    "observedRequestLatencyMs": 2018.0,
+    "catalogRecovered": true
+  }
+}

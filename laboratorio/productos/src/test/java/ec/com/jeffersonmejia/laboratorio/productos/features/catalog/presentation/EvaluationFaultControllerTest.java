@@ -87,6 +87,20 @@ class EvaluationFaultControllerTest {
         assertThat(elapsedMillis).isGreaterThanOrEqualTo(250);
     }
 
+    @Test
+    void cpuPressureIsBoundedByTheFaultWindow() throws Exception {
+        mockMvc.perform(post(PATH).header(EvaluationFaultController.KEY_HEADER, KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"CPU_PRESSURE\",\"durationMillis\":500}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("CPU_PRESSURE"));
+
+        var started = System.nanoTime();
+        mockMvc.perform(get("/api/v1/products").with(user())).andExpect(status().isOk());
+        var elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+        assertThat(elapsedMillis).isGreaterThanOrEqualTo(450).isLessThan(5_000);
+    }
+
     private static UserRequestPostProcessor user() {
         return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(
                 "laboratory-user").roles("USER");

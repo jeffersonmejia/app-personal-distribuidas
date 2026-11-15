@@ -40,6 +40,18 @@ public class EvaluationFaultInterceptor implements HandlerInterceptor {
                     "A controlled evaluation fault is active.");
             return false;
         }
+        if (fault.mode() == EvaluationFaultState.Mode.CPU_PRESSURE) {
+            var deadline = fault.expiresAt().toEpochMilli();
+            var value = 0x9E3779B97F4A7C15L;
+            while (System.currentTimeMillis() < deadline) {
+                value ^= value << 13;
+                value ^= value >>> 7;
+                value ^= value << 17;
+            }
+            if (value == 0) {
+                response.setHeader("X-Evaluation-Work", "complete");
+            }
+        }
         return true;
     }
 }

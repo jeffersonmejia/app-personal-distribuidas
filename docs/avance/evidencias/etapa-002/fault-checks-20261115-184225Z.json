@@ -1,0 +1,71 @@
+[
+  {
+    "scenario": "container-stop",
+    "status": "PASS",
+    "t0": "2026-11-15T18:41:32.2362606+00:00",
+    "t1": null,
+    "t1Status": "NOT_AVAILABLE_STAGE_003_MONITORING_NOT_IMPLEMENTED",
+    "t2": "2026-11-15T18:42:22.1446846+00:00",
+    "elapsedMs": 49908.0,
+    "details": {
+      "container": "laboratory-auth-verification",
+      "readinessRecovered": true,
+      "outageObserved": true
+    }
+  },
+  {
+    "scenario": "latency",
+    "status": "PASS",
+    "t0": "2026-11-15T18:42:22.1642881+00:00",
+    "t1": null,
+    "t1Status": "NOT_AVAILABLE_STAGE_003_MONITORING_NOT_IMPLEMENTED",
+    "t2": "2026-11-15T18:42:24.2128692+00:00",
+    "elapsedMs": 2049.0,
+    "details": {
+      "catalogRecovered": true,
+      "observedRequestLatencyMs": 2027.0,
+      "configuredLatencyMs": 2000
+    }
+  },
+  {
+    "scenario": "http-5xx",
+    "status": "PASS",
+    "t0": "2026-11-15T18:42:24.2136105+00:00",
+    "t1": null,
+    "t1Status": "NOT_AVAILABLE_STAGE_003_MONITORING_NOT_IMPLEMENTED",
+    "t2": "2026-11-15T18:42:24.3423376+00:00",
+    "elapsedMs": 129.0,
+    "details": {
+      "injectedStatus": 503,
+      "recoveredStatus": 200
+    }
+  },
+  {
+    "scenario": "dependency",
+    "status": "PASS",
+    "t0": "2026-11-15T18:42:24.3700154+00:00",
+    "t1": null,
+    "t1Status": "NOT_AVAILABLE_STAGE_003_MONITORING_NOT_IMPLEMENTED",
+    "t2": "2026-11-15T18:42:25.1093919+00:00",
+    "elapsedMs": 739.0,
+    "details": {
+      "noOrderPersisted": true,
+      "ordersResponse": 503,
+      "productDependencyRecovered": true
+    }
+  },
+  {
+    "scenario": "cpu-pressure",
+    "status": "PASS",
+    "t0": "2026-11-15T18:42:25.1097659+00:00",
+    "t1": null,
+    "t1Status": "NOT_AVAILABLE_STAGE_003_MONITORING_NOT_IMPLEMENTED",
+    "t2": "2026-11-15T18:42:25.6325674+00:00",
+    "elapsedMs": 523.0,
+    "details": {
+      "boundedWindowMs": 500,
+      "readinessRecovered": true,
+      "requestElapsedMs": 508.0
+    }
+  }
+]

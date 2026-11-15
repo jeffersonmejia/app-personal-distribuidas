@@ -7,6 +7,8 @@ server:
     connection-timeout: ${LAB_ORDERS_HTTP_CONNECTION_TIMEOUT:3s}
 
 spring:
+  config:
+    import: optional:configtree:/run/secrets/
   application:
     name: laboratory-orders
   lifecycle:

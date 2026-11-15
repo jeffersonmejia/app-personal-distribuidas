@@ -35,7 +35,8 @@ public class EvaluationFaultState {
     public enum Mode {
         NONE,
         LATENCY,
-        HTTP_5XX
+        HTTP_5XX,
+        CPU_PRESSURE
     }
 
     public record Fault(Mode mode, Instant expiresAt) {

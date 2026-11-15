@@ -1,4 +1,17 @@
-# Checkpoint de continuación — etapa 002
+# Archivo de checkpoints — etapa 002
+
+## Estado vigente — cierre de etapa 002
+
+- Etapa 001: `VERIFICADO`, 100% (8/8); etapa 002: `VERIFICADO`, 100% (6/6 criterios de etapa), según `ESTADO.md` y `CRITERIOS.md`.
+- Worktree backend: `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`, rama `feat/etapa-002-laboratory-services`; los cambios de esta sesión todavía requieren commit backend.
+- Auth/Products/Orders rootless activos en WSL mirrored, readiness UP en 18081–18083; Auth verificación aislado en 18084. PostgreSQL Docker Desktop en Windows, bind solo loopback 55436.
+- Flujo API y UI navegador real PASS. Fault runner de cinco escenarios PASS; evidencia `docs/avance/evidencias/etapa-002/fault-checks-20261115-184225Z.json`.
+- Límites explícitos: t1 no existe hasta etapa 003; el reinicio de la verificación tardó 49 908 ms y fue manual, no cumple/pretende cumplir el umbral de recuperación automática de etapa 005. CORS cross-origin para build estático quedó pendiente; Vite proxy same-origin funciona.
+- Frontend debe integrar por revisión su commit desde `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-frontend`, rama `feat/etapa-002-laboratory-client`; usuario pidió completar etapa 002, por tanto revisar antes de marcarla cerrada en el historial final.
+- Mantener `.wslconfig` mirrored, Engine rootless vivo y `.secrets/` privados. No alterar volúmenes de PostgreSQL ni tocar `AGENTS.md` (ignorado por Git).
+- Próximo trabajo después de consolidar commits/documentación: empezar etapa 003; no afirmar ciclo AIOps completo ni metas de diagnóstico/detección/recuperación.
+
+## Historial anterior (superado por el estado vigente de arriba)
 
 ## Punto actual
 

@@ -77,7 +77,7 @@ public class EvaluationFaultController {
     }
 
     record FaultRequest(@NotNull EvaluationFaultState.Mode mode,
-            @Min(100) @Max(60_000) long durationMillis) {}
+            @Min(100) @Max(5_000) long durationMillis) {}
 
     record FaultResponse(EvaluationFaultState.Mode mode, Instant expiresAt) {
         static FaultResponse from(EvaluationFaultState.Fault fault) {
