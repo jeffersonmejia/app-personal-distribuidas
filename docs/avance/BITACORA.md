@@ -48,6 +48,88 @@
 - Cambios de documentación de evidencia: `docs/avance/CRITERIOS.md`, `BITACORA.md`.
 - Siguiente paso: integrar esta evidencia mediante PR y continuar según la siguiente etapa que indique el usuario; 001 ya conserva estado VERIFICADO.
 
+## 2026-11-14 21:20:00 -05:00 — checkpoint antes de pausar
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0; pausa solicitada por el usuario para continuar mañana.
+- Cambio: creado `docs/avance/CHECKPOINT-2026-11-14.md` con branch/HEAD, estado verificable, commits locales, pruebas ejecutadas/no ejecutadas y próximos pasos ordenados. `AGENTS.md` local referencia este checkpoint.
+- Estado Git previo al checkpoint: limpio en HEAD `7331117e56545d955918ee9e7052dddd0d1dec69`; sin proceso de build/runtime activo.
+- Commit del checkpoint: `217486229b8dfbe3ab3d45c0f378441db51824cb` (`docs: add stage 002 continuation checkpoint`).
+- Siguiente paso al reanudar: implementar Products de acuerdo con el OpenAPI v1 ya versionado; Pedidos y las demás entregas de etapa 002 continúan pendientes.
+
+## 2026-11-14 21:18:59 -05:00 — exclusión local de AGENTS.md
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Cambio solicitado: el usuario pidió dejar `AGENTS.md` ignorado por Git.
+- Resultado: se añadió `AGENTS.md` a `.gitignore`, se quitó el archivo del índice y se conservó en el worktree (`Test-Path AGENTS.md` — True; `git check-ignore -v AGENTS.md` — PASS). La eliminación del índice quedó incluida en `f0bbb2d2d5047500b5aaa97b9c03b2a724925051`; la regla `.gitignore` y este registro se comprometen en el cambio actual.
+- Riesgo de colaboración registrado: las instrucciones seguirán disponibles localmente, pero ya no llegarán a otros clones por Git.
+
+## 2026-11-14 21:18:28 -05:00 — contrato inicial del catálogo de Productos
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, catálogo de Productos con autenticación local y correlación.
+- Cambio: contrato OpenAPI v1 para listar productos activos con paginación estable y consultar por UUID; incluye errores problem+json, healthcheck, UUID de correlación, bearer JWT RS256 validado con clave pública local y marcador `testData` para identificar muestras.
+- Archivo: `laboratorio/productos/contracts/v1/openapi.yaml`.
+- Comandos/resultados: `scripts/Validate-Contracts.ps1` — PASS para contratos AIOps, Laboratory Auth y Laboratory Products, sin errores; `git diff --check` — PASS.
+- Implementación del servicio, persistencia, datos de muestra y prueba con PostgreSQL: NO EJECUTADO; contrato solamente.
+- Siguiente paso: revisar contrato y luego construir Productos contra su contrato y `products_db`.
+
+## 2026-11-14 21:16:56 -05:00 — commit y verificación del contrato Laboratory Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, autenticación independiente del laboratorio.
+- Cambio: OpenAPI ahora refleja el patrón de usuario validado por login; prueba HTTP confirma rechazo 400 para username inválido y para contraseña UTF-8 que supera 72 bytes en bootstrap. Código Auth comprometido como `59e812e3734137762df8a44a1aea67b738f81950` (`feat: add independent laboratory auth service`).
+- Archivos del incremento: `pom.xml`, `laboratorio/auth/**`, `scripts/Initialize-LocalSecrets.ps1`, `scripts/Validate-Contracts.ps1`, `scripts/Generate-LaboratoryJwtKeyPair.java`, `scripts/Start-LaboratoryAuth.ps1`.
+- Comandos/resultados: `mvnw.cmd -q verify` — PASS, 24/24 (AIOps 19/19 + Laboratory Auth 5/5); `scripts/Validate-Contracts.ps1` — PASS en ambos contratos; `git diff --check` — PASS.
+- Runtime PostgreSQL 18.7 aislado y limpieza están en la entrada 21:12:20; no se repitió en esta sesión.
+- Criterio Auth/Productos/Pedidos continúa EN_PROGRESO; Productos, Pedidos y flujo integrado faltan.
+- Siguiente paso: implementar contrato y servicio Productos con base independiente y validación local de JWT RS256.
+
+## 2026-11-14 21:13:55 -05:00 — verificación del reactor Maven AIOps + Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, verificar que el nuevo módulo Auth no afecta al backend AIOps existente.
+- Comandos/resultados: `mvnw -q verify` — PASS, 23/23 (AIOps 19/19 + Laboratory Auth 4/4); `scripts/Validate-Contracts.ps1` — PASS para ambos OpenAPI sin warnings; `git diff --check` — PASS.
+- Runtime PostgreSQL 18.7 tras validación de par RSA: salud UP, bootstrap 201, login 200 y `/me` ADMIN PASS; instancias temporales limpiadas y bases originales en 55432/55433 presentes.
+- Estado del laboratorio: Auth verificado como incremento; criterio conjunto Auth/Productos/Pedidos sigue EN_PROGRESO; Productos/Pedidos aún no implementados.
+- Commit/hash: pendiente.
+- Siguiente paso: revisar diff completo y crear commit semántico para Auth; luego continuar con Productos.
+
+## 2026-11-14 21:12:20 -05:00 — revalidación y limpieza de Laboratory Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, estabilidad del servicio Auth aislado y firma JWT local.
+- Cambio adicional: validación de arranque rechaza pares RSA cuyo módulo no coincide o cuya clave tiene menos de 3072 bits; OpenAPI documenta que tokens del laboratorio no tienen revocación activa y viven hasta su expiración de 15 minutos.
+- Comandos/resultados: repetición final `mvnw -q -pl laboratorio\auth -am verify` — exit 0, 4 pruebas / 0 fallas / 0 errores; `scripts/Validate-Contracts.ps1` — PASS para AIOps y Laboratory Auth, sin warnings; `git diff --check` — PASS.
+- Runtime final contra PostgreSQL 18.7 aislado: configuración revisada y lanzada desde `scripts/Start-LaboratoryAuth.ps1`; salud UP, migración V1 aplicada, Hibernate `validate` PASS, bootstrap 201, login 200, `/me` ADMIN PASS usando la clave local RSA 3072.
+- Limpieza final: `docker compose -p app-personal-distribuidas-stage002-consolidation down -v` — PASS; se eliminaron solo los recursos del ensayo aislado. Instancias base continúan visibles en 55432/55433.
+- Commit/hash: pendiente; este incremento aún no se ha comprometido ni enviado.
+- Siguiente paso: registrar y comprometer el incremento Auth; continuar el contrato y servicio Productos en la misma etapa.
+
+## 2026-11-14 21:09:49 -05:00 — implementación inicial de Laboratory Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, servicio de identidad del laboratorio aislado de AIOps; preparar login → catálogo → pedido.
+- Cambios: módulo Spring Boot independiente `laboratorio/auth`; bootstrap de primer ADMIN de una sola vez con secreto local y auditoría; ADMIN provisiona cuentas ADMIN/USER; login emite access JWT RS256 por 15 minutos; verificación local de issuer/firma; BCrypt(12), errores RFC 9457, correlación UUID, health probes y configuración PostgreSQL/Flyway con `auth_db`/`auth_service`. Contrato OpenAPI publicado antes del consumo y validador ampliado a contratos de todos los servicios.
+- Archivos: `pom.xml`, `laboratorio/auth/{pom.xml,contracts,v1,src}`, `scripts/{Initialize-LocalSecrets,Generate-LaboratoryJwtKeyPair,Start-LaboratoryAuth,Validate-Contracts}.ps1`, fixture de par RSA de pruebas, documentos de avance.
+- Comandos/resultados: `mvnw -q -pl laboratorio\auth -am verify` — PASS, 4/4 pruebas MockMvc/H2; `scripts/Validate-Contracts.ps1` — PASS sin warnings para OpenAPI AIOps/Auth. PostgreSQL 18.7 aislado por puerto loopback 55436: Flyway V1 + Hibernate `validate` PASS; HTTP bootstrap 201, login admin 200, crear USER 201, `/me` USER válido, acceso USER a gestión 403, bootstrap repetido 409.
+- Seguridad: RSA 3072 local generado sin imprimir material; clave privada permanece en `.secrets/` ignorado; contrato indica que Products/Orders verificarán con pública y que no hay revocación antes de expirar el JWT. Sin contraseñas por defecto.
+- Limpieza: apagados solo contenedor/volumen/network del proyecto Compose del worktree; `docker ps` confirmó instancias base PostgreSQL en 55432/55433 sanas.
+- Productos, Pedidos, flujo REST, reintentos/circuit breaker, idempotencia, Docker rootless WSL y clientes React: NO IMPLEMENTADO / NO EJECUTADO.
+- Commit/hash: pendiente; cambio incremental sin commit ni PR todavía.
+- Estado: criterio agregado de los tres servicios permanece EN_PROGRESO; etapa 002 no aumenta de 50% porque Productos/Pedidos y flujo todavía faltan.
+- Siguiente paso: implementar Productos con su propia base y contrato; luego Pedidos con consulta REST tolerante a fallos e idempotencia.
+
+## 2026-11-14 20:58:45 -05:00 — consolidación posterior al merge de PR #4
+
+- Agente: Codex Backend integrador; worktree principal sincronizado `app-personal-distribuidas`; rama `main`.
+- Etapa/requerimiento: 002 P0, autenticación, sesiones, administración ADMIN/OPERADOR.
+- Resultado: PR #4 MERGED en `main` con merge commit `8e76e38b677c0659dd6fea3d9a03938b17a5567e`; `git pull --ff-only origin main` — PASS; `main...origin/main` limpio en el commit de merge.
+- Commits incluidos: `c65fa47143791bf4f01f188fd85d4687af247c97` implementación; `3fcc95839a11dc09eb632d7125774faa0188b9e7` evidencia/criterios; `1f9c8207ed742b5313a01708959be33c51112648` revisión previa al merge.
+- Evidencia: 19/19 pruebas backend PASS, OpenAPI Redocly PASS, ejecución real PostgreSQL 18.7 PASS (migraciones V1–V3, bootstrap/login, control ADMIN/OPERADOR, revocación de tokens y protección del último ADMIN). El PR no reportó checks automáticos configurados.
+- Estado: 002 EN_PROGRESO, 50% (3/6 criterios); quedan pendientes los servicios del laboratorio, flujo funcional y cinco mecanismos de fallo con recuperación verificada.
+- Siguiente paso: construir los servicios Auth, Productos y Pedidos con contratos y BDD separadas, sin habilitar acciones correctivas AIOps antes de etapa 004.
+
 ## 2026-11-14 20:57:56 -05:00 — revisión previa a integrar PR #4
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
@@ -194,3 +276,139 @@
 - Commit de implementación: `243084570930b2944a2ffe78f43d5346f815be75` (`feat: establish AIOps stage 001 foundation`).
 - Bloqueo/pendencia: transporte autenticado y aislado a Recovery Executor no implementado; criterio P0 de etapa 004 permanece PENDIENTE. No se publica Docker TCP ni se entrega socket Docker al backend.
 - Siguiente paso: publicar rama, abrir PR, revisar e integrar con `main` protegida; después iniciar etapa 002.
+## 2026-11-15 10:43 -05:00 — pausa y checkpoint etapa 002
+
+- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimientos: 002 P0, laboratorio Auth/Products y preparación para Orders.
+- Cambio: se creó `docs/avance/CHECKPOINT-2026-11-15.md` con ubicación exacta, rama/HEAD, modificaciones sin commit, evidencia de pruebas/runtime conocida, desfases documentales y pasos para reanudar. Se actualizó el puntero local de `AGENTS.md`; ese archivo está ignorado por Git a petición del usuario.
+- Archivos: `docs/avance/CHECKPOINT-2026-11-15.md`, `docs/avance/BITACORA.md`; cambio local ignorado `AGENTS.md`.
+- Comandos/resultados de esta pausa: `git status --short --branch` — PASS, rama correcta; Products tiene cambios sin commit según la lista detallada en el checkpoint; `git check-ignore -v AGENTS.md` — PASS, ignorado por `.gitignore:16`. No se ejecutó build ni pruebas en esta pausa.
+- Evidencia previa resumida, aún pendiente de consolidación en CRITERIOS: `mvnw.cmd -q verify` — PASS 29/29; validación de contratos — PASS; Auth→Products con PostgreSQL aislado y JWT real — PASS según sesión anterior. Orders y flujo completo — NO EJECUTADO.
+- Commit/hash de esta pausa: pendiente; no se hizo commit.
+- Bloqueo: documentación fuente (`ESTADO.md` y `CRITERIOS.md`) está desfasada respecto a Products. La etapa 002 permanece EN_PROGRESO; se debe sincronizar la matriz con evidencia antes de continuar.
+- Siguiente paso: reanudar con el checkpoint, revisar el diff Products, actualizar estado/criterios/decisiones, registrar hashes reales y luego continuar con contrato Orders.
+
+## 2026-11-15 10:46 -05:00 — verificación y documentación de Products
+
+- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimientos: 002 P0, servicio real Products y primer tramo del flujo Auth → catálogo.
+- Cambios: se actualizó `ESTADO.md` para orientar el siguiente paso a Orders; `CRITERIOS.md` refleja que Products funciona, sin marcar completo el flujo ni la etapa; `DECISIONES.md` registra el contrato técnico del catálogo. La implementación Products y su ajuste OpenAPI siguen pendientes de commit separado.
+- Archivos documentales: `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/DECISIONES.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: `mvnw.cmd -q verify` — PASS (exit 0); informes Surefire: AIOps 19/19 (ApiContracts 2, Bootstrap 6, Session/RBAC 6, Correlation 3, Security 2), Laboratory Auth 5/5, Laboratory Products 5/5; total 29/29. `scripts/Validate-Contracts.ps1` — PASS para AIOps, Auth y Products. Runtime PostgreSQL/Auth→Products — evidencia PASS de sesión previa, resumida en checkpoint; no se volvió a ejecutar runtime en esta sesión.
+- Métricas: no se ejecutaron k6 ni escenarios de fallo; no hay evidencia de Orders.
+- Commit funcional Products: `4cfe3492615afe0169ab21781b6bfc56ba08f7da` (`feat: add laboratory products service`). Commit de checkpoint anterior: `922d88dba2fad61a9f84dd0caad2b82331fe70a7`.
+- Bloqueo/pendencia: Orders, `orders_db`, idempotencia/historial y extremo a extremo siguen sin implementar. Etapa 002 sigue 50% (3/6 criterios verificados).
+- Siguiente paso: guardar este registro y el estado/matriz/decisión en commit documental, luego continuar con el contrato OpenAPI de Orders.
+
+## 2026-11-15 10:49 -05:00 — preparación de integración de main
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimientos: preparación de integración de cambios P0 de etapa 002 con los PR #5/#6 ya fusionados en `main`.
+- Cambio: se registró la revisión previa a integrar `origin/main` (`7f48574`, incluye PR #5/#6). La rama local contiene Products en `4cfe349` y sus documentos en `c8d7cc0`; el HEAD esperado de la rama antes de integrar es `c8d7cc0`. Se preservará `AGENTS.md` local e ignorado.
+- Archivos: esta entrada en `docs/avance/BITACORA.md`; la entrada debe incluir el hash de este registro y el resultado real de la integración después de ejecutarla.
+- Revisión previa: `git status --short --branch` — PASS, limpio antes de esta edición; `git log --graph --all` confirmó la divergencia; no se ha ejecutado aún `git merge`.
+- Pruebas/métricas: no aplica a la preparación de merge; Productos tiene evidencia 29/29 y validación de contratos registrada en la entrada anterior.
+- Commit/hash pre-merge: `6a9fab71d2e4efc500b7c70b9c2899cf842e0323` (`docs: record stage 002 pre-merge review`).
+- Riesgo/conflicto anticipado: posible solapamiento en `.gitignore` y documentos de avance por los PR #5/#6; resolver conservando ambas entradas y evidencia. No usar reset ni force push.
+- Siguiente paso: confirmar hash del registro, fusionar `origin/main`, resolver y revisar conflictos, repetir `git diff --check`, y registrar resultado post-merge antes de abrir PR.
+
+## 2026-11-15 10:50 -05:00 — integración de main en etapa 002
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapas/requerimientos: 001 P0, consolidar evidencia de los PR #5/#6; 002 P0, preservar evidencia y código de Auth/Products.
+- Cambio: se integró `origin/main` (`7f48574`, PR #5/#6) en la rama. Conflictos manuales en `BITACORA.md`, `CRITERIOS.md` y `DECISIONES.md` resueltos manteniendo la evidencia de revalidación de etapa 001 y las entradas de etapa 002; estado y matriz resultante mantienen etapa 002 EN_PROGRESO (3/6 criterios verificados, 50%).
+- Hash de integración: `afb017ff8936830151ae0be9fec21cbf7da58342` (`chore: merge latest main into stage 002`). Registro previo al merge: `6a9fab71d2e4efc500b7c70b9c2899cf842e0323`.
+- Verificación: `git diff --check` — PASS antes de completar el merge; merge commit creado sin usar reset/force. `AGENTS.md` local sigue ignorado (`git check-ignore -v` confirma `.gitignore:16`). Código de aplicación no cambió en la integración; build y pruebas no se repitieron durante este merge documental.
+- Bloqueos: no detectados en la integración. Orders y flujo completo de etapa 002 continúan pendientes.
+- Siguiente paso: revisar contratos de Laboratory Auth y Products para diseñar Orders antes de implementar el consumidor.
+
+## 2026-11-15 10:50 -05:00 — revisión documental posterior a integrar main
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapas/requerimientos: 001 y 002, consolidación de criterios de etapa 001 con evidencia de Products.
+- Resultado: `BITACORA.md` conserva los registros previos de etapa 001 (PR #5/#6) y etapa 002; `CRITERIOS.md` contiene el nuevo resultado Products y la evidencia de Docker/PostgreSQL de 001; `DECISIONES.md` conserva la política local de `AGENTS.md` y las decisiones de Auth/Products. `ESTADO.md` informa 001 VERIFIED y 002 EN_PROGRESO 50% (3/6).
+- Integración: `git diff --check` — PASS; merge commit `afb017ff8936830151ae0be9fec21cbf7da58342`. El registro pre-merge es `6a9fab71d2e4efc500b7c70b9c2899cf842e0323`.
+- Build/pruebas de aplicación: NO EJECUTADOS durante la resolución porque el merge solo combinó documentación; la verificación de código 29/29 está registrada en 10:46.
+- Siguiente paso: iniciar contrato de Orders desde claims confirmados del JWT (`uid`, `sub`, `role`/`roles`) y contrato real de Products; no abrir una transacción DB durante la llamada REST.
+
+## 2026-11-15 10:52 -05:00 — contrato OpenAPI de Laboratory Orders
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, pedido válido contra Products, idempotencia por usuario y pedido/historial privados.
+- Cambio: se creó `laboratorio/pedidos/contracts/v1/openapi.yaml`: POST idempotente, GET de historial paginado y detalle con ownership; captura de snapshot de producto; correlación, errores para producto no disponible/clave en conflicto/dependencia caída y endpoints Actuator. El actor procede de `uid` UUID de JWT RS256; `sub` es username normalizado.
+- Decisiones de flujo: validar todos los productos por REST fuera de una transacción local; persistir orden/items solo al completar validación; la dependencia caída no deja una orden; mismo usuario+clave+payload devuelve el resultado previo y la misma clave con payload distinto es 409.
+- Comandos/resultados: primera ejecución de `scripts/Validate-Contracts.ps1` — FAIL por `responses` indentadas dentro de `schemas`; se corrigió la estructura OpenAPI. Repetición — PASS para AIOps, Auth, Orders y Products. `git diff --check` — PASS antes del commit.
+- API/runtime/tests de Orders: NO EJECUTADO; solo existe contrato. La integración React deberá revisar el contrato antes de consumirlo.
+- Commit del contrato: `4d2faebcfa43565d6edc25cb0220382a47d0132f` (`feat: define laboratory orders API`); documentación en commit separado pendiente.
+- Estado: etapa 002 permanece EN_PROGRESO 50% (3/6 criterios verificados); Auth→catálogo verificado; crear pedido/historial y fallos siguen pendientes.
+- Siguiente paso: implementar Orders con `orders_db` y sus pruebas, siguiendo contrato y evitando llamadas REST bajo transacción.
+
+## 2026-11-15 11:17:50 -05:00 — reanudación, servicio Orders y verificación del laboratorio
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 001 (Docker disponible y revalidado) y etapa 002 P0, Orders, BDD segregadas, idempotencia, historial y correlación.
+- Cambios: se implementó el servicio Spring Boot Laboratory Orders conforme a `laboratorio/pedidos/contracts/v1/openapi.yaml`, su persistencia Flyway, validación RS256 offline, cliente REST protegido hacia Products, reintentos/circuit breaker, ownership de pedidos, snapshots monetarios y manejo de idempotencia concurrente. Se agregó al reactor Maven y un script Windows de arranque.
+- Archivos principales: `pom.xml`, `laboratorio/pedidos/`, `scripts/Start-LaboratoryOrders.ps1`.
+- Verificación: prueba dirigida `OrderControllerTest` — PASS, 6/6 incluyendo dos POST simultáneos con misma clave (una sola fila; respuestas 200 y 201 con mismo ID). `mvnw.cmd -q verify` — PASS, 35/35 (AIOps 19, Auth 5, Products 5, Orders 6). `scripts/Validate-Contracts.ps1` — PASS para los cuatro OpenAPI. `git diff --check` — PASS. PostgreSQL Docker Desktop disponible: cuatro contenedores reportados healthy; PostgreSQL aislado puerto 55437 contiene `auth_db`, `products_db`, `orders_db`, owners por servicio y migración Flyway v1 exitosa en cada base. Readiness de Auth, Products y Orders devolvió HTTP 200 en 18081–18083; Auth y Orders adicionales devolvieron 200 en 18181 y 18183. `AGENTS.md` local permanece ignorado según `.gitignore`.
+- Evidencia de flujo real Auth→Products→Orders en el stack PostgreSQL aislado: pedido 201 con total USD 25.50; reenvío idéntico 200 con el mismo ID; reutilización con cuerpo distinto 409; historial y detalle propios 200; producto desconocido 404 sin escritura. Durante parada de Products, Orders devolvió 503 y no escribió; cinco solicitudes posteriores también 503 y el siguiente rechazo por circuit breaker tardó 16 ms. El proceso Products de ese stack permanece detenido intencionalmente; el stack regular en 18082 está saludable.
+- Commit de código: `520e3ac74a133920b88272b2ca13c45cb42d9dfe` (`feat: implement laboratory orders service`).
+- Métricas k6 y escenarios de fallo con t0/t1/t2: NO EJECUTADO. Cliente React del laboratorio: NO IMPLEMENTADO; por eso el criterio del recorrido UI permanece EN_PROGRESO.
+- Estado inicial registrado: etapa 001 VERIFICADO, 100% (8/8). Se corrigió luego en la entrada 11:22:31: etapa 002 permanece en 50% (3/6), pues falta ejecutar los tres servicios como contenedores rootless WSL2 y validar su acceso PostgreSQL.
+- Bloqueos: ninguno para la implementación backend de Orders. No habilitar recuperación automática; el executor aislado pertenece a etapa 004.
+- Siguiente paso: implementar y verificar mecanismos de inyección reproducibles para los cinco fallos P0; luego conectar/validar el cliente React del laboratorio con el flujo frontend previsto.
+
+## 2026-11-15 11:22:31 -05:00 — corrección del criterio de despliegue rootless
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, ejecutar servicios del laboratorio en Docker Engine rootless de WSL2, conservando PostgreSQL Desktop en loopback.
+- Corrección: el comentario previo que movía etapa 002 a 67% contaba los servicios Windows como criterio de contenedores. La etapa exige despliegue rootless real; por ello no se verifica el criterio y el porcentaje vuelve a 50% (3/6). La implementación y pruebas Orders no se retiran.
+- Evidencia: Docker Desktop Windows Engine 29.8.0 disponible. `wsl --list --verbose` mostró Ubuntu inicialmente detenida; luego `wsl -d Ubuntu` confirmó Docker Engine 29.9.3 rootless con `docker ps` vacío. Desde WSL falló TCP a `127.0.0.1:55432/55433` y al gateway `172.25.160.1:55433`; Compose publica PostgreSQL solo en `127.0.0.1` como exige seguridad. No se expuso TCP ni se cambió configuración de red/WSL.
+- Estado de etapa 001: sigue VERIFICADO, 100% (8/8); etapa 002 EN_PROGRESO, 50% (3/6). El criterio de servicios permanece EN_PROGRESO hasta el despliegue rootless con conectividad segura a PostgreSQL; el recorrido React y los cinco fallos también siguen pendientes.
+- Próximo paso: diagnosticar por qué WSL no inicia mirrored; la consulta de `HypervisorPlatform` requiere elevación y DISM devolvió error 740. No se intentará habilitar características Windows ni reiniciar el host sin autorización expresa.
+- Commit de esta corrección documental: pendiente.
+
+## 2026-11-15 11:26:49 -05:00 — resultado y reversión de prueba WSL mirrored
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 002 P0, despliegue del laboratorio en Docker Engine rootless WSL2; el usuario eligió probar WSL mirrored para conectar a PostgreSQL Windows enlazado a loopback.
+- Cambio de entorno: se creó temporalmente `%USERPROFILE%\.wslconfig` con `[wsl2] networkingMode=mirrored`, se reinició WSL y el arranque devolvió `CreateInstance/CreateVm/ConfigureNetworking/0x8007054f`, seguido de fallback a `networkingMode=None`.
+- Reversión/estado: se quitó el archivo temporal (no existía antes) y se reinició WSL otra vez; Ubuntu volvió a la ruta NAT `default via 172.25.160.1`, Engine 29.9.3 rootless operativo y `docker ps` vacío. Docker Desktop se recuperó: los seis contenedores listados quedaron `running/healthy`, incluidos los cuatro PostgreSQL con puertos bound a 127.0.0.1:55432–55437; los procesos de Apps siguen escuchando. No se tocaron volúmenes ni secretos.
+- Diagnóstico no elevado: Windows build 26300.9974, WSL 2.7.14, kernel 6.18.33.2-2. `netsh` mostró rango TCP dinámico 1024–65535 con varias exclusiones; `Get-WindowsOptionalFeature` y DISM no pudieron leer `HypervisorPlatform` porque requieren elevación (DISM error 740). El mismo código WSL está reportado en el repositorio oficial microsoft/WSL, pero no se atribuye una causa raíz a este host sin más evidencia.
+- Seguridad: no se expuso Docker TCP ni PostgreSQL a interfaces no-loopback. La conexión WSL→127.0.0.1:55432/55433 sigue sin funcionar en NAT, así que no se lanzaron microservicios en el Engine rootless.
+- Porcentaje: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El 67% de la entrada previa se revoca: el criterio de servicios requiere contenedores rootless, aún no cumplido.
+- Siguiente paso: esperar decisión/autorización para consultar/habilitar `HypervisorPlatform` y reiniciar Windows si fuese necesario; alternativa: diseñar un túnel autenticado y limitado a PostgreSQL localhost. Luego desplegar microservicios y verificar acceso/aislamiento.
+- Commit de esta entrada documental: pendiente.
+
+## 2026-11-15 11:33:41 -05:00 — empaquetado rootless de los servicios del laboratorio
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 002 P0, preparar Auth/Products/Orders para ejecución bajo Docker Engine rootless WSL2 sin incluir secretos en imágenes.
+- Cambios: Dockerfile por servicio con Eclipse Temurin JRE 25 Noble, usuario 10001, app JAR copiado con ownership no privilegiado, bind de servidor a la interfaz del contenedor, healthcheck Actuator readiness y `.dockerignore` para excluir clases/pruebas. Se añadió `scripts/Build-LaboratoryImages.ps1`, que llama solo el Engine rootless de Ubuntu WSL y convierte rutas Windows a `/mnt/<drive>/...`.
+- Archivos: `laboratorio/{auth,productos,pedidos}/Dockerfile`, `.dockerignore` respectivos, `scripts/Build-LaboratoryImages.ps1`.
+- Verificación: parser PowerShell — PASS; `git diff --check` — PASS; `scripts/Build-LaboratoryImages.ps1` — PASS, imágenes `app-personal-distribuidas/laboratory-{auth,products,orders}:local` construidas en Docker rootless 29.9.3. La primera ejecución falló por separadores de ruta Windows al pasar a `wslpath`; se corrigió a rutas con `/` y la repetición construyó las tres. `docker image inspect` confirmó USER `10001:10001`, healthcheck de readiness y puertos 18081/18082/18083. `docker run --rm --read-only --tmpfs /tmp ... sh -c 'id -u; id -g'` — PASS para cada imagen, salida `10001`/`10001`.
+- No se arrancaron apps dentro de contenedores: WSL NAT no conecta a PostgreSQL Desktop en loopback. No se ejecutó suite adicional; el reactor verificado previamente permanece 35/35. No hubo k6 ni ensayos t0/t1/t2.
+- Commit de implementación: `27e0abab602136e76722a73494edbb6440058553` (`feat: package laboratory services as rootless images`).
+- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). Construir imágenes no satisface despliegue/flujo real, así que el criterio sigue pendiente.
+- Bloqueo: acceso WSL→PostgreSQL localhost; prueba mirrored fallida con `0x8007054f`. La solicitud de autorización para verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows está pendiente de respuesta.
+- Siguiente paso: una vez resuelta la red, arrancar los tres contenedores con montajes de secretos read-only, recursos acotados y publicación solo loopback; validar migraciones, healthchecks y flujo API real.
+
+## 2026-11-15 11:37:53 -05:00 — publicación para revisión backend
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Cambio: se publicó la rama de etapa 002 y se abrió PR #7 en estado Draft para revisión del incremento de Auth/Products/Orders y empaquetado rootless. El PR documenta los resultados verificables y las condiciones pendientes; no se fusionó.
+- Comandos/resultados: `git push --set-upstream origin feat/etapa-002-laboratory-services` — PASS; `gh pr create --draft --base main --head feat/etapa-002-laboratory-services` — PASS; `gh pr view` confirma #7 OPEN/Draft, base `main`. `git status --short --branch` — limpio y sincronizado con `origin`.
+- Commit de código más reciente: `27e0abab602136e76722a73494edbb6440058553`; documentación de evidencia del build: `b45085c0dc86b812ec313b2f929f67d30a763df6`.
+- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El PR es parcial y no proclama cumplimiento P0 completo.
+- Bloqueos: WSL→PostgreSQL localhost, cliente React y ensayos de fallos permanecen pendientes; no habilitar acciones correctivas.
+- Siguiente paso: obtener resultado de la prueba de red autorizada o decidir el túnel local; luego ejecutar contenedores e integrar solo tras completar las verificaciones necesarias.
+
+## 2026-11-15 11:38:57 -05:00 — confirmación de ruta de red para reanudación
+
+- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 002 P0, conectividad segura entre WSL rootless y PostgreSQL de Docker Desktop.
+- Decisión del usuario: probar WSL mirrored (opción recomendada). La prueba ya ejecutada para esta sesión devolvió `CreateInstance/CreateVm/ConfigureNetworking/0x8007054f`; se retiró el `.wslconfig` temporal y WSL volvió a NAT. No se habilitaron características de Windows ni se reinició el host.
+- Archivos: `docs/avance/BITACORA.md`, `docs/avance/CHECKPOINT-2026-11-15.md`.
+- Comandos/resultados: no se repitió el cambio de red porque el resultado de la prueba autorizada ya está registrado arriba; `git diff --check` — pendiente tras actualizar.
+- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). PR #7 sigue abierto en Draft.
+- Bloqueo: acceso WSL→PostgreSQL localhost. Verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows, si hiciera falta, requiere autorización aparte.
+- Siguiente paso: resolver conectividad segura sin publicar PostgreSQL fuera de loopback; luego desplegar y validar los tres servicios.

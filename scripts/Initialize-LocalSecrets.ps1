@@ -23,6 +23,7 @@ $secretNames = @(
     'aiops-jwt-signing-key',
     'aiops-app-password',
     'laboratory-bootstrap-password',
+    'laboratory-auth-bootstrap-key',
     'auth-db-password',
     'products-db-password',
     'orders-db-password'
@@ -50,6 +51,13 @@ foreach ($secretName in $secretNames) {
         [System.Text.UTF8Encoding]::new($false))
 }
 
+$privateKeyPath = Join-Path $secretDirectory 'laboratory-auth-private-key.pem'
+$publicKeyPath = Join-Path $secretDirectory 'laboratory-auth-public-key.pem'
+& java (Join-Path $PSScriptRoot 'Generate-LaboratoryJwtKeyPair.java') $privateKeyPath $publicKeyPath
+if ($LASTEXITCODE -ne 0) {
+    throw 'Laboratory JWT key generation failed.'
+}
+
 $environmentLines = @(
     'AIOPS_SERVER_ADDRESS=127.0.0.1',
     'AIOPS_SERVER_PORT=8080',
@@ -62,7 +70,19 @@ $environmentLines = @(
     'AIOPS_DB_VALIDATION_TIMEOUT_MS=2000',
     'AIOPS_CORS_ALLOWED_ORIGINS=',
     'AIOPS_HTTP_CONNECTION_TIMEOUT=3s',
-    'AIOPS_SHUTDOWN_TIMEOUT=20s'
+    'AIOPS_SHUTDOWN_TIMEOUT=20s',
+    'LAB_AUTH_SERVER_ADDRESS=127.0.0.1',
+    'LAB_AUTH_SERVER_PORT=18081',
+    'LAB_AUTH_DB_URL=jdbc:postgresql://127.0.0.1:55433/auth_db?connectTimeout=3&socketTimeout=5',
+    'LAB_AUTH_DB_USERNAME=auth_service',
+    "LAB_AUTH_DB_PASSWORD=$($secretValues['auth-db-password'])",
+    'LAB_AUTH_DB_POOL_MAX=10',
+    'LAB_AUTH_DB_POOL_MIN_IDLE=1',
+    'LAB_AUTH_DB_CONNECTION_TIMEOUT_MS=3000',
+    'LAB_AUTH_DB_VALIDATION_TIMEOUT_MS=2000',
+    'LAB_AUTH_BOOTSTRAP_SECRET_FILE=.secrets/laboratory-auth-bootstrap-key',
+    'LAB_AUTH_JWT_PRIVATE_KEY_FILE=.secrets/laboratory-auth-private-key.pem',
+    'LAB_AUTH_JWT_PUBLIC_KEY_FILE=.secrets/laboratory-auth-public-key.pem'
 )
 [System.IO.File]::WriteAllLines($environmentFile, $environmentLines, [System.Text.UTF8Encoding]::new($false))
 Write-Output 'Created ignored local credentials. Values were not printed.'

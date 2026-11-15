@@ -1,0 +1,82 @@
+server:
+  address: ${LAB_ORDERS_SERVER_ADDRESS:127.0.0.1}
+  port: ${LAB_ORDERS_SERVER_PORT:18083}
+  shutdown: graceful
+  forward-headers-strategy: none
+  tomcat:
+    connection-timeout: ${LAB_ORDERS_HTTP_CONNECTION_TIMEOUT:3s}
+
+spring:
+  application:
+    name: laboratory-orders
+  lifecycle:
+    timeout-per-shutdown-phase: ${LAB_ORDERS_SHUTDOWN_TIMEOUT:20s}
+  datasource:
+    url: ${LAB_ORDERS_DB_URL:jdbc:postgresql://127.0.0.1:55433/orders_db?connectTimeout=3&socketTimeout=5}
+    username: ${LAB_ORDERS_DB_USERNAME:orders_service}
+    password: ${LAB_ORDERS_DB_PASSWORD:}
+    hikari:
+      pool-name: laboratory-orders-hikari
+      maximum-pool-size: ${LAB_ORDERS_DB_POOL_MAX:10}
+      minimum-idle: ${LAB_ORDERS_DB_POOL_MIN_IDLE:1}
+      connection-timeout: ${LAB_ORDERS_DB_CONNECTION_TIMEOUT_MS:3000}
+      validation-timeout: ${LAB_ORDERS_DB_VALIDATION_TIMEOUT_MS:2000}
+      idle-timeout: ${LAB_ORDERS_DB_IDLE_TIMEOUT_MS:600000}
+      max-lifetime: ${LAB_ORDERS_DB_MAX_LIFETIME_MS:1800000}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        default_schema: orders
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    clean-disabled: true
+    default-schema: orders
+    schemas: orders
+    create-schemas: true
+  mvc:
+    problemdetails:
+      enabled: true
+
+lab:
+  orders:
+    jwt-public-key-file: ${LAB_ORDERS_JWT_PUBLIC_KEY_FILE:.secrets/laboratory-auth-public-key.pem}
+    jwt-issuer: ${LAB_ORDERS_JWT_ISSUER:laboratory-auth}
+    cors-allowed-origins: ${LAB_ORDERS_CORS_ALLOWED_ORIGINS:}
+    products:
+      base-url: ${LAB_ORDERS_PRODUCTS_BASE_URL:http://127.0.0.1:18082}
+      connect-timeout: ${LAB_ORDERS_PRODUCTS_CONNECT_TIMEOUT:2s}
+      read-timeout: ${LAB_ORDERS_PRODUCTS_READ_TIMEOUT:3s}
+      retry:
+        max-attempts: ${LAB_ORDERS_PRODUCTS_MAX_ATTEMPTS:4}
+        wait-millis: ${LAB_ORDERS_PRODUCTS_RETRY_WAIT_MS:200}
+      circuit-breaker:
+        window-size: ${LAB_ORDERS_PRODUCTS_CB_WINDOW_SIZE:10}
+        minimum-calls: ${LAB_ORDERS_PRODUCTS_CB_MINIMUM_CALLS:5}
+        failure-rate-percent: ${LAB_ORDERS_PRODUCTS_CB_FAILURE_RATE_PERCENT:50}
+        open-state-seconds: ${LAB_ORDERS_PRODUCTS_CB_OPEN_STATE_SECONDS:10}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  health:
+    defaults:
+      enabled: true
+
+logging:
+  structured:
+    format:
+      console: logstash
