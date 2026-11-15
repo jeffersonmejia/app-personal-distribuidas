@@ -251,7 +251,7 @@
 - Comandos/resultados: `ConvertFrom-Json` y validación de 6 paneles/`refresh=3s` — PASS; `git diff --check` — PASS.
 - Import Grafana, datasource, consultas y métricas runtime: NO EJECUTADO; API y Prometheus no corren en este worktree.
 - Métricas/ML: NO EJECUTADO.
-- Commit: pendiente.
+- Commit: `e226e63dd67e2e17a7a2477693200da2cdf55e90` (`fix: parameterize Prometheus AIOps scrape port`).
 - Bloqueos: faltan `.env`/secretos locales para iniciar API; Colab CLI solicita OAuth por keyring sin backend y el estado remoto no se verificó.
 - Siguiente paso: importar el dashboard cuando Prometheus esté `UP` y confirmar muestras reales; revisar la salida de `colab new -s ml` que el usuario ejecute.
 
