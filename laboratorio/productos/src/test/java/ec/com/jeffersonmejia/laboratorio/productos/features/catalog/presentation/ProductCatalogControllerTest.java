@@ -1,6 +1,7 @@
 package ec.com.jeffersonmejia.laboratorio.productos.features.catalog.presentation;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -109,6 +110,12 @@ class ProductCatalogControllerTest {
         mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN));
+    }
+
+    @Test
+    void evaluationFaultInjectionRouteIsNotRegisteredOutsideEvaluationProfile() throws Exception {
+        mockMvc.perform(post("/internal/evaluation/v1/faults"))
+                .andExpect(status().isNotFound());
     }
 
     private String bearerToken(String role) {
