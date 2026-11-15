@@ -28,5 +28,6 @@
     <modules>
         <module>aiops/app</module>
         <module>laboratorio/auth</module>
+        <module>laboratorio/productos</module>
     </modules>
 </project>
