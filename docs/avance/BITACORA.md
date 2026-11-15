@@ -1,5 +1,35 @@
 # Bitácora de avance
 
+## 2026-11-15 10:28:29 -05:00 — revisión antes de integrar PR #5
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation` hacia `main`.
+- Etapa/requerimiento: 001 P0, evidencia de runtime Docker/PostgreSQL; cambio solicitado de exclusión Git de `AGENTS.md`.
+- Revisión PR [#5](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/5): OPEN, `MERGEABLE`, 5 archivos (docs, `.gitignore`, retiro de `AGENTS.md` del índice); ningún cambio a código de aplicación. `gh pr checks 5` — sin checks reportados/configurados; política Branch Protection permite merge con PR y no exige aprobación configurada.
+- Verificación del diff: `git diff --check main...HEAD` — PASS. Build y suite NO EJECUTADOS en esta revalidación; evidencia/runtime está detallada en la entrada 10:25:07.
+- HEAD revisado: `755e1db02cfd7e926b0ae37b4bcf3c03580c46f8`.
+- Siguiente paso: integrar mediante PR #5 y registrar el resultado/merge hash después de sincronizar `main`.
+
+## 2026-11-15 10:26:51 -05:00 — exclusión de AGENTS.md solicitada por el usuario
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation`.
+- Cambio: eliminar `AGENTS.md` del índice Git, conservar la copia local e ignorarla; `.gitignore` y `DECISIONES.md` registran la decisión.
+- Verificación: `Test-Path AGENTS.md` — True; luego de `git rm --cached`, `git check-ignore -v AGENTS.md` mostró `.gitignore:16:AGENTS.md`; `git diff --check` — PASS.
+- Commit de evidencia de etapa 001 inmediatamente anterior: `6f135a32a74b8576a4c446088eeae055dbbffd7a`.
+- Commit del cambio: `2bec4c642f30c2a89da509aaf3d084df9bab629f` (`chore: ignore local agent instructions`).
+- Siguiente paso: revisar y confirmar el commit del cambio de exclusión; luego abrir PR de esta rama, sin push directo a `main`.
+
+## 2026-11-15 10:25:07 -05:00 — revalidación de etapa 001 con Docker Desktop abierto
+
+- Agente: Codex Backend integrador; evidencia ejecutada en worktree `app-personal-distribuidas-etapa-001`, rama histórica `feat/etapa-001-fundamentos`; documentación actualizada en worktree limpio basado en `main`, rama `docs/etapa-001-docker-revalidation`.
+- Etapa/requerimiento: 001 P0, ejecución Windows, PostgreSQL local solo en loopback, aislamiento de bases/roles y seguridad HTTP.
+- Entorno: Docker Desktop/Engine 29.8.0, Compose 5.5.1; `docker info` reportó 8 CPU y 16,604,852,224 bytes disponibles al Engine; al inicio `docker ps` no mostró contenedores.
+- Comandos/resultados: Compose `config --quiet` — PASS; `up -d --wait aiops-postgres laboratory-postgres` bajo proyecto aislado `app-personal-distribuidas-etapa-001` — PASS; ambos PostgreSQL 18.7 healthy. `docker inspect` — loopback 127.0.0.1:55432/55433, 1 CPU, 1 GiB, 100 PIDs, `no-new-privileges`. SQL real confirmó DB/owner esperados, límites de rol 20, max connections 80, statement timeout 5 s, lock timeout 2 s, idle transaction 1 min; login de app y products a sus DB PASS; `products_service` a `auth_db` DENIED como se esperaba.
+- Inicio inicial de `scripts/Start-AIOps.ps1` en worktree histórico — FAIL por colisión de puerto: esa revisión del script no asigna nombre Compose por worktree y usó el nombre genérico mientras el ensayo aislado ya ocupaba 55433. Reintento con `COMPOSE_PROJECT_NAME=app-personal-distribuidas-etapa-001` — PASS; Spring Boot inició en Windows, conectó a PostgreSQL 18.7 y registró logs JSON. El script vigente en `main` sí deriva nombre del worktree; no se modificó código por este fallo de la revisión histórica.
+- HTTP real: `/actuator/health` 200/UP; ruta `/api/v1/auth/me` sin token 401; correlation UUID mal formado 400; CSP, X-Frame-Options y X-Content-Type-Options presentes. Aplicación detenida después de la comprobación (`Test-NetConnection 127.0.0.1:8080` — sin listener); ambos PostgreSQL siguen activos y healthy para continuar.
+- `git diff --check` — PASS; no se ejecutó build ni suite de pruebas en esta sesión. No se imprimieron credenciales.
+- Cambios de documentación de evidencia: `docs/avance/CRITERIOS.md`, `BITACORA.md`.
+- Siguiente paso: integrar esta evidencia mediante PR y continuar según la siguiente etapa que indique el usuario; 001 ya conserva estado VERIFICADO.
+
 ## 2026-11-14 20:57:56 -05:00 — revisión previa a integrar PR #4
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
