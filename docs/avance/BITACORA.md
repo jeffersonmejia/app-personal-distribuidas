@@ -378,3 +378,16 @@
 - Porcentaje: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El 67% de la entrada previa se revoca: el criterio de servicios requiere contenedores rootless, aún no cumplido.
 - Siguiente paso: esperar decisión/autorización para consultar/habilitar `HypervisorPlatform` y reiniciar Windows si fuese necesario; alternativa: diseñar un túnel autenticado y limitado a PostgreSQL localhost. Luego desplegar microservicios y verificar acceso/aislamiento.
 - Commit de esta entrada documental: pendiente.
+
+## 2026-11-15 11:33:41 -05:00 — empaquetado rootless de los servicios del laboratorio
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 002 P0, preparar Auth/Products/Orders para ejecución bajo Docker Engine rootless WSL2 sin incluir secretos en imágenes.
+- Cambios: Dockerfile por servicio con Eclipse Temurin JRE 25 Noble, usuario 10001, app JAR copiado con ownership no privilegiado, bind de servidor a la interfaz del contenedor, healthcheck Actuator readiness y `.dockerignore` para excluir clases/pruebas. Se añadió `scripts/Build-LaboratoryImages.ps1`, que llama solo el Engine rootless de Ubuntu WSL y convierte rutas Windows a `/mnt/<drive>/...`.
+- Archivos: `laboratorio/{auth,productos,pedidos}/Dockerfile`, `.dockerignore` respectivos, `scripts/Build-LaboratoryImages.ps1`.
+- Verificación: parser PowerShell — PASS; `git diff --check` — PASS; `scripts/Build-LaboratoryImages.ps1` — PASS, imágenes `app-personal-distribuidas/laboratory-{auth,products,orders}:local` construidas en Docker rootless 29.9.3. La primera ejecución falló por separadores de ruta Windows al pasar a `wslpath`; se corrigió a rutas con `/` y la repetición construyó las tres. `docker image inspect` confirmó USER `10001:10001`, healthcheck de readiness y puertos 18081/18082/18083. `docker run --rm --read-only --tmpfs /tmp ... sh -c 'id -u; id -g'` — PASS para cada imagen, salida `10001`/`10001`.
+- No se arrancaron apps dentro de contenedores: WSL NAT no conecta a PostgreSQL Desktop en loopback. No se ejecutó suite adicional; el reactor verificado previamente permanece 35/35. No hubo k6 ni ensayos t0/t1/t2.
+- Commit de implementación: `27e0abab602136e76722a73494edbb6440058553` (`feat: package laboratory services as rootless images`).
+- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). Construir imágenes no satisface despliegue/flujo real, así que el criterio sigue pendiente.
+- Bloqueo: acceso WSL→PostgreSQL localhost; prueba mirrored fallida con `0x8007054f`. La solicitud de autorización para verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows está pendiente de respuesta.
+- Siguiente paso: una vez resuelta la red, arrancar los tres contenedores con montajes de secretos read-only, recursos acotados y publicación solo loopback; validar migraciones, healthchecks y flujo API real.

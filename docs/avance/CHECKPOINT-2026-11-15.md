@@ -5,7 +5,7 @@
 - Repositorio principal: `C:\Users\jeffe\Downloads\app-personal-distribuidas` (rama `main`, `7f48574`).
 - Worktree activo: `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`.
 - Rama de trabajo: `feat/etapa-002-laboratory-services`.
-- Último commit de código: `520e3ac74a133920b88272b2ca13c45cb42d9dfe` (`feat: implement laboratory orders service`).
+- Últimos commits de código: `520e3ac74a133920b88272b2ca13c45cb42d9dfe` (Orders) y `27e0abab602136e76722a73494edbb6440058553` (imágenes rootless).
 - Docker Desktop/Engine está abierto y responde. PostgreSQL de fundamentos en 55432/55433 y stacks de etapa 002 en 55436/55437 están healthy. No eliminar contenedores ni volúmenes sin identificar explícitamente el recurso temporal.
 - `AGENTS.md` es una copia local ignorada por Git. Preservarla y nunca incluirla en commits.
 
@@ -22,6 +22,7 @@
 - `mvnw.cmd -q verify` — PASS, 35/35: AIOps 19, Laboratory Auth 5, Products 5, Orders 6. Reportes en `aiops/app/target/surefire-reports`, `laboratorio/auth/target/surefire-reports`, `laboratorio/productos/target/surefire-reports` y `laboratorio/pedidos/target/surefire-reports`.
 - `scripts/Validate-Contracts.ps1` — PASS para OpenAPI AIOps, Auth, Products y Orders.
 - `OrderControllerTest` — PASS, 6/6; incluye carrera concurrente con misma clave, una orden persistida y códigos 200/201 con idéntico ID.
+- `scripts/Build-LaboratoryImages.ps1` — PASS; las imágenes Auth/Products/Orders se construyeron en Docker rootless. Smoke run read-only confirmó UID/GID 10001 y `docker image inspect` mostró Actuator readiness healthchecks.
 - PostgreSQL aislado en 55437 confirmó bases distintas `auth_db`, `products_db`, `orders_db`, cada una con owner de servicio y Flyway v1 aplicado.
 - Readiness HTTP 200 en Auth/Products/Orders del stack 55436 (18081–18083); Auth y Orders del stack 55437 (18181,18183) también 200. Products del stack 55437 (18182) permanece detenido de forma deliberada tras la prueba de caída; Products en 18082 está healthy.
 - Ubuntu WSL rootless Engine 29.9.3 está disponible, pero sin contenedores del laboratorio. PostgreSQL en Docker Desktop solo está enlazado al loopback de Windows, inaccesible desde WSL NAT. El usuario eligió probar mirrored; WSL no pudo iniciar con `0x8007054f`, así que se quitó la configuración temporal y se restauró NAT. Consultar/habilitar `HypervisorPlatform` requiere privilegios de administrador; aún no se cambió ninguna característica de Windows.
@@ -30,11 +31,12 @@
 ## Próximos pasos
 
 1. Continuar desde este worktree y rama; revisar `git status` antes de cambios.
-2. Resolver la conectividad segura WSL→PostgreSQL localhost necesaria para desplegar los tres microservicios en Docker rootless; no abrir Docker TCP ni publicar PostgreSQL a interfaces externas. Está pendiente la autorización del usuario para verificar/cambiar `HypervisorPlatform` con privilegios elevados y reiniciar Windows si hace falta.
-3. Diseñar e implementar mecanismos de evaluación internos, protegidos y apagados fuera del perfil de evaluación: caída, latencia, 5xx, dependencia y CPU/RAM.
-4. Capturar para cada fallo t0 (inyección efectiva), t1 (detección), t2 (recuperación verificada), más logs/mediciones reproducibles. No confundir circuit breaker con recuperación.
-5. Mantener contratos publicados antes de que el cliente React los consuma; integrar el cliente vía el flujo Frontend previsto y probarlo en navegador.
-6. Actualizar `ESTADO.md`, `CRITERIOS.md`, `BITACORA.md` y `DECISIONES.md` al cambiar el estado; commit semántico por cambio lógico.
+2. Resolver la conectividad segura WSL→PostgreSQL localhost necesaria para arrancar las imágenes ya construidas; no abrir Docker TCP ni publicar PostgreSQL a interfaces externas. Está pendiente la autorización del usuario para verificar/cambiar `HypervisorPlatform` con privilegios elevados y reiniciar Windows si hace falta.
+3. Desplegar los tres servicios con montajes de secretos read-only y límites por contenedor; validar migraciones, readiness y el flujo dentro de Docker rootless.
+4. Diseñar e implementar mecanismos de evaluación internos, protegidos y apagados fuera del perfil de evaluación: caída, latencia, 5xx, dependencia y CPU/RAM.
+5. Capturar para cada fallo t0 (inyección efectiva), t1 (detección), t2 (recuperación verificada), más logs/mediciones reproducibles. No confundir circuit breaker con recuperación.
+6. Mantener contratos publicados antes de que el cliente React los consuma; integrar el cliente vía el flujo Frontend previsto y probarlo en navegador.
+7. Actualizar `ESTADO.md`, `CRITERIOS.md`, `BITACORA.md` y `DECISIONES.md` al cambiar el estado; commit semántico por cambio lógico.
 
 ## Restricciones
 
