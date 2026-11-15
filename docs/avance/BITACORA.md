@@ -219,3 +219,25 @@
 - Commit: pendiente.
 - Bloqueo: dependencia 002 incompleta y runtime local de API sin configuración/secrets; Grafana y pipeline ML siguen pendientes.
 - Siguiente paso: preparar pipeline ML en `ml/` y luego levantar entorno local cuando configuración/secretos reales estén disponibles; comprobar Prometheus `up` antes de crear dashboards basados en series.
+
+## 2026-11-15 14:22:46 -05:00 — preparación del pipeline ML para Colab
+
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, diagnóstico actual, predicción a 60 s, ventanas 30 s y exportación ONNX.
+- Cambios: generador sintético explícito y pipeline Random Forest de desarrollo para diagnóstico multiclase y alerta binaria; particiona episodios completos; comprueba ONNX con ONNX Runtime CPU; manifest incluye hashes, versiones, métricas y hardware observable; `acceptance_eligible=false`. Lock y requirements exportados para Colab.
+- Archivos: `ml/pyproject.toml`, `ml/uv.lock`, `ml/requirements-colab.txt`, `ml/train_synthetic.py`, `ml/README.md`, `.gitignore`.
+- Comandos/resultados: `uv lock` — PASS, 18 paquetes; `uv export --locked --no-dev --format requirements-txt --output-file requirements-colab.txt` — PASS; `uv lock --check` — PASS; parse AST — PASS; imports numpy/onnx/onnxruntime/scikit-learn/skl2onnx — PASS en `/tmp/aiops-ml-validation-env`. Primer import en `ml/.venv` sobre `/mnt/c` — FAIL por SciPy incompleto (`scipy._lib._sparse`); entorno temporal en `/tmp` con `UV_LINK_MODE=copy` resolvió el problema.
+- Colab: el usuario aportó autorización OAuth, pero la CLI informó sesión inexistente y podó metadato local stale. La revalidación posterior de `colab status -s ml` volvió a solicitar OAuth y terminó `Aborted`. No se registró ni pidió código en la bitácora. `gcloud` no está instalado en WSL.
+- Entrenamiento, métricas ML, ONNX exportado y evaluación externa: NO EJECUTADO.
+- Commit: pendiente.
+- Bloqueo: confirmar creación de sesión CPU `ml`; runtime API/Prometheus requiere `.env` y secretos locales ausentes; evaluación P0 requiere secuencias reales de servicios aún no implementados.
+- Siguiente paso: confirmar salida de `colab new -s ml`, ejecutar script sintético en Colab CPU y revisar artefactos como desarrollo no aceptable.
+
+## 2026-11-15 14:25:37 -05:00 — revalidación de Colab solicitada por usuario
+
+- Agente: Codex; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, conectividad Colab CLI.
+- Comando/resultado: `wsl.exe -- bash -lc 'source "$HOME/.local/bin/env" && colab status -s ml'` — BLOQUEADO; keyring sin backend, muestra OAuth y termina `Aborted` al no recibir código. No se pudo consultar el estado remoto; no se afirma que la sesión exista o no exista.
+- Entrenamiento/métricas: NO EJECUTADO.
+- Commit: pendiente para cambios ML; último commit Prometheus `6cf98c950b675896be89d3071d1e60be34e56695`.
+- Siguiente paso: crear la sesión con `colab new -s ml` en terminal interactiva de Ubuntu WSL y compartir solo la línea READY/hardware/estado, nunca el código OAuth.
