@@ -1,5 +1,23 @@
 # Bitácora de avance
 
+## 2026-11-15 10:29:50 -05:00 — revisión previa a integrar PR #6
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-postmerge`; rama `docs/record-stage001-merge` hacia `main`.
+- Etapa/requerimiento: 001 P0, consolidación documental posterior al merge de PR #5.
+- Revisión del diff: solo una entrada en `docs/avance/BITACORA.md`, confirma merge `82bda4b5c031bbc323da90bb5b28519e3fa7f835`, sincronización fast-forward y conservación local/ignorada de `AGENTS.md`.
+- `git diff --check main...HEAD` — PASS. Build, pruebas y métricas — NO EJECUTADOS; es un registro de merge sin cambios funcionales.
+- HEAD revisado: `e181b0b6ad5653a1fab4931338c983cd4cb8f2cd`.
+- Siguiente paso: publicar el registro en un PR y sincronizar `main` tras su merge.
+
+## 2026-11-15 10:29:32 -05:00 — consolidación posterior al merge de PR #5
+
+- Agente: Codex Backend integrador; worktree principal sincronizado desde `main`; seguimiento en worktree `app-personal-distribuidas-stage001-postmerge`, rama `docs/record-stage001-merge`.
+- Etapa/requerimiento: 001 P0, evidencia runtime Docker/PostgreSQL y exclusión Git de `AGENTS.md`.
+- PR [#5](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/5) — MERGED; merge commit `82bda4b5c031bbc323da90bb5b28519e3fa7f835`. `git pull --ff-only origin main` — PASS; `main` quedó en `82bda4b` sincronizada con `origin/main`.
+- El checkout principal conservó su copia local de `AGENTS.md`; después del merge, `git check-ignore -v AGENTS.md` confirmó `.gitignore:16:AGENTS.md` y `git status --short --branch` sigue limpio.
+- La evidencia técnica de esta sesión está en la entrada 10:25:07 y en los criterios actualizados; PR #5 fue documental y no añadió código de aplicación.
+- Siguiente paso: sincronizar este registro mediante un PR breve; PostgreSQL de etapa 001 permanecen arriba y healthcheck healthy.
+
 ## 2026-11-15 10:28:29 -05:00 — revisión antes de integrar PR #5
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation` hacia `main`.
