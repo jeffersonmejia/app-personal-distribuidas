@@ -412,3 +412,15 @@
 - Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). PR #7 sigue abierto en Draft.
 - Bloqueo: acceso WSL→PostgreSQL localhost. Verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows, si hiciera falta, requiere autorización aparte.
 - Siguiente paso: resolver conectividad segura sin publicar PostgreSQL fuera de loopback; luego desplegar y validar los tres servicios.
+
+## 2026-11-15 11:52:22 -05:00 — pausa solicitada por reinicio pendiente
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Requerimiento: etapa 002 P0, mecanismos de fallo internos, cliente React y despliegue raízless. El usuario pidió parar hasta hacer un reinicio manual de Windows.
+- Cambio de código: endpoint interno de Products disponible solo bajo perfil `evaluation` y bandera explícita; valida llamada loopback y clave en archivo, admite latencia y HTTP 5xx con expiración, permite limpiar el estado. Contrato OpenAPI interno agregado. Commit `7acb3792be0ac073e8194145c1a20c96610f7de4` (`feat: add evaluation-only product fault injection`), local, todavía no publicado.
+- Archivos: `laboratorio/productos/src/main/java/.../EvaluationFault*`, `laboratorio/productos/src/main/java/.../LabProductsSecurityConfiguration.java`, `laboratorio/productos/src/main/resources/application.yml`, `laboratorio/productos/contracts/internal/evaluation/v1/openapi.yaml`, pruebas de Products y `laboratorio/productos/src/test/resources/keys/evaluation-test-key` (clave solo de prueba).
+- Comandos/resultados: `mvnw -q -pl laboratorio\productos -am verify` — PASS, `EvaluationFaultControllerTest` 3/3 y `ProductCatalogControllerTest` 6/6; `scripts/Validate-Contracts.ps1` — PASS, cinco contratos; `git diff --check` — PASS. Primer intento de compilación — FAIL por import incorrecto; tras corregir el paquete Spring Boot 4, rerun PASS.
+- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El criterio de cinco fallos está EN_PROGRESO con 2/5 mecanismos implementados; faltan 3 mecanismos y medición `t0/t1/t2`. No se midió runtime rootless.
+- Red/host: el usuario indicó que habilitó `HypervisorPlatform` y Windows pide reinicio. Codex no pudo consultar la característica por falta de elevación; el comando elevador fue bloqueado por política y el helper UI no puede operar una ventana de integridad alta. No se reinició. El usuario pospuso el reinicio porque usa el equipo.
+- Frontend: rama `feat/etapa-002-laboratory-client` y worktree `app-personal-distribuidas-stage002-frontend` contienen archivos nuevos sin commit, build o pruebas; el agente Frontend fue interrumpido por solicitud del usuario. Preservar y revisar, no limpiar.
+- Siguiente paso: esperar a que el usuario complete su reinicio y retome; comprobar WSL mirrored y acceso seguro a PostgreSQL. Después desplegar servicios rootless, validar/terminar React, completar escenarios y evidencias. No hacer push, merge, reset, limpieza ni cambios adicionales mientras está pausado.

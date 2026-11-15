@@ -48,4 +48,14 @@
 
 ## Reanudación de red
 
-El usuario eligió probar WSL mirrored; el intento ya ejecutado falló con `0x8007054f` y se revirtió a NAT. No se habilitaron características de Windows ni se reinició el host. La acción elevada sobre `HypervisorPlatform` permanece pendiente de autorización explícita. La etapa 002 sigue al 50% y PR #7 continúa Draft, sin merge.
+El usuario eligió probar WSL mirrored; el intento anterior falló con `0x8007054f` y se revirtió a NAT. El usuario indicó ahora que habilitó `HypervisorPlatform` y que Windows solicita reiniciar, pero no se reinició ni se pudo verificar la característica desde Codex. El usuario pidió pausar mientras usa el equipo. Después de su reinicio manual, verificar `wsl --status`, iniciar Ubuntu y confirmar mirrored más conectividad PostgreSQL solo localhost. No pedir ni ejecutar otro reinicio sin instrucción.
+
+## Checkpoint de pausa — 2026-11-15, después del reinicio pendiente
+
+- Rama backend actual: `feat/etapa-002-laboratory-services`, worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`. Commit de código `7acb3792be0ac073e8194145c1a20c96610f7de4`; el checkpoint quedó guardado en un commit documental local separado. No se hizo push ni merge.
+- Commit nuevo `7acb379` añade inyección de latencia y HTTP 5xx de Products solo con perfil `evaluation` + bandera `LAB_PRODUCTS_FAULT_INJECTION_ENABLED=true`. Requiere clave de al menos 32 caracteres desde archivo, llamada loopback y duración limitada 100–60000 ms. No está activado por defecto.
+- Verificación real: `mvnw -q -pl laboratorio\productos -am verify` — PASS (pruebas de Products: `EvaluationFaultControllerTest` 3/3 y `ProductCatalogControllerTest` 6/6); `scripts/Validate-Contracts.ps1` — PASS para los cinco OpenAPI; `git diff --check` — PASS. El primer intento de compilación falló por un import de `AutoConfigureMockMvc`; se corrigió al paquete Spring Boot 4 y la ejecución final pasó.
+- El criterio de cinco fallos sigue EN_PROGRESO; solo existen dos modos de endpoint. Falta caída de contenedor, caída de dependencia, presión CPU/RAM y runner que mida `t0/t1/t2`; no hubo mediciones reales ni prueba de estos modos en contenedores rootless.
+- Cliente React: rama separada `feat/etapa-002-laboratory-client`, worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-frontend`. Hay archivos de implementación sin commit y sin build/pruebas. El usuario pidió parar, así que no se validaron ni se limpiaron; revisar estado antes de continuar.
+- Estado de etapas: 001 VERIFICADO 100% (8/8); 002 EN_PROGRESO 50% (3/6). No subir la rama ni cambiar el estado hasta que el usuario retome y las evidencias completas permitan hacerlo.
+- Siguiente paso al volver: validar el estado mirrored tras el reinicio que hará el usuario; corregir conectividad segura y arrancar Auth/Products/Orders rootless; retomar cliente React en su worktree y terminar los cinco escenarios, guardando logs/mediciones. No exponer PostgreSQL fuera de loopback ni Docker TCP/socket.
