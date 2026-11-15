@@ -321,3 +321,12 @@
 - Verificación: `git diff --check` — PASS antes de completar el merge; merge commit creado sin usar reset/force. `AGENTS.md` local sigue ignorado (`git check-ignore -v` confirma `.gitignore:16`). Código de aplicación no cambió en la integración; build y pruebas no se repitieron durante este merge documental.
 - Bloqueos: no detectados en la integración. Orders y flujo completo de etapa 002 continúan pendientes.
 - Siguiente paso: revisar contratos de Laboratory Auth y Products para diseñar Orders antes de implementar el consumidor.
+
+## 2026-11-15 10:50 -05:00 — revisión documental posterior a integrar main
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapas/requerimientos: 001 y 002, consolidación de criterios de etapa 001 con evidencia de Products.
+- Resultado: `BITACORA.md` conserva los registros previos de etapa 001 (PR #5/#6) y etapa 002; `CRITERIOS.md` contiene el nuevo resultado Products y la evidencia de Docker/PostgreSQL de 001; `DECISIONES.md` conserva la política local de `AGENTS.md` y las decisiones de Auth/Products. `ESTADO.md` informa 001 VERIFIED y 002 EN_PROGRESO 50% (3/6).
+- Integración: `git diff --check` — PASS; merge commit `afb017ff8936830151ae0be9fec21cbf7da58342`. El registro pre-merge es `6a9fab71d2e4efc500b7c70b9c2899cf842e0323`.
+- Build/pruebas de aplicación: NO EJECUTADOS durante la resolución porque el merge solo combinó documentación; la verificación de código 29/29 está registrada en 10:46.
+- Siguiente paso: iniciar contrato de Orders desde claims confirmados del JWT (`uid`, `sub`, `role`/`roles`) y contrato real de Products; no abrir una transacción DB durante la llamada REST.
