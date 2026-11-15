@@ -1,0 +1,15 @@
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Build outputs and local tooling
+target/
+build/
+dist/
+node_modules/
+.gradle/
+.idea/
+.vscode/
+*.log
+
