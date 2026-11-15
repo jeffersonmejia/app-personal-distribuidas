@@ -287,3 +287,17 @@
 - Artefactos ONNX, métricas Colab, descarga, scrape runtime y Grafana: NO EJECUTADOS.
 - Bloqueo/siguiente paso: completar ADC y reconsultar `colab --auth=adc status -s ml`; después instalar lock, ejecutar el pipeline, descargar y validar artefactos. Etapa 002 aún carece de servicios y telemetría real para evaluación P0.
 - `/status` en esta sesión: 90% usado / 10% restante de 5 horas; detener al llegar a 5% restante.
+
+## 2026-11-15 14:58:45 -05:00 — entrenamiento sintético Colab y validación local
+
+- Agente: Codex Backend; worktree `app-personal-distribuidas`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, entrenamiento remoto reproducible, transferencia de artefactos y validación local CPU.
+- Cambios: añadido lanzador WSL que consulta hardware real, instala dependencias bloqueadas, ejecuta el pipeline, descarga artefactos y exporta el historial `.ipynb`; añadido validador local de hashes, esquema, ONNX y predicciones CPU. Corregido manejo de argumentos `-f` del kernel Colab. README y matriz de avance indican claramente que notebook y artefactos solo se descargaron localmente; no se subieron a Drive.
+- Archivos: `ml/run_colab_training.sh`, `ml/validate_artifacts.py`, `ml/train_synthetic.py`, `ml/README.md`, `docs/avance/CHECKPOINT.md`, `ESTADO.md`, `CRITERIOS.md`, `DECISIONES.md`, `BITACORA.md`.
+- Comandos/resultados: `bash -n ml/run_colab_training.sh` — PASS; `uv sync --locked --project ml` en entorno temporal — PASS; `uv run --project ml --no-sync python -B ml/validate_artifacts.py ml-runs/colab/20261115T195118Z` — PASS (verificación documentada desde WSL). La primera ejecución Colab falló por `argparse` al recibir `-f <kernel.json>`; tras corregir la compatibilidad, la ejecución `20261115T195118Z` terminó y generó 10.128 ventanas, dos ONNX y manifiesto. Validación CPU de ambos modelos y hashes — PASS.
+- Hardware real registrado: CPU, Standard, DEFAULT, IDLE. Dataset totalmente sintético; manifiesto `development_only_synthetic`, `acceptance_eligible=false`. No reportar métricas sintéticas como criterio de aceptación.
+- Notebook `AIOps_ML_Desarrollo_Sintetico.ipynb` y artefactos: descargados localmente en `ml-runs/colab/20261115T195118Z/`; NO subidos a Drive ni visibles como archivo en Colab web. Estado del runtime tras la ejecución no consultado en vivo.
+- Métricas de etapa: criterio Colab y criterio pipeline sintético VERIFICADOS; etapa 003 50% (2/4 criterios P0). Prometheus runtime, Grafana con series reales y evaluación ML externa siguen pendientes.
+- `/status`: última lectura disponible tras reinicio de ventana, 1% usado / 99% restante de 5 horas; volver a consultar antes de detener al umbral de 5% restante.
+- Commit: pendiente. Bloqueo: aceptación ML depende de secuencias reales y servicios del laboratorio de etapa 002; runtime scrape depende de configuración/secretos locales.
+- Siguiente paso: continuar etapa 002; después demostrar scrape y dashboard con datos reales y evaluar ambos modelos con conjunto externo independiente.

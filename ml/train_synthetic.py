@@ -320,10 +320,17 @@ def export_onnx(model: RandomForestClassifier, output_path: Path, x_validation: 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=Path("ml-runs/synthetic-development"))
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path(os.environ.get("AIOPS_ML_OUTPUT_DIR", "ml-runs/synthetic-development")),
+    )
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--episodes-per-class", type=int, default=EPISODES_PER_CLASS)
-    args = parser.parse_args()
+    # `colab exec -f` evaluates this file in the kernel process, whose argv
+    # contains its connection file rather than this script's CLI arguments.
+    parser_args = [] if Path(sys.argv[0]).name.endswith("_kernel_launcher.py") else None
+    args = parser.parse_args(parser_args)
 
     if args.episodes_per_class < 4:
         parser.error("--episodes-per-class must be at least 4 for an episode-level holdout")
@@ -358,6 +365,7 @@ def main() -> None:
         "episodes_per_class": args.episodes_per_class,
         "window_seconds": WINDOW_SECONDS,
         "prediction_horizon_seconds": PREDICTION_HORIZON_SECONDS,
+        "run_id": args.output_dir.name,
         "feature_columns": list(FEATURE_COLUMNS),
         "diagnosis_labels": list(DIAGNOSIS_LABELS),
         "train_episode_count": len(train_ids),
@@ -373,7 +381,7 @@ def main() -> None:
             "python": sys.version.split()[0],
             "platform": platform.platform(),
             "cpu_count_visible": os.cpu_count(),
-            "colab_accelerator": "capture separately from `colab status`; not inferred by this script",
+            "colab_hardware": os.environ.get("AIOPS_ML_HARDWARE", "not-reported"),
             "elapsed_seconds": round(time.perf_counter() - start_time, 3),
         },
         "dataset_sha256": sha256(dataset_path),
