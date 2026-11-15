@@ -1,5 +1,53 @@
 # Bitácora de avance
 
+## 2026-11-15 10:29:50 -05:00 — revisión previa a integrar PR #6
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-postmerge`; rama `docs/record-stage001-merge` hacia `main`.
+- Etapa/requerimiento: 001 P0, consolidación documental posterior al merge de PR #5.
+- Revisión del diff: solo una entrada en `docs/avance/BITACORA.md`, confirma merge `82bda4b5c031bbc323da90bb5b28519e3fa7f835`, sincronización fast-forward y conservación local/ignorada de `AGENTS.md`.
+- `git diff --check main...HEAD` — PASS. Build, pruebas y métricas — NO EJECUTADOS; es un registro de merge sin cambios funcionales.
+- HEAD revisado: `e181b0b6ad5653a1fab4931338c983cd4cb8f2cd`.
+- Siguiente paso: publicar el registro en un PR y sincronizar `main` tras su merge.
+
+## 2026-11-15 10:29:32 -05:00 — consolidación posterior al merge de PR #5
+
+- Agente: Codex Backend integrador; worktree principal sincronizado desde `main`; seguimiento en worktree `app-personal-distribuidas-stage001-postmerge`, rama `docs/record-stage001-merge`.
+- Etapa/requerimiento: 001 P0, evidencia runtime Docker/PostgreSQL y exclusión Git de `AGENTS.md`.
+- PR [#5](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/5) — MERGED; merge commit `82bda4b5c031bbc323da90bb5b28519e3fa7f835`. `git pull --ff-only origin main` — PASS; `main` quedó en `82bda4b` sincronizada con `origin/main`.
+- El checkout principal conservó su copia local de `AGENTS.md`; después del merge, `git check-ignore -v AGENTS.md` confirmó `.gitignore:16:AGENTS.md` y `git status --short --branch` sigue limpio.
+- La evidencia técnica de esta sesión está en la entrada 10:25:07 y en los criterios actualizados; PR #5 fue documental y no añadió código de aplicación.
+- Siguiente paso: sincronizar este registro mediante un PR breve; PostgreSQL de etapa 001 permanecen arriba y healthcheck healthy.
+
+## 2026-11-15 10:28:29 -05:00 — revisión antes de integrar PR #5
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation` hacia `main`.
+- Etapa/requerimiento: 001 P0, evidencia de runtime Docker/PostgreSQL; cambio solicitado de exclusión Git de `AGENTS.md`.
+- Revisión PR [#5](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/5): OPEN, `MERGEABLE`, 5 archivos (docs, `.gitignore`, retiro de `AGENTS.md` del índice); ningún cambio a código de aplicación. `gh pr checks 5` — sin checks reportados/configurados; política Branch Protection permite merge con PR y no exige aprobación configurada.
+- Verificación del diff: `git diff --check main...HEAD` — PASS. Build y suite NO EJECUTADOS en esta revalidación; evidencia/runtime está detallada en la entrada 10:25:07.
+- HEAD revisado: `755e1db02cfd7e926b0ae37b4bcf3c03580c46f8`.
+- Siguiente paso: integrar mediante PR #5 y registrar el resultado/merge hash después de sincronizar `main`.
+
+## 2026-11-15 10:26:51 -05:00 — exclusión de AGENTS.md solicitada por el usuario
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation`.
+- Cambio: eliminar `AGENTS.md` del índice Git, conservar la copia local e ignorarla; `.gitignore` y `DECISIONES.md` registran la decisión.
+- Verificación: `Test-Path AGENTS.md` — True; luego de `git rm --cached`, `git check-ignore -v AGENTS.md` mostró `.gitignore:16:AGENTS.md`; `git diff --check` — PASS.
+- Commit de evidencia de etapa 001 inmediatamente anterior: `6f135a32a74b8576a4c446088eeae055dbbffd7a`.
+- Commit del cambio: `2bec4c642f30c2a89da509aaf3d084df9bab629f` (`chore: ignore local agent instructions`).
+- Siguiente paso: revisar y confirmar el commit del cambio de exclusión; luego abrir PR de esta rama, sin push directo a `main`.
+
+## 2026-11-15 10:25:07 -05:00 — revalidación de etapa 001 con Docker Desktop abierto
+
+- Agente: Codex Backend integrador; evidencia ejecutada en worktree `app-personal-distribuidas-etapa-001`, rama histórica `feat/etapa-001-fundamentos`; documentación actualizada en worktree limpio basado en `main`, rama `docs/etapa-001-docker-revalidation`.
+- Etapa/requerimiento: 001 P0, ejecución Windows, PostgreSQL local solo en loopback, aislamiento de bases/roles y seguridad HTTP.
+- Entorno: Docker Desktop/Engine 29.8.0, Compose 5.5.1; `docker info` reportó 8 CPU y 16,604,852,224 bytes disponibles al Engine; al inicio `docker ps` no mostró contenedores.
+- Comandos/resultados: Compose `config --quiet` — PASS; `up -d --wait aiops-postgres laboratory-postgres` bajo proyecto aislado `app-personal-distribuidas-etapa-001` — PASS; ambos PostgreSQL 18.7 healthy. `docker inspect` — loopback 127.0.0.1:55432/55433, 1 CPU, 1 GiB, 100 PIDs, `no-new-privileges`. SQL real confirmó DB/owner esperados, límites de rol 20, max connections 80, statement timeout 5 s, lock timeout 2 s, idle transaction 1 min; login de app y products a sus DB PASS; `products_service` a `auth_db` DENIED como se esperaba.
+- Inicio inicial de `scripts/Start-AIOps.ps1` en worktree histórico — FAIL por colisión de puerto: esa revisión del script no asigna nombre Compose por worktree y usó el nombre genérico mientras el ensayo aislado ya ocupaba 55433. Reintento con `COMPOSE_PROJECT_NAME=app-personal-distribuidas-etapa-001` — PASS; Spring Boot inició en Windows, conectó a PostgreSQL 18.7 y registró logs JSON. El script vigente en `main` sí deriva nombre del worktree; no se modificó código por este fallo de la revisión histórica.
+- HTTP real: `/actuator/health` 200/UP; ruta `/api/v1/auth/me` sin token 401; correlation UUID mal formado 400; CSP, X-Frame-Options y X-Content-Type-Options presentes. Aplicación detenida después de la comprobación (`Test-NetConnection 127.0.0.1:8080` — sin listener); ambos PostgreSQL siguen activos y healthy para continuar.
+- `git diff --check` — PASS; no se ejecutó build ni suite de pruebas en esta sesión. No se imprimieron credenciales.
+- Cambios de documentación de evidencia: `docs/avance/CRITERIOS.md`, `BITACORA.md`.
+- Siguiente paso: integrar esta evidencia mediante PR y continuar según la siguiente etapa que indique el usuario; 001 ya conserva estado VERIFICADO.
+
 ## 2026-11-14 21:20:00 -05:00 — checkpoint antes de pausar
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
@@ -228,8 +276,6 @@
 - Commit de implementación: `243084570930b2944a2ffe78f43d5346f815be75` (`feat: establish AIOps stage 001 foundation`).
 - Bloqueo/pendencia: transporte autenticado y aislado a Recovery Executor no implementado; criterio P0 de etapa 004 permanece PENDIENTE. No se publica Docker TCP ni se entrega socket Docker al backend.
 - Siguiente paso: publicar rama, abrir PR, revisar e integrar con `main` protegida; después iniciar etapa 002.
-# Bitácora de trabajo AIOps
-
 ## 2026-11-15 10:43 -05:00 — pausa y checkpoint etapa 002
 
 - Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
@@ -262,6 +308,6 @@
 - Archivos: esta entrada en `docs/avance/BITACORA.md`; la entrada debe incluir el hash de este registro y el resultado real de la integración después de ejecutarla.
 - Revisión previa: `git status --short --branch` — PASS, limpio antes de esta edición; `git log --graph --all` confirmó la divergencia; no se ha ejecutado aún `git merge`.
 - Pruebas/métricas: no aplica a la preparación de merge; Productos tiene evidencia 29/29 y validación de contratos registrada en la entrada anterior.
-- Commit/hash pre-merge: pendiente.
+- Commit/hash pre-merge: `6a9fab71d2e4efc500b7c70b9c2899cf842e0323` (`docs: record stage 002 pre-merge review`).
 - Riesgo/conflicto anticipado: posible solapamiento en `.gitignore` y documentos de avance por los PR #5/#6; resolver conservando ambas entradas y evidencia. No usar reset ni force push.
 - Siguiente paso: confirmar hash del registro, fusionar `origin/main`, resolver y revisar conflictos, repetir `git diff --check`, y registrar resultado post-merge antes de abrir PR.
