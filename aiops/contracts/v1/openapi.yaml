@@ -11,9 +11,76 @@ servers:
 tags:
   - name: system
     description: Comprobaciones técnicas del servicio.
+  - name: authentication
+    description: Bootstrap inicial protegido de la identidad AIOps.
 security:
   - accessToken: []
 paths:
+  /api/v1/auth/bootstrap:
+    post:
+      operationId: bootstrapAioPsAdministrator
+      tags: [authentication]
+      summary: Crea el primer administrador una sola vez.
+      description: >-
+        Solo se habilita mientras el bootstrap no se haya consumido y exige el secreto
+        generado localmente en X-AIOps-Bootstrap-Key. El secreto nunca aparece en la
+        respuesta ni en los logs. No crea cuentas predeterminadas.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: X-AIOps-Bootstrap-Key
+          in: header
+          required: true
+          description: Secreto aleatorio local creado por scripts/Initialize-LocalSecrets.ps1.
+          schema:
+            type: string
+            minLength: 32
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BootstrapAdministratorRequest'
+      responses:
+        '201':
+          description: Administrador inicial creado y auditado en una transacción local.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BootstrapAdministratorResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: El secreto presentado no autoriza el bootstrap.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+        '409':
+          description: El bootstrap ya fue consumido.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+        '503':
+          description: El archivo de secreto local no está disponible.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
   /actuator/health:
     get:
       operationId: getHealth
@@ -145,6 +212,36 @@ components:
       type: string
       description: Rol de autorización asignado por el backend, nunca por el cliente.
       enum: [ADMIN, OPERADOR]
+    BootstrapAdministratorRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+        password:
+          type: string
+          format: password
+          minLength: 14
+          maxLength: 72
+          description: >-
+            Credencial elegida por el operador del bootstrap. El backend también
+            limita el valor a 72 bytes UTF-8 por el algoritmo BCrypt.
+      required: [username, password]
+      additionalProperties: false
+    BootstrapAdministratorResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/AioPsRole'
+      required: [id, username, role]
+      additionalProperties: false
     PageResponse:
       type: object
       description: >-

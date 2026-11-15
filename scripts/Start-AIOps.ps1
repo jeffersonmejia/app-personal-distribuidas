@@ -4,6 +4,14 @@ param()
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $environmentFile = Join-Path $repositoryRoot '.env'
+if ([string]::IsNullOrWhiteSpace($env:COMPOSE_PROJECT_NAME)) {
+    $worktreeProjectName = (Split-Path -Leaf $repositoryRoot).ToLowerInvariant() -replace '[^a-z0-9_-]+', '-'
+    $worktreeProjectName = $worktreeProjectName.Trim('-')
+    if ($worktreeProjectName -notmatch '^[a-z0-9]') {
+        $worktreeProjectName = "app-$worktreeProjectName"
+    }
+    $env:COMPOSE_PROJECT_NAME = $worktreeProjectName
+}
 if (-not (Test-Path -LiteralPath $environmentFile) -or
     -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-bootstrap-password')) -or
     -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-app-password'))) {
@@ -16,6 +24,7 @@ foreach ($line in Get-Content -LiteralPath $environmentFile) {
     }
     [Environment]::SetEnvironmentVariable($Matches[1].Trim(), $Matches[2], 'Process')
 }
+$env:AIOPS_BOOTSTRAP_SECRET_FILE = Join-Path $repositoryRoot '.secrets\aiops-bootstrap-password'
 
 Push-Location $repositoryRoot
 try {
