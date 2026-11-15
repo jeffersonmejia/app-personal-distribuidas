@@ -206,3 +206,16 @@
 - Commit del cambio: `5e8c151f7ad58ce88f5fbc823ef53cf480943f5d` (`docs: define Colab training flow for free account`), rama `docs/colab-colab-cli-training`; `main` sin modificar.
 - Bloqueo/pendencia: etapa 002 y datos/scripts de entrenamiento aún incompletos; compatibilidad y finalización del entrenamiento no verificadas. Google puede terminar o limitar el runtime gratuito.
 - Siguiente paso: completar dependencias P0, preparar script/dataset sintético o anonimizado y ejecutar en Colab con CPU como base; descargar y validar artefactos antes de integrarlos.
+
+## 2026-11-15 14:14:27 -05:00 — inicio de etapa 003: scrape Prometheus AIOps
+
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimientos: 003 P0, telemetría Micrometer/Actuator y retención Prometheus.
+- Cambios: agregado registry Prometheus; expuestos solo health y scrape; métricas de histograma HTTP y tag de aplicación; creado scrape config 1 s y script PowerShell con retención 7 días/loopback; prueba de seguridad del endpoint.
+- Archivos: `aiops/app/pom.xml`, `aiops/app/src/main/resources/application.yml`, `aiops/app/src/main/java/ec/com/jeffersonmejia/aiops/shared/security/SecurityConfiguration.java`, `aiops/app/src/test/java/ec/com/jeffersonmejia/aiops/shared/security/SecurityConfigurationTest.java`, `observabilidad/prometheus/`, `scripts/Start-Prometheus.ps1`, `docs/avance/`.
+- Comandos/resultados: primer `mvnw -q -pl aiops/app -am verify` — FAIL, 3 pruebas con 404 al usar puerto de gestión separado; se retiró el puerto aparte. Repetición `mvnw -q -pl aiops/app -am verify` — PASS. `mvnw -q -pl aiops/app -am -Dtest=SecurityConfigurationTest -Dsurefire.failIfNoSpecifiedTests=false test` — PASS, 3/3. AST de `Start-Prometheus.ps1` — PASS. `git diff --check` — PASS.
+- Runtime API/scrape: NO EJECUTADO. `.env` y secretos `.secrets/aiops-app-password`, `aiops-bootstrap-password`, `aiops-jwt-signing-key` ausentes; no se inicializan ni se inventan en esta sesión. Se requiere configuración local válida alineada con PostgreSQL para demostrar scrape real.
+- Métricas/resultados ML: NO EJECUTADO; falta laboratorio/telemetría real.
+- Commit: pendiente.
+- Bloqueo: dependencia 002 incompleta y runtime local de API sin configuración/secrets; Grafana y pipeline ML siguen pendientes.
+- Siguiente paso: preparar pipeline ML en `ml/` y luego levantar entorno local cuando configuración/secretos reales estén disponibles; comprobar Prometheus `up` antes de crear dashboards basados en series.
