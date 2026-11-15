@@ -330,3 +330,15 @@
 - Integración: `git diff --check` — PASS; merge commit `afb017ff8936830151ae0be9fec21cbf7da58342`. El registro pre-merge es `6a9fab71d2e4efc500b7c70b9c2899cf842e0323`.
 - Build/pruebas de aplicación: NO EJECUTADOS durante la resolución porque el merge solo combinó documentación; la verificación de código 29/29 está registrada en 10:46.
 - Siguiente paso: iniciar contrato de Orders desde claims confirmados del JWT (`uid`, `sub`, `role`/`roles`) y contrato real de Products; no abrir una transacción DB durante la llamada REST.
+
+## 2026-11-15 10:52 -05:00 — contrato OpenAPI de Laboratory Orders
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, pedido válido contra Products, idempotencia por usuario y pedido/historial privados.
+- Cambio: se creó `laboratorio/pedidos/contracts/v1/openapi.yaml`: POST idempotente, GET de historial paginado y detalle con ownership; captura de snapshot de producto; correlación, errores para producto no disponible/clave en conflicto/dependencia caída y endpoints Actuator. El actor procede de `uid` UUID de JWT RS256; `sub` es username normalizado.
+- Decisiones de flujo: validar todos los productos por REST fuera de una transacción local; persistir orden/items solo al completar validación; la dependencia caída no deja una orden; mismo usuario+clave+payload devuelve el resultado previo y la misma clave con payload distinto es 409.
+- Comandos/resultados: primera ejecución de `scripts/Validate-Contracts.ps1` — FAIL por `responses` indentadas dentro de `schemas`; se corrigió la estructura OpenAPI. Repetición — PASS para AIOps, Auth, Orders y Products. `git diff --check` — PASS antes del commit.
+- API/runtime/tests de Orders: NO EJECUTADO; solo existe contrato. La integración React deberá revisar el contrato antes de consumirlo.
+- Commit del contrato: `4d2faebcfa43565d6edc25cb0220382a47d0132f` (`feat: define laboratory orders API`); documentación en commit separado pendiente.
+- Estado: etapa 002 permanece EN_PROGRESO 50% (3/6 criterios verificados); Auth→catálogo verificado; crear pedido/historial y fallos siguen pendientes.
+- Siguiente paso: implementar Orders con `orders_db` y sus pruebas, siguiendo contrato y evitando llamadas REST bajo transacción.
