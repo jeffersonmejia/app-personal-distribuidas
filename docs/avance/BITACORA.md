@@ -31,3 +31,15 @@
 - Commit: no disponible.
 - Bloqueo reiterado: falta repositorio AIOps en la ruta y ninguna ruta correcta proporcionada.
 - Acción necesaria para salir del bloqueo: montar/indicar repositorio AIOps; después se puede continuar implementación y verificación.
+
+## 2026-11-14 19:23:05 -05:00 — inicialización de GitHub
+
+- Agente: Codex; worktree principal indicado por el usuario; rama main.
+- Etapas/requerimientos: habilitador previo a 001; repositorio creado para iniciar el trabajo AIOps.
+- Cambios: se inicializó Git, se añadió .gitignore para secretos/configuración local y artefactos de build, se actualizaron estado/decisiones/criterios y se creó el repositorio remoto privado.
+- Archivos: .gitignore, docs/avance/ESTADO.md, docs/avance/DECISIONES.md, docs/avance/CRITERIOS.md, docs/avance/BITACORA.md.
+- Comandos/resultados: git init --initial-branch=main — PASS; git diff --cached --check — PASS (antes del commit inicial); git commit -m "chore: initialize AIOps repository" — PASS; gh repo create app-personal-distribuidas --private --source . --remote origin --push — PASS; gh repo view — PASS, privacidad PRIVATE, rama main; git status --short --branch — PASS, main...origin/main limpio.
+- Pruebas de aplicación/build/métricas: NO EJECUTADO; todavía no hay código de aplicación.
+- Commit inicial publicado: 9c268577e0898c32a3684c7c4ff917e6c3b4ccbe (chore: initialize AIOps repository).
+- Bloqueo: no hay bloqueo para repositorio; las seis etapas funcionales siguen pendientes por falta de implementación.
+- Siguiente paso: iniciar etapa 001 creando estructura y contratos conforme a P0.

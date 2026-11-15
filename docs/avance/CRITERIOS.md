@@ -4,7 +4,7 @@
 
 | Etapa/criterio | Prioridad | Estado | Evidencia disponible | Evidencia necesaria / siguiente acción |
 |---|---|---|---|---|
-| Repositorio Git local y remoto privado | P0 habilitador | PENDIENTE | Git local inicializado; falta verificar creación remota y push. | `git status`, `git remote -v`, página/API de GitHub y hash publicado. |
+| Repositorio Git local y remoto privado | P0 habilitador | VERIFICADO | `gh repo view` confirmó `PRIVATE`, URL y rama `main`; `git status` confirmó `main...origin/main`; commit publicado `9c268577e0898c32a3684c7c4ff917e6c3b4ccbe`. | Ninguna para la inicialización; proteger `main` según política cuando se acuerde el flujo de PR. |
 | 001 — arquitectura, layout, configuración Windows y PostgreSQL localhost | P0 | PENDIENTE | Requisitos descritos en `001_fundamentos_y_contratos.md`; sin código. | Estructura, build Windows, Compose PostgreSQL limitado a localhost y pruebas reproducibles. |
 | 001 — OpenAPI/eventos/error DTO, seguridad base y separación dominio/adaptadores | P0 | PENDIENTE | Contratos requeridos documentados; no hay implementación que inspeccionar. | Contratos versionados, revisión y pruebas/análisis reproducibles. |
 | 002 — Auth, Productos, Pedidos reales con BDD segregadas y flujo funcional | P0 | PENDIENTE | Especificación en `002_laboratorio_y_seguridad.md`; no hay servicios. | Código, bases y pruebas de integración reproducibles. |
