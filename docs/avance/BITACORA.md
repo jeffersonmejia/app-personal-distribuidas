@@ -1,5 +1,15 @@
 # Bitácora de avance
 
+## 2026-11-14 20:57:56 -05:00 — revisión previa a integrar PR #4
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
+- Etapa/requerimiento: 002 P0, autenticación, refresh rotativo, administración ADMIN/OPERADOR; integración protegida a `main`.
+- Revisión: PR [#4](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/4) — `MERGEABLE`, abierto hacia `main`; 2 commits (`c65fa47` implementación, `3fcc958` evidencia); cambios listados por GitHub limitados a backend, contrato, pruebas, scripts y avance. No hay reviews ni comentarios. `gh pr checks 4` — sin checks configurados/reportados; validación local reproducible registrada arriba.
+- Comandos/resultados: `mvnw -q -pl aiops\app -am verify` — PASS 19/19; `scripts/Validate-Contracts.ps1` — PASS; PostgreSQL 18.7 runtime aislado — PASS; `git diff --check` — PASS; `git status --short --branch` — limpio y sincronizado con la rama remota.
+- Métricas k6/ML: NO EJECUTADO, fuera del incremento.
+- Bloqueo: el repositorio no reportó checks automáticos para este PR; las verificaciones locales requeridas pasaron y no existe requisito de aprobación adicional configurado.
+- Siguiente paso: integrar PR #4 y después consolidar el estado de avance en el worktree integrador.
+
 ## 2026-11-14 20:56:50 -05:00 — revisión previa al commit de autenticación/RBAC
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
