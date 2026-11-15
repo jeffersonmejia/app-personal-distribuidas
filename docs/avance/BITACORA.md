@@ -4,7 +4,7 @@
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation`.
 - Cambio: eliminar `AGENTS.md` del índice Git, conservar la copia local e ignorarla; `.gitignore` y `DECISIONES.md` registran la decisión.
-- Verificación: `Test-Path AGENTS.md` — True; tras `git rm --cached`, `git check-ignore -v AGENTS.md` debe mostrar la regla; `git diff --check` — PASS.
+- Verificación: `Test-Path AGENTS.md` — True; luego de `git rm --cached`, `git check-ignore -v AGENTS.md` mostró `.gitignore:16:AGENTS.md`; `git diff --check` — PASS.
 - Commit de evidencia de etapa 001 inmediatamente anterior: `6f135a32a74b8576a4c446088eeae055dbbffd7a`.
 - Commit del cambio: `2bec4c642f30c2a89da509aaf3d084df9bab629f` (`chore: ignore local agent instructions`).
 - Siguiente paso: revisar y confirmar el commit del cambio de exclusión; luego abrir PR de esta rama, sin push directo a `main`.
