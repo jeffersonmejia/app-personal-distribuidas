@@ -1,0 +1,100 @@
+name: app-personal-distribuidas
+
+services:
+  aiops-postgres:
+    image: postgres:18.7-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aiops_bootstrap
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/aiops_bootstrap_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1:${AIOPS_POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - aiops_pgdata:/var/lib/postgresql
+      - ./database/init/aiops:/docker-entrypoint-initdb.d:ro
+    secrets:
+      - aiops_bootstrap_password
+      - aiops_app_password
+    cpus: ${POSTGRES_CPU_LIMIT:-1.0}
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-1g}
+    pids_limit: ${POSTGRES_PIDS_LIMIT:-100}
+    shm_size: 128m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    command:
+      - postgres
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-80}
+      - -c
+      - statement_timeout=${POSTGRES_STATEMENT_TIMEOUT_MS:-5000}ms
+      - -c
+      - lock_timeout=${POSTGRES_LOCK_TIMEOUT_MS:-2000}ms
+      - -c
+      - idle_in_transaction_session_timeout=${POSTGRES_IDLE_TRANSACTION_TIMEOUT_MS:-60000}ms
+
+  laboratory-postgres:
+    image: postgres:18.7-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: laboratory_bootstrap
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/laboratory_bootstrap_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1:${LAB_POSTGRES_PORT:-55433}:5432"
+    volumes:
+      - laboratory_pgdata:/var/lib/postgresql
+      - ./database/init/laboratory:/docker-entrypoint-initdb.d:ro
+    secrets:
+      - laboratory_bootstrap_password
+      - auth_db_password
+      - products_db_password
+      - orders_db_password
+    cpus: ${POSTGRES_CPU_LIMIT:-1.0}
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-1g}
+    pids_limit: ${POSTGRES_PIDS_LIMIT:-100}
+    shm_size: 128m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    command:
+      - postgres
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-80}
+      - -c
+      - statement_timeout=${POSTGRES_STATEMENT_TIMEOUT_MS:-5000}ms
+      - -c
+      - lock_timeout=${POSTGRES_LOCK_TIMEOUT_MS:-2000}ms
+      - -c
+      - idle_in_transaction_session_timeout=${POSTGRES_IDLE_TRANSACTION_TIMEOUT_MS:-60000}ms
+
+volumes:
+  aiops_pgdata:
+  laboratory_pgdata:
+
+secrets:
+  aiops_bootstrap_password:
+    file: ./.secrets/aiops-bootstrap-password
+  aiops_app_password:
+    file: ./.secrets/aiops-app-password
+  laboratory_bootstrap_password:
+    file: ./.secrets/laboratory-bootstrap-password
+  auth_db_password:
+    file: ./.secrets/auth-db-password
+  products_db_password:
+    file: ./.secrets/products-db-password
+  orders_db_password:
+    file: ./.secrets/orders-db-password

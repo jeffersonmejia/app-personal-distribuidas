@@ -1,16 +1,16 @@
 # Estado de avance AIOps
 
-Fuente de verdad de las etapas 001–006. El avance de implementación es 0% porque aún no hay código; la inicialización de Git no satisface criterios funcionales.
+Fuente de verdad de las etapas 001–006. Los porcentajes se calculan por criterios P0/P1 verificables registrados en `CRITERIOS.md`; el código inicial y la documentación por sí solos no cuentan como criterios aprobados.
 
 | Etapa | Estado | Avance | Responsable | Dependencias | Siguiente acción |
 |---|---|---:|---|---|---|
-| 001 — Fundamentos y contratos | PENDIENTE | 0% | Backend integrador | Ninguna | Establecer estructura de monorepo y contratos; verificar entorno Windows y PostgreSQL local con evidencia. |
+| 001 — Fundamentos y contratos | VERIFICADO | 100% (8/8 criterios) | Backend integrador | Ninguna | Iniciar etapa 002; mantener recuperación deshabilitada hasta que etapa 004 verifique el canal autenticado del executor. |
 | 002 — Laboratorio y seguridad | PENDIENTE | 0% | Backend integrador | 001 | Tras cumplir 001, implementar y validar los tres servicios y autenticación. |
 | 003 — Observabilidad y diagnóstico | PENDIENTE | 0% | Backend integrador | 001–002 | Implementar tras cumplir dependencias P0. |
-| 004 — Recuperación y resiliencia | PENDIENTE | 0% | Backend integrador | 001–003 | Implementar tras cumplir dependencias P0. |
+| 004 — Recuperación y resiliencia | PENDIENTE | 0% | Backend integrador | 001–003 | Implementar executor aislado, su canal autenticado y verificar límites antes de recuperación. |
 | 005 — Pruebas y calidad | PENDIENTE | 0% | Backend integrador | 001–004 | Ejecutar evaluaciones con resultados reproducibles. |
 | 006 — Experiencia, integración y cierre | PENDIENTE | 0% | Backend integrador / Frontend | 001–005 | Integrar y cerrar cuando criterios P0 tengan evidencia. |
 
-## Bloqueos
+## Pendiente P0 de etapa 004
 
-No hay bloqueo de acceso al repositorio: Git local está inicializado en la carpeta indicada y el remoto privado fue solicitado por el usuario. No existe aún implementación AIOps; por eso las etapas siguen pendientes. La verificación de límites cgroup y conectividad segura del executor desde Windows también sigue pendiente según los requerimientos.
+El Recovery Executor todavía no existe, así que no se puede demostrar el canal autenticado y aislado desde Windows al Docker Engine rootless en WSL. No se habilitará acción correctiva hasta completar esa prueba en la etapa 004. Esto no bloquea los entregables de fundamentos de 001. La unidad Docker rootless no tiene cuotas parentales; un ensayo de contenedor mostró que los límites por contenedor CPU/RAM/PIDs sí se aplican.
