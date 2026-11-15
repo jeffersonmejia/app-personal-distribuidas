@@ -1,5 +1,15 @@
 # Bitácora de avance
 
+## 2026-11-14 21:18:28 -05:00 — contrato inicial del catálogo de Productos
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, catálogo de Productos con autenticación local y correlación.
+- Cambio: contrato OpenAPI v1 para listar productos activos con paginación estable y consultar por UUID; incluye errores problem+json, healthcheck, UUID de correlación, bearer JWT RS256 validado con clave pública local y marcador `testData` para identificar muestras.
+- Archivo: `laboratorio/productos/contracts/v1/openapi.yaml`.
+- Comandos/resultados: `scripts/Validate-Contracts.ps1` — PASS para contratos AIOps, Laboratory Auth y Laboratory Products, sin errores; `git diff --check` — PASS.
+- Implementación del servicio, persistencia, datos de muestra y prueba con PostgreSQL: NO EJECUTADO; contrato solamente.
+- Siguiente paso: revisar contrato y luego construir Productos contra su contrato y `products_db`.
+
 ## 2026-11-14 21:16:56 -05:00 — commit y verificación del contrato Laboratory Auth
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
