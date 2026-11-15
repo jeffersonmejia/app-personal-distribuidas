@@ -54,6 +54,8 @@ $environmentLines = @(
     'AIOPS_SERVER_ADDRESS=127.0.0.1',
     'AIOPS_SERVER_PORT=8080',
     'AIOPS_DB_URL=jdbc:postgresql://127.0.0.1:55432/aiops_db?connectTimeout=3&socketTimeout=5',
+    'AIOPS_POSTGRES_PORT=55432',
+    'LAB_POSTGRES_PORT=55433',
     'AIOPS_DB_USERNAME=aiops_app',
     "AIOPS_DB_PASSWORD=$($secretValues['aiops-app-password'])",
     'AIOPS_DB_POOL_MAX=10',

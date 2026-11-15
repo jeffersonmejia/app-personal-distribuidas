@@ -10,6 +10,18 @@ if ([string]::IsNullOrWhiteSpace($env:COMPOSE_PROJECT_NAME)) {
     if ($worktreeProjectName -notmatch '^[a-z0-9]') {
         $worktreeProjectName = "app-$worktreeProjectName"
     }
+    $gitBranch = & git -C $repositoryRoot branch --show-current 2>$null
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($gitBranch)) {
+        $branchSuffix = $gitBranch.ToLowerInvariant() -replace '[^a-z0-9_-]+', '-'
+        $branchSuffix = $branchSuffix.Trim('-')
+        $maximumBranchLength = 63 - $worktreeProjectName.Length - 1
+        if ($branchSuffix.Length -gt $maximumBranchLength) {
+            $branchSuffix = $branchSuffix.Substring(0, $maximumBranchLength).TrimEnd('-')
+        }
+        if (-not [string]::IsNullOrWhiteSpace($branchSuffix)) {
+            $worktreeProjectName = "$worktreeProjectName-$branchSuffix"
+        }
+    }
     $env:COMPOSE_PROJECT_NAME = $worktreeProjectName
 }
 if (-not (Test-Path -LiteralPath $environmentFile) -or
@@ -25,6 +37,14 @@ foreach ($line in Get-Content -LiteralPath $environmentFile) {
     }
     [Environment]::SetEnvironmentVariable($Matches[1].Trim(), $Matches[2], 'Process')
 }
+$aiopsPostgresPort = if ([string]::IsNullOrWhiteSpace($env:AIOPS_POSTGRES_PORT)) { '55432' } else { $env:AIOPS_POSTGRES_PORT }
+if ($aiopsPostgresPort -notmatch '^\d{1,5}$' -or [int]$aiopsPostgresPort -lt 1 -or [int]$aiopsPostgresPort -gt 65535) {
+    throw 'AIOPS_POSTGRES_PORT must be a valid TCP port.'
+}
+if ($env:AIOPS_DB_URL -notmatch '^jdbc:postgresql://127\.0\.0\.1:\d+/') {
+    throw 'AIOPS_DB_URL must target the local PostgreSQL listener.'
+}
+$env:AIOPS_DB_URL = $env:AIOPS_DB_URL -replace '^jdbc:postgresql://127\.0\.0\.1:\d+/', "jdbc:postgresql://127.0.0.1:$aiopsPostgresPort/"
 $env:AIOPS_BOOTSTRAP_SECRET_FILE = Join-Path $repositoryRoot '.secrets\aiops-bootstrap-password'
 $env:AIOPS_JWT_SIGNING_KEY_FILE = Join-Path $repositoryRoot '.secrets\aiops-jwt-signing-key'
 
