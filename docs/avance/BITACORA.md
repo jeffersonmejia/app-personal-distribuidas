@@ -1,5 +1,61 @@
 # Bitácora de avance
 
+## 2026-11-14 21:16:56 -05:00 — commit y verificación del contrato Laboratory Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, autenticación independiente del laboratorio.
+- Cambio: OpenAPI ahora refleja el patrón de usuario validado por login; prueba HTTP confirma rechazo 400 para username inválido y para contraseña UTF-8 que supera 72 bytes en bootstrap. Código Auth comprometido como `59e812e3734137762df8a44a1aea67b738f81950` (`feat: add independent laboratory auth service`).
+- Archivos del incremento: `pom.xml`, `laboratorio/auth/**`, `scripts/Initialize-LocalSecrets.ps1`, `scripts/Validate-Contracts.ps1`, `scripts/Generate-LaboratoryJwtKeyPair.java`, `scripts/Start-LaboratoryAuth.ps1`.
+- Comandos/resultados: `mvnw.cmd -q verify` — PASS, 24/24 (AIOps 19/19 + Laboratory Auth 5/5); `scripts/Validate-Contracts.ps1` — PASS en ambos contratos; `git diff --check` — PASS.
+- Runtime PostgreSQL 18.7 aislado y limpieza están en la entrada 21:12:20; no se repitió en esta sesión.
+- Criterio Auth/Productos/Pedidos continúa EN_PROGRESO; Productos, Pedidos y flujo integrado faltan.
+- Siguiente paso: implementar contrato y servicio Productos con base independiente y validación local de JWT RS256.
+
+## 2026-11-14 21:13:55 -05:00 — verificación del reactor Maven AIOps + Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, verificar que el nuevo módulo Auth no afecta al backend AIOps existente.
+- Comandos/resultados: `mvnw -q verify` — PASS, 23/23 (AIOps 19/19 + Laboratory Auth 4/4); `scripts/Validate-Contracts.ps1` — PASS para ambos OpenAPI sin warnings; `git diff --check` — PASS.
+- Runtime PostgreSQL 18.7 tras validación de par RSA: salud UP, bootstrap 201, login 200 y `/me` ADMIN PASS; instancias temporales limpiadas y bases originales en 55432/55433 presentes.
+- Estado del laboratorio: Auth verificado como incremento; criterio conjunto Auth/Productos/Pedidos sigue EN_PROGRESO; Productos/Pedidos aún no implementados.
+- Commit/hash: pendiente.
+- Siguiente paso: revisar diff completo y crear commit semántico para Auth; luego continuar con Productos.
+
+## 2026-11-14 21:12:20 -05:00 — revalidación y limpieza de Laboratory Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, estabilidad del servicio Auth aislado y firma JWT local.
+- Cambio adicional: validación de arranque rechaza pares RSA cuyo módulo no coincide o cuya clave tiene menos de 3072 bits; OpenAPI documenta que tokens del laboratorio no tienen revocación activa y viven hasta su expiración de 15 minutos.
+- Comandos/resultados: repetición final `mvnw -q -pl laboratorio\auth -am verify` — exit 0, 4 pruebas / 0 fallas / 0 errores; `scripts/Validate-Contracts.ps1` — PASS para AIOps y Laboratory Auth, sin warnings; `git diff --check` — PASS.
+- Runtime final contra PostgreSQL 18.7 aislado: configuración revisada y lanzada desde `scripts/Start-LaboratoryAuth.ps1`; salud UP, migración V1 aplicada, Hibernate `validate` PASS, bootstrap 201, login 200, `/me` ADMIN PASS usando la clave local RSA 3072.
+- Limpieza final: `docker compose -p app-personal-distribuidas-stage002-consolidation down -v` — PASS; se eliminaron solo los recursos del ensayo aislado. Instancias base continúan visibles en 55432/55433.
+- Commit/hash: pendiente; este incremento aún no se ha comprometido ni enviado.
+- Siguiente paso: registrar y comprometer el incremento Auth; continuar el contrato y servicio Productos en la misma etapa.
+
+## 2026-11-14 21:09:49 -05:00 — implementación inicial de Laboratory Auth
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0, servicio de identidad del laboratorio aislado de AIOps; preparar login → catálogo → pedido.
+- Cambios: módulo Spring Boot independiente `laboratorio/auth`; bootstrap de primer ADMIN de una sola vez con secreto local y auditoría; ADMIN provisiona cuentas ADMIN/USER; login emite access JWT RS256 por 15 minutos; verificación local de issuer/firma; BCrypt(12), errores RFC 9457, correlación UUID, health probes y configuración PostgreSQL/Flyway con `auth_db`/`auth_service`. Contrato OpenAPI publicado antes del consumo y validador ampliado a contratos de todos los servicios.
+- Archivos: `pom.xml`, `laboratorio/auth/{pom.xml,contracts,v1,src}`, `scripts/{Initialize-LocalSecrets,Generate-LaboratoryJwtKeyPair,Start-LaboratoryAuth,Validate-Contracts}.ps1`, fixture de par RSA de pruebas, documentos de avance.
+- Comandos/resultados: `mvnw -q -pl laboratorio\auth -am verify` — PASS, 4/4 pruebas MockMvc/H2; `scripts/Validate-Contracts.ps1` — PASS sin warnings para OpenAPI AIOps/Auth. PostgreSQL 18.7 aislado por puerto loopback 55436: Flyway V1 + Hibernate `validate` PASS; HTTP bootstrap 201, login admin 200, crear USER 201, `/me` USER válido, acceso USER a gestión 403, bootstrap repetido 409.
+- Seguridad: RSA 3072 local generado sin imprimir material; clave privada permanece en `.secrets/` ignorado; contrato indica que Products/Orders verificarán con pública y que no hay revocación antes de expirar el JWT. Sin contraseñas por defecto.
+- Limpieza: apagados solo contenedor/volumen/network del proyecto Compose del worktree; `docker ps` confirmó instancias base PostgreSQL en 55432/55433 sanas.
+- Productos, Pedidos, flujo REST, reintentos/circuit breaker, idempotencia, Docker rootless WSL y clientes React: NO IMPLEMENTADO / NO EJECUTADO.
+- Commit/hash: pendiente; cambio incremental sin commit ni PR todavía.
+- Estado: criterio agregado de los tres servicios permanece EN_PROGRESO; etapa 002 no aumenta de 50% porque Productos/Pedidos y flujo todavía faltan.
+- Siguiente paso: implementar Productos con su propia base y contrato; luego Pedidos con consulta REST tolerante a fallos e idempotencia.
+
+## 2026-11-14 20:58:45 -05:00 — consolidación posterior al merge de PR #4
+
+- Agente: Codex Backend integrador; worktree principal sincronizado `app-personal-distribuidas`; rama `main`.
+- Etapa/requerimiento: 002 P0, autenticación, sesiones, administración ADMIN/OPERADOR.
+- Resultado: PR #4 MERGED en `main` con merge commit `8e76e38b677c0659dd6fea3d9a03938b17a5567e`; `git pull --ff-only origin main` — PASS; `main...origin/main` limpio en el commit de merge.
+- Commits incluidos: `c65fa47143791bf4f01f188fd85d4687af247c97` implementación; `3fcc95839a11dc09eb632d7125774faa0188b9e7` evidencia/criterios; `1f9c8207ed742b5313a01708959be33c51112648` revisión previa al merge.
+- Evidencia: 19/19 pruebas backend PASS, OpenAPI Redocly PASS, ejecución real PostgreSQL 18.7 PASS (migraciones V1–V3, bootstrap/login, control ADMIN/OPERADOR, revocación de tokens y protección del último ADMIN). El PR no reportó checks automáticos configurados.
+- Estado: 002 EN_PROGRESO, 50% (3/6 criterios); quedan pendientes los servicios del laboratorio, flujo funcional y cinco mecanismos de fallo con recuperación verificada.
+- Siguiente paso: construir los servicios Auth, Productos y Pedidos con contratos y BDD separadas, sin habilitar acciones correctivas AIOps antes de etapa 004.
+
 ## 2026-11-14 20:57:56 -05:00 — revisión previa a integrar PR #4
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002-auth-tokens`; rama `feat/etapa-002-auth-tokens`.
