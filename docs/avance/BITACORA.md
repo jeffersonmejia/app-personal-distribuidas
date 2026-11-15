@@ -1,5 +1,13 @@
 # Bitácora de avance
 
+## 2026-11-14 21:20:00 -05:00 — checkpoint antes de pausar
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimiento: 002 P0; pausa solicitada por el usuario para continuar mañana.
+- Cambio: creado `docs/avance/CHECKPOINT-2026-11-14.md` con branch/HEAD, estado verificable, commits locales, pruebas ejecutadas/no ejecutadas y próximos pasos ordenados. `AGENTS.md` local referencia este checkpoint.
+- Estado Git previo al checkpoint: limpio en HEAD `7331117e56545d955918ee9e7052dddd0d1dec69`; sin proceso de build/runtime activo.
+- Siguiente paso al reanudar: implementar Products de acuerdo con el OpenAPI v1 ya versionado; Pedidos y las demás entregas de etapa 002 continúan pendientes.
+
 ## 2026-11-14 21:18:59 -05:00 — exclusión local de AGENTS.md
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
