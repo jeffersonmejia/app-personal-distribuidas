@@ -254,3 +254,14 @@
 - Commit: pendiente.
 - Bloqueos: faltan `.env`/secretos locales para iniciar API; Colab CLI solicita OAuth por keyring sin backend y el estado remoto no se verificó.
 - Siguiente paso: importar el dashboard cuando Prometheus esté `UP` y confirmar muestras reales; revisar la salida de `colab new -s ml` que el usuario ejecute.
+
+## 2026-11-15 14:30:18 -05:00 — parámetro para el puerto de scrape AIOps
+
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, target Prometheus acompasado con `AIOPS_SERVER_PORT`.
+- Cambio: `Start-Prometheus.ps1` genera configuración local en `%LOCALAPPDATA%` y acepta `-AioPsPort` (8080 por defecto); el listener permanece en loopback.
+- Archivos: `scripts/Start-Prometheus.ps1`, `observabilidad/prometheus/README.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: parse AST de PowerShell — PASS; `git diff --check` — PASS.
+- Runtime Prometheus y API: NO EJECUTADO por falta de `.env`/secretos y binario local no verificado.
+- Commit: pendiente.
+- Siguiente paso: validar al iniciar API/Prometheus y comprobar `up`.
