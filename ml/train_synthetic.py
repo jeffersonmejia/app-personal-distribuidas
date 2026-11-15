@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import sys
 import time
 from collections import defaultdict
@@ -73,6 +74,23 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def source_sha256() -> str:
+    """Return the local source hash supplied by Colab CLI or hash this file."""
+    supplied = os.environ.get("AIOPS_ML_SOURCE_SHA256")
+    if supplied is not None:
+        if re.fullmatch(r"[0-9a-fA-F]{64}", supplied) is None:
+            raise ValueError("AIOPS_ML_SOURCE_SHA256 must be a 64-character SHA-256 hex digest")
+        return supplied.lower()
+
+    source_file = globals().get("__file__")
+    if source_file is None:
+        raise RuntimeError(
+            "Colab CLI runs source in a notebook kernel; pass the local file hash with "
+            "--env AIOPS_ML_SOURCE_SHA256=<sha256>"
+        )
+    return sha256(Path(source_file).resolve())
 
 
 def synthetic_sample(rng: np.random.Generator, scenario: str, second: int) -> list[float]:
@@ -359,7 +377,7 @@ def main() -> None:
             "elapsed_seconds": round(time.perf_counter() - start_time, 3),
         },
         "dataset_sha256": sha256(dataset_path),
-        "source_sha256": sha256(Path(__file__).resolve()),
+        "source_sha256": source_sha256(),
         "models": {
             diagnosis_path.name: sha256(diagnosis_path),
             prediction_path.name: sha256(prediction_path),

@@ -265,3 +265,25 @@
 - Runtime Prometheus y API: NO EJECUTADO por falta de `.env`/secretos y binario local no verificado.
 - Commit: pendiente.
 - Siguiente paso: validar al iniciar API/Prometheus y comprobar `up`.
+# 2026-11-15 14:34:52 -05:00 — revalidación de Colab y checkpoint de etapa 003
+
+- Agente: Codex Backend; worktree `app-personal-distribuidas`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, entrenamiento remoto mediante CLI y continuidad de sesión.
+- Evidencia del usuario: salida de `colab new -s ml` indica `Session READY`; salida de `colab status -s ml` muestra hardware CPU, forma Standard y estado IDLE. Estado observado entonces; no es una consulta remota en vivo actual. No se guardan códigos OAuth en esta bitácora.
+- Comandos/resultados: `/status` consultado mediante Codex — ventana 300 min, 89% usado / 11% restante; `wsl.exe -l -q` — PASS, Ubuntu disponible; `uv tool list` — PASS, `google-colab-cli v0.8.0`; `colab --help`, `colab exec --help`, `colab download --help` — PASS; inspección de binarios — gcloud, gnome-keyring-daemon y secret-tool ausentes; `sudo -n true` — no disponible sin interacción. Inspección de `AGENTS.md` confirma que se debe leer este checkpoint al inicio; `AGENTS.md` sigue ignorado/local.
+- Autenticación: `keyring` de WSL no tiene backend recomendado y OAuth no persiste, por lo que la CLI vuelve a solicitar autorización. ADC está soportado por la CLI y requiere gcloud con scopes Colab; la instalación/autorización no se ejecutó. No se necesita ni se generó `.pem`.
+- Entrenamiento, métricas ML, artefactos ONNX, descarga y validación CPU local: NO EJECUTADO. Runtime confirmado en la salida aportada: CPU, no acelerador.
+- Documentación actualizada: `docs/avance/CHECKPOINT.md`, `CRITERIOS.md`, `DECISIONES.md`; estado 003 permanece EN_PROGRESO y sin criterios nuevos verificados.
+- Bloqueo: autenticación persistente en WSL; además faltan servicios y secuencias reales de 002 para aceptación P0. Siguiente paso: configurar Secret Service/ADC sin credenciales en texto plano, ejecutar dependencia bloqueada + entrenamiento en Colab, descargar artefactos y comprobar hashes/paridad ONNX.
+- Uso consultado: 11% restante; umbral de detención solicitado: 5% restante. Commit de esta actualización: pendiente.
+## 2026-11-15 14:40:41 -05:00 — gcloud ADC y compatibilidad de ejecución Colab
+
+- Agente: Codex Backend; worktree `app-personal-distribuidas`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, persistencia de autenticación CLI y ejecución reproducible del pipeline.
+- Cambios: instalado Google Cloud CLI 593.0.0 en `/home/jeffe/google-cloud-sdk`; corregido el hash fuente del manifiesto para ejecución de `.py` como celda remota. README documenta ADC, dependencias y hash transferido mediante `--env`.
+- Comandos/resultados: descarga oficial del tarball x86_64 y `sha256sum --check` contra SHA-256 publicado por Google — PASS; `install.sh --quiet --path-update=false --command-completion=false --usage-reporting=false` — PASS; `gcloud version` — PASS, 593.0.0. Inspección del código instalado `google-colab-cli` 0.8.0 confirma que `colab exec -f` lee el contenido local y lo manda a `runtime.execute_code`, y que `--env` agrega asignaciones a `os.environ` en la celda. `/tmp/aiops-ml-validation-env/bin/python` probó hash en modo archivo y celda sin `__file__`, incluyendo rechazo de digest inválido — PASS. Entrenamiento remoto NO EJECUTADO.
+- ADC: NO AUTORIZADO; el usuario debe iniciar `gcloud auth application-default login --no-launch-browser --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory` en su WSL y pegar el código solo en esa terminal. No compartirlo en el chat.
+- Archivos: `ml/train_synthetic.py`, `ml/README.md`, `docs/avance/CHECKPOINT.md`, `CRITERIOS.md`, `DECISIONES.md`, `ESTADO.md`, `BITACORA.md`. `AGENTS.md` continúa ignorado/local y exige leer el checkpoint al inicio.
+- Artefactos ONNX, métricas Colab, descarga, scrape runtime y Grafana: NO EJECUTADOS.
+- Bloqueo/siguiente paso: completar ADC y reconsultar `colab --auth=adc status -s ml`; después instalar lock, ejecutar el pipeline, descargar y validar artefactos. Etapa 002 aún carece de servicios y telemetría real para evaluación P0.
+- `/status` en esta sesión: 90% usado / 10% restante de 5 horas; detener al llegar a 5% restante.
