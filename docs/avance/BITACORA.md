@@ -1,5 +1,14 @@
 # Bitácora de avance
 
+## 2026-11-15 10:28:29 -05:00 — revisión antes de integrar PR #5
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation` hacia `main`.
+- Etapa/requerimiento: 001 P0, evidencia de runtime Docker/PostgreSQL; cambio solicitado de exclusión Git de `AGENTS.md`.
+- Revisión PR [#5](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/5): OPEN, `MERGEABLE`, 5 archivos (docs, `.gitignore`, retiro de `AGENTS.md` del índice); ningún cambio a código de aplicación. `gh pr checks 5` — sin checks reportados/configurados; política Branch Protection permite merge con PR y no exige aprobación configurada.
+- Verificación del diff: `git diff --check main...HEAD` — PASS. Build y suite NO EJECUTADOS en esta revalidación; evidencia/runtime está detallada en la entrada 10:25:07.
+- HEAD revisado: `755e1db02cfd7e926b0ae37b4bcf3c03580c46f8`.
+- Siguiente paso: integrar mediante PR #5 y registrar el resultado/merge hash después de sincronizar `main`.
+
 ## 2026-11-15 10:26:51 -05:00 — exclusión de AGENTS.md solicitada por el usuario
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-docker-revalidation`; rama `docs/etapa-001-docker-revalidation`.
