@@ -1,5 +1,14 @@
 # Bitácora de avance
 
+## 2026-11-14 20:27:00 -05:00 — revisión previa a integrar PR #3
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002`; rama `feat/etapa-002-aiops-auth-base`.
+- Etapa/requerimiento: 002 P0, bootstrap único del primer ADMIN AIOps; integración a `main` protegida.
+- Revisión: PR #3 abierto contra `main`, mergeable. `gh pr checks 3` — sin checks configurados/reportados; validaciones locales PASS registradas arriba. Revisados migración, API, seguridad, tests y exclusión de secretos.
+- Commits a integrar: `97e535a93767bd3590b9b68bfd903dc6ac1fa832` (implementación) y `f9ea00e4b38a415320fe73b103d91caf7b5edc7d` (evidencia).
+- Bloqueo/pendencia: no bloquea este incremento; el resto de etapa 002 sigue pendiente.
+- Siguiente paso: fusionar PR #3 tras esta revisión; después continuar con login, access JWT, RBAC y refresh rotativo.
+
 ## 2026-11-14 20:25:41 -05:00 — bootstrap seguro del primer administrador AIOps
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-etapa-002`; rama `feat/etapa-002-aiops-auth-base`.
