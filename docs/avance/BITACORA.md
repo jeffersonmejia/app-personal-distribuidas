@@ -253,3 +253,15 @@
 - Commit funcional Products: `4cfe3492615afe0169ab21781b6bfc56ba08f7da` (`feat: add laboratory products service`). Commit de checkpoint anterior: `922d88dba2fad61a9f84dd0caad2b82331fe70a7`.
 - Bloqueo/pendencia: Orders, `orders_db`, idempotencia/historial y extremo a extremo siguen sin implementar. Etapa 002 sigue 50% (3/6 criterios verificados).
 - Siguiente paso: guardar este registro y el estado/matriz/decisión en commit documental, luego continuar con el contrato OpenAPI de Orders.
+
+## 2026-11-15 10:49 -05:00 — preparación de integración de main
+
+- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimientos: preparación de integración de cambios P0 de etapa 002 con los PR #5/#6 ya fusionados en `main`.
+- Cambio: se registró la revisión previa a integrar `origin/main` (`7f48574`, incluye PR #5/#6). La rama local contiene Products en `4cfe349` y sus documentos en `c8d7cc0`; el HEAD esperado de la rama antes de integrar es `c8d7cc0`. Se preservará `AGENTS.md` local e ignorado.
+- Archivos: esta entrada en `docs/avance/BITACORA.md`; la entrada debe incluir el hash de este registro y el resultado real de la integración después de ejecutarla.
+- Revisión previa: `git status --short --branch` — PASS, limpio antes de esta edición; `git log --graph --all` confirmó la divergencia; no se ha ejecutado aún `git merge`.
+- Pruebas/métricas: no aplica a la preparación de merge; Productos tiene evidencia 29/29 y validación de contratos registrada en la entrada anterior.
+- Commit/hash pre-merge: pendiente.
+- Riesgo/conflicto anticipado: posible solapamiento en `.gitignore` y documentos de avance por los PR #5/#6; resolver conservando ambas entradas y evidencia. No usar reset ni force push.
+- Siguiente paso: confirmar hash del registro, fusionar `origin/main`, resolver y revisar conflictos, repetir `git diff --check`, y registrar resultado post-merge antes de abrir PR.
