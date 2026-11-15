@@ -241,3 +241,15 @@
 - Commit/hash de esta pausa: pendiente; no se hizo commit.
 - Bloqueo: documentación fuente (`ESTADO.md` y `CRITERIOS.md`) está desfasada respecto a Products. La etapa 002 permanece EN_PROGRESO; se debe sincronizar la matriz con evidencia antes de continuar.
 - Siguiente paso: reanudar con el checkpoint, revisar el diff Products, actualizar estado/criterios/decisiones, registrar hashes reales y luego continuar con contrato Orders.
+
+## 2026-11-15 10:46 -05:00 — verificación y documentación de Products
+
+- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
+- Etapa/requerimientos: 002 P0, servicio real Products y primer tramo del flujo Auth → catálogo.
+- Cambios: se actualizó `ESTADO.md` para orientar el siguiente paso a Orders; `CRITERIOS.md` refleja que Products funciona, sin marcar completo el flujo ni la etapa; `DECISIONES.md` registra el contrato técnico del catálogo. La implementación Products y su ajuste OpenAPI siguen pendientes de commit separado.
+- Archivos documentales: `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/DECISIONES.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: `mvnw.cmd -q verify` — PASS (exit 0); informes Surefire: AIOps 19/19 (ApiContracts 2, Bootstrap 6, Session/RBAC 6, Correlation 3, Security 2), Laboratory Auth 5/5, Laboratory Products 5/5; total 29/29. `scripts/Validate-Contracts.ps1` — PASS para AIOps, Auth y Products. Runtime PostgreSQL/Auth→Products — evidencia PASS de sesión previa, resumida en checkpoint; no se volvió a ejecutar runtime en esta sesión.
+- Métricas: no se ejecutaron k6 ni escenarios de fallo; no hay evidencia de Orders.
+- Commit funcional Products: `4cfe3492615afe0169ab21781b6bfc56ba08f7da` (`feat: add laboratory products service`). Commit de checkpoint anterior: `922d88dba2fad61a9f84dd0caad2b82331fe70a7`.
+- Bloqueo/pendencia: Orders, `orders_db`, idempotencia/historial y extremo a extremo siguen sin implementar. Etapa 002 sigue 50% (3/6 criterios verificados).
+- Siguiente paso: guardar este registro y el estado/matriz/decisión en commit documental, luego continuar con el contrato OpenAPI de Orders.
