@@ -194,3 +194,15 @@
 - Commit de implementación: `243084570930b2944a2ffe78f43d5346f815be75` (`feat: establish AIOps stage 001 foundation`).
 - Bloqueo/pendencia: transporte autenticado y aislado a Recovery Executor no implementado; criterio P0 de etapa 004 permanece PENDIENTE. No se publica Docker TCP ni se entrega socket Docker al backend.
 - Siguiente paso: publicar rama, abrir PR, revisar e integrar con `main` protegida; después iniciar etapa 002.
+
+# 2026-11-15 14:01:55 -05:00 — ajuste de requisitos para entrenamiento Colab
+
+- Agente: Codex; worktree principal indicado por el usuario; rama `main`.
+- Etapa/requerimiento: 001 entorno; 003 entrenamiento ML P0; criterios de avance.
+- Cambio: documentado WSL2 como puente de CLI hacia Colab, conservando Windows como entorno principal. Se establece cuenta gratuita estándar, CPU como base y ausencia de garantías de GPU/cuotas/duración; se prohíben credenciales y datos sensibles en transferencias y Git.
+- Archivos: `requerimientos.md`, `etapas_aiops/001_fundamentos_y_contratos.md`, `etapas_aiops/003_observabilidad_y_diagnostico.md`, `docs/avance/DECISIONES.md`, `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: lectura de requerimientos y etapas 001–006 — PASS; lectura de documentación de avance — PASS; revisión de la salida pegada por el usuario — PASS, CLI instalado y sesión `ml` READY/IDLE CPU; `git diff --check` — pendiente.
+- Entrenamiento, métricas ML y exportación ONNX: NO EJECUTADO.
+- Commit: pendiente; no se creó commit en `main` protegida.
+- Bloqueo/pendencia: etapa 002 y datos/scripts de entrenamiento aún incompletos; compatibilidad y finalización del entrenamiento no verificadas. Google puede terminar o limitar el runtime gratuito.
+- Siguiente paso: completar dependencias P0, preparar script/dataset sintético o anonimizado y ejecutar en Colab con CPU como base; descargar y validar artefactos antes de integrarlos.
