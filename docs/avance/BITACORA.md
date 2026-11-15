@@ -241,3 +241,16 @@
 - Entrenamiento/métricas: NO EJECUTADO.
 - Commit ML: `bd9c6e3a44d963744ef6f9dd06cfe83981d4e484` (`feat: add synthetic ML development pipeline`); commit Prometheus `6cf98c950b675896be89d3071d1e60be34e56695`.
 - Siguiente paso: crear la sesión con `colab new -s ml` en terminal interactiva de Ubuntu WSL y compartir solo la línea READY/hardware/estado, nunca el código OAuth.
+
+## 2026-11-15 14:28:53 -05:00 — dashboard Grafana base de AIOps
+
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, visualización de telemetría AIOps con actualización cada 3 s.
+- Cambio: añadido dashboard Grafana inicial con consultas PromQL para RPS/status, proporción 5xx, p95 HTTP, CPU de proceso, heap JVM y conexiones Hikari; instrucciones de importación local. No agrega valores sintéticos.
+- Archivos: `observabilidad/grafana/aiops-overview.json`, `observabilidad/grafana/README.md`, `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/CHECKPOINT.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: `ConvertFrom-Json` y validación de 6 paneles/`refresh=3s` — PASS; `git diff --check` — PASS.
+- Import Grafana, datasource, consultas y métricas runtime: NO EJECUTADO; API y Prometheus no corren en este worktree.
+- Métricas/ML: NO EJECUTADO.
+- Commit: pendiente.
+- Bloqueos: faltan `.env`/secretos locales para iniciar API; Colab CLI solicita OAuth por keyring sin backend y el estado remoto no se verificó.
+- Siguiente paso: importar el dashboard cuando Prometheus esté `UP` y confirmar muestras reales; revisar la salida de `colab new -s ml` que el usuario ejecute.
