@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:app-personal-distribuidas:schema:incident-status:v1",
+  "title": "Incident status event v1",
+  "description": "Evento de cambio de estado de un incidente distribuido por el canal WebSocket autenticado.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "schemaVersion", "incidentId", "correlationId", "occurredAt", "payload"],
+  "properties": {
+    "type": {
+      "const": "incident.status.v1"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "incidentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "DETECTADO",
+            "EN_DIAGNOSTICO",
+            "PENDIENTE_APROBACION",
+            "EN_RECUPERACION",
+            "RESUELTO",
+            "FALLIDO"
+          ]
+        }
+      }
+    }
+  }
+}

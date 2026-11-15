@@ -1,0 +1,81 @@
+package ec.com.jeffersonmejia.aiops.contracts;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+class ApiContractsTest {
+
+    @Test
+    void openApiContractPublishesOnlyImplementedHealthOperation() throws IOException {
+        var contract = findRepositoryRoot().resolve("aiops/contracts/v1/openapi.yaml");
+        Map<String, Object> openApi;
+        try (var input = Files.newInputStream(contract)) {
+            openApi = new Yaml().load(input);
+        }
+
+        assertEquals("3.1.1", openApi.get("openapi"));
+        var paths = (Map<String, Object>) openApi.get("paths");
+        assertThat(paths).containsOnlyKeys("/actuator/health");
+        var operations = (Map<String, Object>) paths.get("/actuator/health");
+        var get = (Map<String, Object>) operations.get("get");
+        assertEquals("getHealth", get.get("operationId"));
+        assertThat((Map<String, Object>) get.get("responses")).containsKeys("200", "400", "503");
+
+        var globalSecurity = (java.util.List<Map<String, Object>>) openApi.get("security");
+        assertThat(globalSecurity).containsExactly(Map.of("accessToken", java.util.List.of()));
+        var components = (Map<String, Object>) openApi.get("components");
+        assertThat((Map<String, Object>) components.get("securitySchemes")).containsKey("accessToken");
+        assertThat((Map<String, Object>) components.get("schemas")).containsKeys(
+                "ApiProblem", "PageResponse", "AioPsRole");
+    }
+
+    @Test
+    void incidentEventSchemaHasVersionedCorrelationAndNormativeStates() throws IOException {
+        var contract = findRepositoryRoot().resolve("aiops/contracts/events/v1/incident-status.schema.json");
+        JsonNode schema;
+        try (var input = Files.newInputStream(contract)) {
+            schema = new ObjectMapper().readTree(input);
+        }
+
+        assertEquals("incident.status.v1", schema.path("properties").path("type").path("const").asString());
+        assertEquals(1, schema.path("properties").path("schemaVersion").path("const").asInt());
+        assertThat(arrayStrings(schema.path("required")))
+                .contains("incidentId", "correlationId", "occurredAt", "payload");
+        assertThat(arrayStrings(
+                schema.path("properties").path("payload").path("properties").path("status").path("enum")))
+                .containsExactly("DETECTADO", "EN_DIAGNOSTICO", "PENDIENTE_APROBACION",
+                        "EN_RECUPERACION", "RESUELTO", "FALLIDO");
+        assertEquals("uuid", schema.path("properties").path("incidentId").path("format").asString());
+        assertEquals("uuid", schema.path("properties").path("correlationId").path("format").asString());
+        assertEquals("date-time", schema.path("properties").path("occurredAt").path("format").asString());
+    }
+
+    private static java.util.List<String> arrayStrings(JsonNode array) {
+        var values = new ArrayList<String>();
+        array.forEach(value -> values.add(value.asString()));
+        return values;
+    }
+
+    private static Path findRepositoryRoot() {
+        var current = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+        while (current != null && !Files.exists(current.resolve("aiops/contracts/v1/openapi.yaml"))) {
+            current = current.getParent();
+        }
+        if (current == null) {
+            throw new IllegalStateException("Cannot locate aiops/contracts/v1/openapi.yaml from test working directory.");
+        }
+        return current;
+    }
+}

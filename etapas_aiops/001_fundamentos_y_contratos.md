@@ -1,6 +1,6 @@
 # 001 — Fundamentos, entorno y contratos
 
-**Prioridad:** P0. **Dependencia:** ninguna. **Estado:** pendiente de implementación. **Sin fechas de ejecución.**
+**Prioridad:** P0. **Dependencia:** ninguna. **Estado:** verificado; evidencia medible en `docs/avance/`. **Sin fechas de ejecución.**
 
 ## Propósito y alcance
 Plataforma autónoma de diagnóstico causal, predicción preventiva y recuperación controlada de sistemas distribuidos. Plataforma AIOps es el producto principal (~80% esfuerzo); laboratorio de Auth, Productos y Pedidos es sistema real de prueba (~20%). No construir ERP, inventario, pagos ni multi-tenant.
@@ -13,7 +13,7 @@ Plataforma autónoma de diagnóstico causal, predicción preventiva y recuperaci
 - Prometheus, Grafana, SonarQube, k6 y ejecutores fuera de Compose, mediante scripts/servicios separados. No incorporar sus contenedores a `docker-compose.yml`.
 
 ## Arquitectura
-Monorepo: `aiops/app` Spring Boot monolito modular, `aiops/client` React/TS, `laboratorio/auth`, `laboratorio/productos`, `laboratorio/pedidos` (Spring Boot), `laboratorio/client` React/TS, `ml`, `observabilidad`, `sonarqube`, `tests/{unit,integration,performance,chaos}`, `database`, `scripts`, `docs/avance`, `AGENTS.md`, `requerimientos.md`, `requerimientos/001...` (ajustar rutas de etapas sin cambiar sus IDs). Cada aplicación backend organizada **features primero**, dentro de cada feature `domain`, `application/{ports,services}`, `infrastructure/{adapters,persistence}`, `presentation`; `shared` solo transversales. Frontends igualmente `features` y `shared`.
+Monorepo: `aiops/app` Spring Boot monolito modular, `aiops/client` React/TS, `laboratorio/auth`, `laboratorio/productos`, `laboratorio/pedidos` (Spring Boot), `laboratorio/client` React/TS, `ml`, `observabilidad`, `sonarqube`, `tests/{unit,integration,performance,chaos}`, `database`, `scripts`, `docs/avance`, `AGENTS.md`, `requerimientos.md`, `etapas_aiops/001...006` (ajustar rutas de etapas sin cambiar sus IDs). Cada aplicación backend organizada **features primero**, dentro de cada feature `domain`, `application/{ports,services}`, `infrastructure/{adapters,persistence}`, `presentation`; `shared` solo transversales. Frontends igualmente `features` y `shared`.
 
 ## Contratos antes de paralelizar
 - Backend produce OpenAPI y esquemas/eventos WebSocket versionados, errores normalizados, eventos `incidentId/correlationId`, política de roles y convenciones de paginación; frontend no inventa rutas.

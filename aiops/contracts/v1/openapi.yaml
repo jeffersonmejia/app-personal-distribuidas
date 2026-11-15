@@ -1,0 +1,172 @@
+openapi: 3.1.1
+info:
+  title: AIOps API
+  version: 1.0.0
+  description: >-
+    Contrato inicial compartido. Solo incluye el endpoint de salud de Spring Boot
+    Actuator; las rutas de producto se incorporan después de revisión de contrato.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Desarrollo local; el servidor se enlaza a loopback.
+tags:
+  - name: system
+    description: Comprobaciones técnicas del servicio.
+security:
+  - accessToken: []
+paths:
+  /actuator/health:
+    get:
+      operationId: getHealth
+      tags: [system]
+      summary: Consulta el estado básico del proceso.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: El proceso está activo.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/vnd.spring-boot.actuator.v3+json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          description: El chequeo de disponibilidad informa que el proceso no está listo.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Access token de AIOps con duración de 15 minutos. Roles previstos: ADMIN
+        (gestión y aprobación de operaciones críticas) y OPERADOR (supervisión y
+        ejecución de acciones seguras autorizadas). La autenticación se implementa
+        en etapa 002; todavía no hay operaciones de negocio que consuman este esquema.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: UUID de correlación. Si se omite, el servidor genera uno.
+      schema:
+        type: string
+        format: uuid
+  headers:
+    CorrelationId:
+      description: UUID asociado a esta petición y a sus logs.
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Petición no válida; incluye identificador de correlación.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    Unauthorized:
+      description: Falta una credencial válida.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    Forbidden:
+      description: El actor autenticado no tiene el permiso requerido.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    NotFound:
+      description: El recurso solicitado no existe.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    InternalError:
+      description: Error interno sin stack trace ni detalles sensibles.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+  schemas:
+    ApiProblem:
+      type: object
+      description: Error normalizado compatible con RFC 9457.
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+          description: Código estable para lógica del cliente; nunca contiene excepciones internas.
+        correlationId:
+          type: string
+          format: uuid
+      required: [title, status, code, correlationId]
+      additionalProperties: true
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN, OUT_OF_SERVICE, UNKNOWN]
+      required: [status]
+      additionalProperties: true
+    AioPsRole:
+      type: string
+      description: Rol de autorización asignado por el backend, nunca por el cliente.
+      enum: [ADMIN, OPERADOR]
+    PageResponse:
+      type: object
+      description: >-
+        Convención de paginación de API: índice base cero, tamaño entre 1 y 100,
+        ordenación explícita por campo permitido por cada operación.
+      properties:
+        items:
+          type: array
+          items: {}
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+      required: [items, page, size, totalElements, totalPages]
+      additionalProperties: false

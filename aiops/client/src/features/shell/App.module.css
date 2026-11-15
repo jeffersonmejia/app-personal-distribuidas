@@ -1,0 +1,63 @@
+.shell {
+  display: grid;
+  gap: 3rem;
+  width: min(100% - 2rem, 72rem);
+  min-height: 100svh;
+  margin-inline: auto;
+  padding-block: 2rem;
+}
+
+.header {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--md-sys-color-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.header h1,
+.intro h2 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+}
+
+.header h1 {
+  font-size: clamp(2rem, 7vw, 3rem);
+  letter-spacing: -0.04em;
+}
+
+.intro {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  max-width: 42rem;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 1.5rem;
+  background: var(--md-sys-color-surface-container-low);
+  box-shadow: 0 0.25rem 1rem color-mix(in srgb, var(--md-sys-color-shadow) 8%, transparent);
+}
+
+.intro h2 {
+  font-size: clamp(1.25rem, 4vw, 1.75rem);
+  line-height: 1.25;
+}
+
+.intro p {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  line-height: 1.6;
+}
+
+@media (min-width: 48rem) {
+  .shell {
+    gap: 4rem;
+    padding-block: 3rem;
+  }
+}

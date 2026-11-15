@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  # No legal license has been selected for this project yet.
+  info-license: off
+  # Reusable security, error and pagination components are defined before business paths exist.
+  no-unused-components: off

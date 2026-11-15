@@ -1,17 +1,17 @@
 # Requerimientos — Plataforma Autónoma de Diagnóstico y Recuperación de Sistemas Distribuidos
 
-**Versión:** 1.0 · **Estado:** arquitectura definida, implementación y validación pendientes. **Plan por etapas sin fechas.**
+**Versión:** 1.0 · **Estado:** arquitectura definida; implementación y validación en curso por etapas. **Plan por etapas sin fechas.**
 
 Este archivo es el índice normativo. Leer las seis etapas en orden; las decisiones detalladas de cada etapa son obligatorias salvo P1 explícito. Cualquier cambio requiere registrar justificación, impacto y aprobación del responsable.
 
 | Etapa | Archivo | Propósito |
 |---|---|---|
-| 001 | [Fundamentos y contratos](001_fundamentos_y_contratos.md) | Arquitectura, Windows/WSL/Docker, seguridad base, OpenAPI |
-| 002 | [Laboratorio y seguridad](002_laboratorio_y_seguridad.md) | Auth, Productos, Pedidos, JWT y cinco fallos |
-| 003 | [Observabilidad y diagnóstico](003_observabilidad_y_diagnostico.md) | Grafana/Prometheus, dashboard, ONNX y predicción |
-| 004 | [Recuperación y resiliencia](004_recuperacion_y_resiliencia.md) | Docker executor, autonomía y auditoría |
-| 005 | [Pruebas y calidad](005_pruebas_calidad_evaluacion.md) | k6, integral, SonarQube y criterios medidos |
-| 006 | [Experiencia, integración y cierre](006_experiencia_integracion_y_cierre.md) | Frontends, visual, commits, README y cierre |
+| 001 | [Fundamentos y contratos](etapas_aiops/001_fundamentos_y_contratos.md) | Arquitectura, Windows/WSL/Docker, seguridad base, OpenAPI |
+| 002 | [Laboratorio y seguridad](etapas_aiops/002_laboratorio_y_seguridad.md) | Auth, Productos, Pedidos, JWT y cinco fallos |
+| 003 | [Observabilidad y diagnóstico](etapas_aiops/003_observabilidad_y_diagnostico.md) | Grafana/Prometheus, dashboard, ONNX y predicción |
+| 004 | [Recuperación y resiliencia](etapas_aiops/004_recuperacion_y_resiliencia.md) | Docker executor, autonomía y auditoría |
+| 005 | [Pruebas y calidad](etapas_aiops/005_pruebas_calidad_evaluacion.md) | k6, integral, SonarQube y criterios medidos |
+| 006 | [Experiencia, integración y cierre](etapas_aiops/006_experiencia_integracion_y_cierre.md) | Frontends, visual, commits, README y cierre |
 
 ## Invariantes
 1. El entorno principal es **Windows 11**; WSL2 solo hospeda Docker rootless del laboratorio. Docker Desktop ejecuta solamente PostgreSQL vía Compose. No convertir WSL en ubicación principal de código/desarrollo.
