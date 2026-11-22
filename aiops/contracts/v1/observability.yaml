@@ -235,9 +235,16 @@ components:
         requestsPerSecond: { type: [number, 'null'], minimum: 0 }
         http5xxRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
         httpP95Milliseconds: { type: [number, 'null'], minimum: 0 }
+        processCpuUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        jvmHeapUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        activeIncidentCount: { type: [integer, 'null'], minimum: 0 }
+        resolvedIncidentCount24h: { type: [integer, 'null'], minimum: 0 }
+        recoveryCount24h: { type: [integer, 'null'], minimum: 0 }
+        recoveryDataStatus: { type: string, enum: [AVAILABLE, UNKNOWN, NOT_IMPLEMENTED] }
         requestHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
         errorHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
-      required: [collectionStatus, observedAt, metricsAgeSeconds, requestsPerSecond, http5xxRate, httpP95Milliseconds, requestHistory, errorHistory]
+        latencyHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+      required: [collectionStatus, observedAt, metricsAgeSeconds, requestsPerSecond, http5xxRate, httpP95Milliseconds, processCpuUsageRatio, jvmHeapUsageRatio, activeIncidentCount, resolvedIncidentCount24h, recoveryCount24h, recoveryDataStatus, requestHistory, errorHistory, latencyHistory]
       additionalProperties: false
     ServiceNode:
       type: object
@@ -250,7 +257,9 @@ components:
         requestsPerSecond: { type: [number, 'null'], minimum: 0 }
         httpP95Milliseconds: { type: [number, 'null'], minimum: 0 }
         http5xxRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
-      required: [id, name, kind, state, observedAt, requestsPerSecond, httpP95Milliseconds, http5xxRate]
+        processCpuUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        jvmHeapUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+      required: [id, name, kind, state, observedAt, requestsPerSecond, httpP95Milliseconds, http5xxRate, processCpuUsageRatio, jvmHeapUsageRatio]
       additionalProperties: false
     ServiceEdge:
       type: object
@@ -356,7 +365,8 @@ components:
         size: { type: integer, minimum: 1, maximum: 100 }
         totalElements: { type: integer, format: int64, minimum: 0 }
         totalPages: { type: integer, minimum: 0 }
-      required: [items, page, size, totalElements, totalPages]
+        unreadCount: { type: integer, minimum: 0, description: Total unread notifications across all pages for the current user. }
+      required: [items, page, size, totalElements, totalPages, unreadCount]
       additionalProperties: false
     EventTicket:
       type: object

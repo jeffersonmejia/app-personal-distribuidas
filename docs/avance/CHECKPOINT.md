@@ -5,15 +5,16 @@ Leer al iniciar una sesión después de `requerimientos.md` y todas las etapas 0
 ## Estado actual
 
 - Objetivo activo: etapa 003 — Observabilidad, incidentes, diagnóstico y predicción.
-- Rama: `feat/etapa-003-observabilidad`; revalidada en esta sesión. Commit de Grafana `3b545e65ca5457db7649bd9b5c498bd08099deae` (`feat: provision local Grafana dashboard`); checkpoint y bitácora de cierre se guardan en el commit documental siguiente.
-- Estado medible: etapa 003 EN_PROGRESO, 50% (4/8 criterios P0); etapa 002 EN_PROGRESO, 50% (3/6 criterios). No declarar cierre: ONNX Java, evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes.
+- Rama: `feat/etapa-003-observabilidad`; revalidada 2026-11-22. HEAD `51798e0 feat: define observability and incident contracts` sobre `e9a6a34 chore: sync stage 003 with main`; cambios backend actuales sin commit.
+- Estado medible: etapa 002 VERIFICADO, 100% (6/6 criterios propios). Etapa 003 EN_PROGRESO, 50% (4/8 criterios P0); los cambios locales todavía no alteran la matriz de aceptación. No declarar cierre: evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes.
 - Grafana OSS 13.3.1: servidor, datasource y dashboard runtime verificados en esta sesión; la evidencia reproducible está en `docs/avance/CRITERIOS.md` y `BITACORA.md`. Dashboard de 6 paneles, refresh 3 s; consultas PromQL respondieron con una serie cada una. Runtime acotado a métricas de la API AIOps, sin métricas del laboratorio.
 - Script de inicio `scripts/Start-Grafana.ps1`; datos, provisioning y contraseña aleatoria quedan localmente bajo `%LOCALAPPDATA%\AIOps`, fuera del Git. URL de desarrollo: `http://127.0.0.1:3000`. Credenciales no copiadas a este archivo.
 - Artefactos Colab siguen siendo sintéticos (`development_only_synthetic`, `acceptance_eligible=false`), ejecutados con cuenta estándar en CPU; artefactos y notebook están solo locales, no subidos a Drive. No activar modelos ni inferir aceptación de sus métricas.
 - `/status` consultado 2026-11-22 09:39 America/Guayaquil: 11% usado / 89% restante en ventana de 5 h; ventana semanal 9% usada. Consultar periódicamente al continuar; detener al llegar a 5% restante o ante petición explícita del usuario.
 - Servicios de esta validación apagados: Grafana 3000, Prometheus 9090, API 8080 y PostgreSQL de esta rama 55440/55441. Sin listeners en 3000, 8080, 9090 ni 55438–55441. Bases y servicios Docker preexistentes de etapas 001/002 y otros proyectos quedaron intactos. Volúmenes de PostgreSQL de esta rama se conservaron.
-- Validaciones: análisis sintáctico de `Start-Grafana.ps1` PASS; JSON de dashboard parsea con seis paneles; Grafana `/api/health` `ok`; consultas PromQL de los seis paneles — PASS. Suites de pruebas NO EJECUTADAS.
-- Próxima acción: continuar dependencias restantes de etapas 002/003. No iniciar servicios hasta que hagan falta.
+- Validaciones reanudadas: `mvnw.cmd -q -pl aiops\app -am -DskipTests test-compile` PASS; `mvnw.cmd -q -pl aiops\app -Dtest=OnnxRuntimeCpuSmokeTest test` PASS en ONNX Runtime Java CPU (modelos sintéticos, no elegibles); `mvnw.cmd -q -pl aiops\app -am verify` PASS, 6 suites/22 tests/0 fallas; `scripts/Validate-Contracts.ps1` PASS; `git diff --check` PASS. La revisión inicial detectó y corrigió auto-unboxing NPE del recolector.
+- Servicios al reanudar: no se iniciaron listeners de esta rama. Se observaron PostgreSQL de worktrees/servicios preexistentes en Docker Desktop; se dejaron intactos. Sin comprobación runtime actual de Prometheus contra laboratorio.
+- Próxima acción: terminar autenticación/tickets y WebSocket, persistencia/eventos/notificaciones, inferencia conectada a APIs, validación UI, runtime real y evaluación externa independiente. No activar decisiones con modelos sintéticos.
 
 ## Requisitos activos
 

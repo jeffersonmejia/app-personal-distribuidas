@@ -112,7 +112,7 @@ class ApiContractsTest {
         assertThat(schemas).containsKeys("ObservabilityOverview", "ServiceTopology", "IncidentDetail",
                 "ModelMetadata", "PredictionResponse", "NotificationPage", "EventTicket");
         var ticket = (Map<String, Object>) schemas.get("EventTicket");
-        assertThat((java.util.List<?>) ticket.get("required"))
+        assertThat((java.util.List<String>) ticket.get("required"))
                 .contains("ticket", "expiresInSeconds", "webSocketPath", "subprotocol");
         assertEquals(30, ((Map<String, Object>) ticket.get("properties")).get("expiresInSeconds")
                 instanceof Map<?, ?> expiry ? expiry.get("const") : null);

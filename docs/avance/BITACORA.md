@@ -1,5 +1,19 @@
 # Bitácora de avance
 
+## 2026-11-22 11:38:14 -05:00 — implementación incremental de observabilidad e incidentes
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`; commit base `51798e0`.
+- Etapa/requerimientos: 003 P0, Prometheus/telemetría, persistencia y consulta de incidentes, contratos y ONNX Java.
+- Cambios locales sin commit: recolector Prometheus con agregación a 3 s, métricas RPS/5xx/p95/CPU/JVM y estados UNKNOWN; targets de scrape para Auth/Productos/Pedidos; dashboard ampliado; migración V4 y repositorios/consultas de incidentes; conteos de incidentes en overview, dejando recuperaciones como `null`/`NOT_IMPLEMENTED`; APIs paginada y detalle de incidentes; artefactos sintéticos marcados como solo desarrollo y prueba de carga/inferencia ONNX CPU Java.
+- Archivos: `aiops/app/pom.xml`, `AIOpsApplication.java`, `features/observability/**`, `features/incidents/**`, `db/migration/V4__incident_observability.sql`, `src/main/resources/models/development-only/**`, pruebas de contratos/ONNX, `aiops/contracts/v1/observability.yaml`, `laboratorio/auth/**`, `observabilidad/prometheus/prometheus.yml`, `observabilidad/grafana/aiops-overview.json`.
+- Comandos/resultados: `mvnw.cmd -q -pl aiops\app -am -DskipTests test-compile` — PASS; `mvnw.cmd -q -pl aiops\app -Dtest=OnnxRuntimeCpuSmokeTest test` — PASS (ambos modelos cargan y ejecutan en ONNX Runtime Java CPU con hash del manifiesto; siguen no elegibles); `mvnw.cmd -q -pl aiops\app -am verify` — PASS, XML Surefire: 6 suites, 22 pruebas, 0 fallas/errores/skips; `scripts/Validate-Contracts.ps1` — PASS, todos los YAML; `git diff --check` — PASS.
+- Hallazgo corregido: el recolector podía lanzar NullPointerException ante muestras ausentes por un ternario con auto-unboxing; se corrigió y `verify` repetido terminó sin error.
+- Runtime: no se iniciaron servicios. Docker Desktop mantiene contenedores preexistentes de PostgreSQL de otras etapas/proyectos; no se tocaron. Aún no hay medición runtime de los tres servicios del laboratorio desde este checkout.
+- Limitaciones: etapa 003 sigue EN_PROGRESO; no se declara diagnóstico híbrido, WebSocket/notificaciones ni evaluación real independiente. ONNX Java solo prueba carga/ejecución de artefactos sintéticos; predicción/diagnóstico integrados a la API permanecen pendientes. Las métricas de RAM de contenedor, causa probable y evidencia real no están disponibles en los contratos/runtime actuales.
+- Frontend trabaja en worktree separado; informó 8/8 tests, build y lint PASS, y está preparando commit. Pendiente integrar tras revisión/rebase con la enmienda de contrato local.
+- Siguiente acción: completar servicios de aplicación y autenticación/eventos WS, conectar UI con contratos, validar scrape y dashboard contra laboratorio vivo, recolectar secuencias independientes sin secretos/datos personales, evaluar umbrales P0 y actualizar criterios con evidencia.
+- Hashes de commit: cambios funcionales y documentación de este bloque aún sin commit.
+
 ## 2026-11-15 10:29:50 -05:00 — revisión previa a integrar PR #6
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-postmerge`; rama `docs/record-stage001-merge` hacia `main`.
