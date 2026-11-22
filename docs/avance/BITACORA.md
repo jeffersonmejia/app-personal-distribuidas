@@ -328,5 +328,5 @@
 - Limitación: solo se validaron series de la API AIOps. No hay servicios/métricas del laboratorio todavía; no se mide rendimiento de aceptación. Suites de prueba — NO EJECUTADAS.
 - `/status`: 11% usado / 89% restante de ventana de 5 h; 9% usado en la semanal.
 - Servicios apagados al cerrar verificación: Grafana, Prometheus, API y contenedores Compose de esta rama en 55440/55441. Sin listeners en 3000, 8080, 9090 ni 55438–55441. Servicios Docker preexistentes de etapas 001/002 y proyectos `restaurant-postgres`/`noticias-postgres` permanecen intactos.
-- Commit: pendiente. Bloqueo: ONNX Runtime Java, evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes; evaluación real depende de completar etapa 002.
+- Commit funcional: `3b545e65ca5457db7649bd9b5c498bd08099deae` (`feat: provision local Grafana dashboard`). La actualización final del checkpoint y bitácora se registra en un commit `docs:` separado. Bloqueo: ONNX Runtime Java, evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes; evaluación real depende de completar etapa 002.
 - Siguiente paso: iniciar etapa 002 restante y después continuar ONNX Runtime Java y eventos/diagnóstico con evidencia reproducible.
