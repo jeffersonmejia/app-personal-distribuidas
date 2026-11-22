@@ -10,9 +10,9 @@
 - Hallazgo corregido: el recolector podía lanzar NullPointerException ante muestras ausentes por un ternario con auto-unboxing; se corrigió y `verify` repetido terminó sin error.
 - Runtime: no se iniciaron servicios. Docker Desktop mantiene contenedores preexistentes de PostgreSQL de otras etapas/proyectos; no se tocaron. Aún no hay medición runtime de los tres servicios del laboratorio desde este checkout.
 - Limitaciones: etapa 003 sigue EN_PROGRESO; no se declara diagnóstico híbrido, WebSocket/notificaciones ni evaluación real independiente. ONNX Java solo prueba carga/ejecución de artefactos sintéticos; predicción/diagnóstico integrados a la API permanecen pendientes. Las métricas de RAM de contenedor, causa probable y evidencia real no están disponibles en los contratos/runtime actuales.
-- Frontend trabaja en worktree separado; informó 8/8 tests, build y lint PASS, y está preparando commit. Pendiente integrar tras revisión/rebase con la enmienda de contrato local.
+- Frontend trabaja en worktree separado; commit `5a9def0` (cliente) y `7d61a7a` (bitácora), informó 8/8 tests, build y lint PASS. No fusionado; falta rebase sobre la enmienda de contrato de este backend, revisión e integración.
 - Siguiente acción: completar servicios de aplicación y autenticación/eventos WS, conectar UI con contratos, validar scrape y dashboard contra laboratorio vivo, recolectar secuencias independientes sin secretos/datos personales, evaluar umbrales P0 y actualizar criterios con evidencia.
-- Hashes de commit: cambios funcionales y documentación de este bloque aún sin commit.
+- Hash funcional: `423f55f` (`feat: add telemetry and incident read api`). No se hizo push ni merge; la rama sigue separada para revisión/PR.
 
 ## 2026-11-15 10:29:50 -05:00 — revisión previa a integrar PR #6
 

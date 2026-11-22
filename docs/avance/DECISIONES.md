@@ -1,5 +1,8 @@
 # Decisiones de avance
 
+| Contrato de overview separa conteos operativos de recuperaciones | La etapa 004 aún no implementa un registro de recuperación, por lo que un `0` afirmaría que se observaron cero recuperaciones. | `activeIncidentCount` y `resolvedIncidentCount24h` son valores nulos si PostgreSQL no está disponible; `recoveryCount24h` es `null` con `recoveryDataStatus=NOT_IMPLEMENTED` hasta que exista una fuente verificable. |
+| Artefactos ONNX sintéticos se empaquetan solo para pruebas de runtime | Facilita comprobar carga/compatibilidad ONNX Java CPU en la plataforma local; sus métricas no representan evaluación real independiente. | Quedan bajo `models/development-only`, su manifiesto conserva `acceptance_eligible=false`, y no se permite usarlos para decisiones ni declarar umbrales P0. |
+
 ## Registro
 | Decisión | Motivo | Consecuencia |
 |---|---|---|
