@@ -22,6 +22,14 @@
 - Archivos: `docs/avance/CRITERIOS.md`, `ESTADO.md`, `CHECKPOINT.md`.
 - Próxima acción: rebase del cliente sobre `423f55f`; revisar API, contratos y diff; integrar únicamente tras verificación de ambas ramas y posteriormente validar rutas/WS con servicios runtime.
 
+## 2026-11-22 11:42:57 -05:00 — integración local del cliente AIOps
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Merge revisado: frontend rebasado sobre `16b738e`, diff de 26 archivos revisado para memoria-only access token, refresh cookie/CSRF, ticket WS, estados UNKNOWN/errores, contratos y features no disponibles explícitas. Se integró por merge commit `81ce491`; rama frontend original se conserva separada.
+- Validación desde el worktree integrado: primera ejecución no pudo hallar `node_modules`; tras `npm ci` (116 paquetes, 0 vulnerabilidades), `npm test -- --run` PASS (3 archivos/8 tests), `npm run build` PASS (172 módulos, chunks de ruta separados; aviso no fatal de directiva React externa), `npm run lint` PASS, `git diff --check` PASS.
+- Limitación: runtime REST/WebSocket end-to-end no ejecutado y varios handlers aún no existen en backend; por eso el criterio de UI sigue EN_PROGRESO y la etapa se mantiene 4/9 P0 = 44%. No se modificó ni integró a `main`, no se hizo push.
+- Siguiente acción: completar los handlers/WS del contrato, inferencia ML operativa y pruebas de integración, y usar los servicios reales del laboratorio para recoger/validar secuencias independientes.
+
 ## 2026-11-15 10:29:50 -05:00 — revisión previa a integrar PR #6
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-postmerge`; rama `docs/record-stage001-merge` hacia `main`.
