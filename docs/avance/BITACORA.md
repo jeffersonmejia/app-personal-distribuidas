@@ -496,3 +496,11 @@
 - Matriz: el refresh por evento, incluido el mismo incidente, unread/read, paginación y reintento exponencial hasta 2 pasos tiene cobertura cliente unitaria. Al usar mocks, no constituye runtime autenticado React ↔ Spring ni reemplaza verificación de accesibilidad/móvil. UI y notificaciones permanecen EN_PROGRESO; etapa 003 sigue 44% (4/9 criterios P0 verificados).
 - Servicios: no se iniciaron para estas pruebas; AIOps, Prometheus, Grafana, PostgreSQL de stage003 y los 3 contenedores rootless de stage003b permanecen detenidos según revalidación posterior.
 - Siguiente acción: probar el cliente con runtime autenticado en una vía permitida y revisar diseño móvil/accesibilidad; resolver diagnóstico híbrido y evaluación ML externa sin activar modelos no elegibles ni modificar umbrales.
+
+## 2026-11-22 14:06:44 -05:00 — ajuste del estado de inferencia ONNX Java
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, inference CPU Java para las dos tareas, esquema/artefactos validados y cierre seguro ante modelos no elegibles.
+- Revisión de evidencia vigente: `OnnxRuntimeCpuSmokeTest` carga y ejecuta ambos modelos sintéticos embebidos con ONNX Runtime Java en CPU; compara SHA-256 del manifiesto, entrada de 14 features, ventana 30 s/horizonte 60 s y salidas presentes. `ModelCatalogTest` comprueba estado `DEVELOPMENT_ONLY`, hash y elegibilidad falsa. La API `PredictionController` sigue respondiendo `UNKNOWN` de forma segura; no existe cableado de inferencia productiva.
+- Discrepancia: los artefactos de desarrollo embebidos usan 14 features; el entrenamiento híbrido externo evaluado usa 5 features distintos. Aceptar un modelo en esta diferencia sin un contrato aprobado sería inseguro. La evaluación RE1/RE2 no cumplió los umbrales P0; no corresponde activar ninguno.
+- Resultado documental: fila ONNX en `CRITERIOS.md` pasa de PENDIENTE a EN_PROGRESO con estos límites, sin cambiar el conteo de verificados de etapa 003. Sin comandos ejecutados en esta revisión; evidencia basada en tests ya guardados y fuentes actuales. Próxima acción: esquema único validado con Prometheus, inferencia Java conectada solo a artefacto elegible, y evaluación que cumpla métricas.
