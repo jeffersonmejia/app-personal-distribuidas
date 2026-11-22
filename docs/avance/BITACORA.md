@@ -486,3 +486,13 @@
 - Límite: son pruebas de cliente con API/WebSocket mock; no equivalen a E2E autenticado con Spring/PostgreSQL ni ejecución de navegador. Backend de integración anterior usa Tomcat real + H2 efímero. E2E combinado permanece pendiente.
 - Estado matriz: UI/notificaciones continúan EN_PROGRESO; etapa 003 no cambia 44% (4/9 P0 verificados). Evidencia registrada antes del merge según contrato; commit frontend pendiente de integrar y verificar en rama backend.
 - Siguiente acción: merge revisado del commit frontend a la rama backend; después verificar árbol/contratos y repetir builds/tests relevantes. Seguir con E2E real cuando pueda realizarse sin automatizar la página de autenticación, además de diagnóstico híbrido y evaluación ML.
+
+## 2026-11-22 14:05:45 -05:00 — integración frontend revisada
+
+- Agente integrador: Codex Backend; worktree backend `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`. Agente fuente: Frontend, worktree separado `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`, rama `feat/etapa-003-aiops-client`.
+- Etapa/requerimiento: 003 P0, interfaz AIOps conectada a eventos/nuestras notificaciones y mantenida en worktrees/ramas separadas.
+- Revisión previa registrada en commit documental `3000849`; el commit fuente `0626d8b` era descendiente de la base integrada `842b17c`, sin cambios backend/contratos ni conflicto. Merge backend `7b35548 feat: integrate AIOps notification client`.
+- Verificación tras integrar, desde `aiops/client`: `npm test -- --reporter=dot` — PASS (5 archivos/12 pruebas); `npm run build` — PASS (172 módulos, warning no fatal de directiva de módulo de `react-compiler-runtime`); `npm run lint` — PASS; `git diff --check` — PASS.
+- Matriz: el refresh por evento, incluido el mismo incidente, unread/read, paginación y reintento exponencial hasta 2 pasos tiene cobertura cliente unitaria. Al usar mocks, no constituye runtime autenticado React ↔ Spring ni reemplaza verificación de accesibilidad/móvil. UI y notificaciones permanecen EN_PROGRESO; etapa 003 sigue 44% (4/9 criterios P0 verificados).
+- Servicios: no se iniciaron para estas pruebas; AIOps, Prometheus, Grafana, PostgreSQL de stage003 y los 3 contenedores rootless de stage003b permanecen detenidos según revalidación posterior.
+- Siguiente acción: probar el cliente con runtime autenticado en una vía permitida y revisar diseño móvil/accesibilidad; resolver diagnóstico híbrido y evaluación ML externa sin activar modelos no elegibles ni modificar umbrales.
