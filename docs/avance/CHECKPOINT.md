@@ -5,8 +5,8 @@ Leer al iniciar una sesión después de `requerimientos.md` y todas las etapas 0
 ## Estado actual
 
 - Objetivo activo: etapa 003 — Observabilidad, incidentes, diagnóstico y predicción.
-- Rama: `feat/etapa-003-observabilidad`; revalidada 2026-11-22. HEAD `51798e0 feat: define observability and incident contracts` sobre `e9a6a34 chore: sync stage 003 with main`; cambios backend actuales sin commit.
-- Estado medible: etapa 002 VERIFICADO, 100% (6/6 criterios propios). Etapa 003 EN_PROGRESO, 50% (4/8 criterios P0); los cambios locales todavía no alteran la matriz de aceptación. No declarar cierre: evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes.
+- Rama: `feat/etapa-003-observabilidad`; revalidada 2026-11-22. HEAD `705be6a docs: checkpoint stage 003 progress` sobre `423f55f feat: add telemetry and incident read api`, `51798e0 feat: define observability and incident contracts`, `e9a6a34 chore: sync stage 003 with main`.
+- Estado medible: etapa 002 VERIFICADO, 100% (6/6 criterios propios). Etapa 003 EN_PROGRESO, 44% (4/9 criterios P0 verificados); se añadió criterio explícito de UI al denominador. No declarar cierre: UI aún no integrada, runtime real del lab pendiente, evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes.
 - Grafana OSS 13.3.1: servidor, datasource y dashboard runtime verificados en esta sesión; la evidencia reproducible está en `docs/avance/CRITERIOS.md` y `BITACORA.md`. Dashboard de 6 paneles, refresh 3 s; consultas PromQL respondieron con una serie cada una. Runtime acotado a métricas de la API AIOps, sin métricas del laboratorio.
 - Script de inicio `scripts/Start-Grafana.ps1`; datos, provisioning y contraseña aleatoria quedan localmente bajo `%LOCALAPPDATA%\AIOps`, fuera del Git. URL de desarrollo: `http://127.0.0.1:3000`. Credenciales no copiadas a este archivo.
 - Artefactos Colab siguen siendo sintéticos (`development_only_synthetic`, `acceptance_eligible=false`), ejecutados con cuenta estándar en CPU; artefactos y notebook están solo locales, no subidos a Drive. No activar modelos ni inferir aceptación de sus métricas.

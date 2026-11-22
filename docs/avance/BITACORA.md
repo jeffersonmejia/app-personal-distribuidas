@@ -14,6 +14,14 @@
 - Siguiente acción: completar servicios de aplicación y autenticación/eventos WS, conectar UI con contratos, validar scrape y dashboard contra laboratorio vivo, recolectar secuencias independientes sin secretos/datos personales, evaluar umbrales P0 y actualizar criterios con evidencia.
 - Hash funcional: `423f55f` (`feat: add telemetry and incident read api`). No se hizo push ni merge; la rama sigue separada para revisión/PR.
 
+## 2026-11-22 11:38:14 -05:00 — corrección del denominador de etapa 003
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Cambio: la matriz anterior tenía ocho criterios P0 y omitía de forma explícita la interfaz de cinco vistas, aunque aparece como entregable obligatorio de la etapa. Se agregó el criterio UI y se recalculó el avance verificable a 4/9 = 44%; el código disponible no cuenta como verificado sin integración y runtime real.
+- Evidencia frontend: commits reportados en worktree independiente `feat/etapa-003-aiops-client`: `5a9def0`, `7d61a7a`, `50b8219`, `d0a14d3`; 8/8 pruebas, build, lint y auditoría npm sin vulnerabilidades según su agente. Aún sin rebase, revisión ni merge; API E2E no ejecutada.
+- Archivos: `docs/avance/CRITERIOS.md`, `ESTADO.md`, `CHECKPOINT.md`.
+- Próxima acción: rebase del cliente sobre `423f55f`; revisar API, contratos y diff; integrar únicamente tras verificación de ambas ramas y posteriormente validar rutas/WS con servicios runtime.
+
 ## 2026-11-15 10:29:50 -05:00 — revisión previa a integrar PR #6
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-postmerge`; rama `docs/record-stage001-merge` hacia `main`.
