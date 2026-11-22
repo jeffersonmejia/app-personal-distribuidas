@@ -55,10 +55,13 @@ class JpaNotificationReader implements NotificationReader {
     @Override
     @Transactional
     public boolean markRead(UUID userId, UUID notificationId) {
-        if (!events.existsById(notificationId)) {
+        if (events.findByIdForUpdate(notificationId).isEmpty()) {
             return false;
         }
-        events.markReadForUser(notificationId, userId);
+        var readId = new NotificationReadId(notificationId, userId);
+        if (!reads.existsById(readId)) {
+            reads.save(new NotificationReadEntity(readId, Instant.now()));
+        }
         return true;
     }
 }

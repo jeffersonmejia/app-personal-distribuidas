@@ -25,6 +25,10 @@ public class IncidentEventHandler extends TextWebSocketHandler implements Incide
         this.objectMapper = objectMapper;
     }
 
+    int activeSessionCount() {
+        return sessions.size();
+    }
+
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         if (session.getAttributes().get(USER_ID_ATTRIBUTE) == null) {

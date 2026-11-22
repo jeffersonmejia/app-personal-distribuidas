@@ -17,7 +17,7 @@ interface NotificationReadJpaRepository extends JpaRepository<NotificationReadEn
             + "(SELECT e.id FROM aiops.ops_incident_events e WHERE e.occurred_at < :cutoff)", nativeQuery = true)
     int deleteReadMarkersForExpiredEvents(@Param("cutoff") java.time.Instant cutoff);
 
-    @Query(value = "SELECT event_id FROM aiops.ops_notification_reads "
-            + "WHERE user_id = :userId AND event_id IN (:eventIds)", nativeQuery = true)
+    @Query("SELECT read.id.eventId FROM NotificationReadEntity read "
+            + "WHERE read.id.userId = :userId AND read.id.eventId IN (:eventIds)")
     List<UUID> findReadEventIds(@Param("userId") UUID userId, @Param("eventIds") Collection<UUID> eventIds);
 }
