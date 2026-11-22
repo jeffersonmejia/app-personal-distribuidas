@@ -7,6 +7,8 @@ server:
     connection-timeout: ${LAB_PRODUCTS_HTTP_CONNECTION_TIMEOUT:3s}
 
 spring:
+  config:
+    import: optional:configtree:/run/secrets/
   application:
     name: laboratory-products
   lifecycle:
@@ -49,6 +51,9 @@ lab:
     jwt-public-key-file: ${LAB_PRODUCTS_JWT_PUBLIC_KEY_FILE:.secrets/laboratory-auth-public-key.pem}
     jwt-issuer: ${LAB_PRODUCTS_JWT_ISSUER:laboratory-auth}
     cors-allowed-origins: ${LAB_PRODUCTS_CORS_ALLOWED_ORIGINS:}
+    fault-injection:
+      enabled: ${LAB_PRODUCTS_FAULT_INJECTION_ENABLED:false}
+      key-file: ${LAB_PRODUCTS_FAULT_INJECTION_KEY_FILE:file:/run/secrets/products-evaluation-key}
 
 management:
   endpoints:

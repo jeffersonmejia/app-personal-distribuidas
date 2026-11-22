@@ -1,6 +1,6 @@
 # 002 — Laboratorio distribuido y seguridad
 
-**Prioridad:** P0. **Dependencia:** 001. **Estado:** pendiente. **Sin fechas.**
+**Prioridad:** P0. **Dependencia:** 001. **Estado:** verificado; evidencia en `docs/avance/CRITERIOS.md`. **Sin fechas.**
 
 ## Laboratorio real mínimo
 Tres microservicios Java Spring Boot (Auth, Productos, Pedidos) con clientes React separados de AIOps. Flujo real login → consultar productos → crear pedido → consultar pedido. Sin inventario, pagos ni ERP. Roles de laboratorio `ADMIN`/`USER`. Interfaz mínima: login, catálogo, pedido e historial; tema visual consistente con AIOps.

@@ -1,4 +1,17 @@
-# Checkpoint de continuación — etapa 002
+# Archivo de checkpoints — etapa 002
+
+## Estado vigente — cierre de etapa 002
+
+- Etapa 001: `VERIFICADO`, 100% (8/8); etapa 002: `VERIFICADO`, 100% (6/6 criterios de etapa), según `ESTADO.md` y `CRITERIOS.md`.
+- Worktree backend: `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`, rama `feat/etapa-002-laboratory-services`; commits locales `7c0e324` (cierre/verificación backend), `fac79a0` (cliente), `90778a5` (proxy) y `af2a1d0` (documentación/checkpoint). Los cambios están locales; no se hizo push ni merge.
+- Auth/Products/Orders rootless activos en WSL mirrored, readiness UP en 18081–18083; Auth verificación aislado en 18084. PostgreSQL Docker Desktop en Windows, bind solo loopback 55436.
+- Flujo API y UI navegador real PASS. Fault runner de cinco escenarios PASS; evidencia consolidada `docs/avance/evidencias/etapa-002/fault-checks-20261115-184840Z.json`.
+- Límites explícitos: t1 no existe hasta etapa 003; el reinicio de la verificación tardó 48 478 ms y fue manual, no cumple/pretende cumplir el umbral de recuperación automática de etapa 005. CORS cross-origin para build estático quedó pendiente; Vite proxy same-origin funciona.
+- Frontend revisado e integrado por cherry-pick desde `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-frontend`, rama `feat/etapa-002-laboratory-client`; se integraron commits `fac79a0` y `90778a5`, sin push ni merge remoto.
+- Mantener `.wslconfig` mirrored, Engine rootless vivo y `.secrets/` privados. No alterar volúmenes de PostgreSQL ni tocar `AGENTS.md` (ignorado por Git).
+- Próximo trabajo después de consolidar commits/documentación: empezar etapa 003; no afirmar ciclo AIOps completo ni metas de diagnóstico/detección/recuperación.
+
+## Historial anterior (superado por el estado vigente de arriba)
 
 ## Punto actual
 
@@ -48,4 +61,14 @@
 
 ## Reanudación de red
 
-El usuario eligió probar WSL mirrored; el intento ya ejecutado falló con `0x8007054f` y se revirtió a NAT. No se habilitaron características de Windows ni se reinició el host. La acción elevada sobre `HypervisorPlatform` permanece pendiente de autorización explícita. La etapa 002 sigue al 50% y PR #7 continúa Draft, sin merge.
+El usuario eligió probar WSL mirrored; el intento anterior falló con `0x8007054f` y se revirtió a NAT. El usuario indicó ahora que habilitó `HypervisorPlatform` y que Windows solicita reiniciar, pero no se reinició ni se pudo verificar la característica desde Codex. El usuario pidió pausar mientras usa el equipo. Después de su reinicio manual, verificar `wsl --status`, iniciar Ubuntu y confirmar mirrored más conectividad PostgreSQL solo localhost. No pedir ni ejecutar otro reinicio sin instrucción.
+
+## Checkpoint de pausa — 2026-11-15, después del reinicio pendiente
+
+- Rama backend actual: `feat/etapa-002-laboratory-services`, worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`. Commit de código `7acb3792be0ac073e8194145c1a20c96610f7de4`; el checkpoint quedó guardado en un commit documental local separado. No se hizo push ni merge.
+- Commit nuevo `7acb379` añade inyección de latencia y HTTP 5xx de Products solo con perfil `evaluation` + bandera `LAB_PRODUCTS_FAULT_INJECTION_ENABLED=true`. Requiere clave de al menos 32 caracteres desde archivo, llamada loopback y duración limitada 100–60000 ms. No está activado por defecto.
+- Verificación real: `mvnw -q -pl laboratorio\productos -am verify` — PASS (pruebas de Products: `EvaluationFaultControllerTest` 3/3 y `ProductCatalogControllerTest` 6/6); `scripts/Validate-Contracts.ps1` — PASS para los cinco OpenAPI; `git diff --check` — PASS. El primer intento de compilación falló por un import de `AutoConfigureMockMvc`; se corrigió al paquete Spring Boot 4 y la ejecución final pasó.
+- El criterio de cinco fallos sigue EN_PROGRESO; solo existen dos modos de endpoint. Falta caída de contenedor, caída de dependencia, presión CPU/RAM y runner que mida `t0/t1/t2`; no hubo mediciones reales ni prueba de estos modos en contenedores rootless.
+- Cliente React: rama separada `feat/etapa-002-laboratory-client`, worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-frontend`. Hay archivos de implementación sin commit y sin build/pruebas. El usuario pidió parar, así que no se validaron ni se limpiaron; revisar estado antes de continuar.
+- Estado de etapas: 001 VERIFICADO 100% (8/8); 002 EN_PROGRESO 50% (3/6). No subir la rama ni cambiar el estado hasta que el usuario retome y las evidencias completas permitan hacerlo.
+- Siguiente paso al volver: validar el estado mirrored tras el reinicio que hará el usuario; corregir conectividad segura y arrancar Auth/Products/Orders rootless; retomar cliente React en su worktree y terminar los cinco escenarios, guardando logs/mediciones. No exponer PostgreSQL fuera de loopback ni Docker TCP/socket.
