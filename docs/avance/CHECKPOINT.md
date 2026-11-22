@@ -1,18 +1,22 @@
 # Checkpoint de continuidad
 
-Leer al iniciar una sesión de trabajo después de `requerimientos.md` y las seis etapas. Confirmar siempre estado real del repositorio, worktree, procesos y herramientas antes de reanudar.
+Leer al iniciar una sesión después de `requerimientos.md` y todas las etapas 001–006. Revalidar rama, archivos y procesos; este checkpoint orienta y no sustituye evidencia actual.
 
-## Sesión activa
+## Estado actual
 
-- Objetivo: iniciar etapa 003 — Observabilidad, incidentes, diagnóstico y predicción.
-- Estado de etapa 003: EN_PROGRESO, 38% verificado (3/8 criterios P0); 002 sigue EN_PROGRESO (50%), así que aún no se puede considerar validada la aceptación ML de extremo a extremo. Se amplió la matriz para contar explícitamente ONNX Runtime Java, evaluación real independiente, diagnóstico híbrido y WebSocket.
-- Codex `/status`: consulta 15:11:40 -05:00, 7% usado / 93% restante en ventana de 5 horas; ventana semanal 73% usada. La sesión se pausa ahora por petición del usuario, antes del umbral de 5% restante. Al reanudar, consultar `/status` y continuar consultándolo periódicamente; detener al llegar a 5% restante y actualizar este checkpoint con la lectura real.
-- Colab: `colab --auth=adc new -s ml` devolvió `Session READY`. El lanzador consultó el estado antes de entrenar y registró CPU/Standard/DEFAULT/IDLE. `google-colab-cli` v0.8.0 y `gcloud` 593.0.0 están instalados en Ubuntu WSL. ADC funcionó con `--auth=adc`. No se requiere `.pem`. El último estado reportado por el usuario fue IDLE después de la ejecución; no es consulta remota en vivo.
-- Requisitos activos: CRISP-DM, dos tareas ML (diagnóstico y predicción a 60 s), ventana de 30 s, datos sintéticos más evaluación externa real independiente, exportación ONNX y ejecución local CPU; cuenta Colab estándar gratuita, CPU como base, sin garantía de acelerador/duración.
-- Estado de implementación 003: Prometheus scrape runtime VERIFICADO en esta sesión: API health y `/actuator/prometheus` 200; target `aiops-app` UP, PromQL `up=1`, 329 series; TSDB confirmó `1w`. Prometheus y API están detenidos ahora. Pipeline sintético Colab completado en CPU/Standard, run `20261115T195118Z` (10.128 ventanas, ventana 30 s, horizonte 60 s); ambos ONNX fueron verificados en Python CPU. Artefactos/notebook en `ml-runs/colab/20261115T195118Z/`, no subidos a Drive. Grafana 13.3.1: archivo oficial descargado y checksum verificado, pero servidor/datasource/dashboard NO iniciados.
-- Bloqueos/dependencias: aún faltan importación y verificación runtime del dashboard; ONNX Runtime Java; secuencias reales independientes y métricas de aceptación; mapa/cronología de diagnóstico y notificaciones WebSocket. La aceptación ML depende de datos de la etapa 002. Modelos sintéticos siguen `development_only_synthetic`, `acceptance_eligible=false` y no se pueden activar.
-- Próximo paso: iniciar Grafana local, configurar datasource Prometheus e importar dashboard; verificar paneles con series reales. Después implementar/integrar los criterios restantes de 003 y evaluar con datos reales externos.
-- Rama actual al crear checkpoint: `feat/etapa-003-observabilidad` (revalidar antes de continuar).
-- Últimos commits de etapa 003: `6cf98c950b675896be89d3071d1e60be34e56695` (Prometheus), `bd9c6e3a44d963744ef6f9dd06cfe83981d4e484` (pipeline sintético), `1faadcbebeebd5ad59d33c63e8aa32b91304f68d` (dashboard Grafana), `e226e63dd67e2e17a7a2477693200da2cdf55e90` (puerto de scrape configurable).
-- Estado Git: commit `08b53d1d3dfd4be5a63cc313e64d9c1955bf3780` (`fix: isolate worktree PostgreSQL services`) contiene la corrección para separar Compose por rama y sincronizar el puerto JDBC local. La matriz y evidencia de esta sesión se registran en el siguiente commit semántico `docs:`. Los artefactos Colab y `.env`/`.secrets` son ignorados y locales.
-- Servicios de esta ejecución apagados: API (8080), Prometheus (9090) y los cuatro contenedores PostgreSQL que se iniciaron durante los intentos en los proyectos Compose `app-personal-distribuidas` y `app-personal-distribuidas-feat-etapa-003-observabilidad`; sus volúmenes se conservaron. No hay listeners en 8080, 9090 ni 55438–55441. Bases preexistentes de etapas 001/002 en 55432–55437 siguen activas y no fueron detenidas.
+- Objetivo activo: etapa 003 — Observabilidad, incidentes, diagnóstico y predicción.
+- Rama: `feat/etapa-003-observabilidad`; revalidada en esta sesión. Commit base `d3119e3`; cambios de Grafana aún sin commit.
+- Estado medible: etapa 003 EN_PROGRESO, 50% (4/8 criterios P0); etapa 002 EN_PROGRESO, 50% (3/6 criterios). No declarar cierre: ONNX Java, evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes.
+- Grafana OSS 13.3.1: servidor, datasource y dashboard runtime verificados en esta sesión; la evidencia reproducible está en `docs/avance/CRITERIOS.md` y `BITACORA.md`. Dashboard de 6 paneles, refresh 3 s; consultas PromQL respondieron con una serie cada una. Runtime acotado a métricas de la API AIOps, sin métricas del laboratorio.
+- Script de inicio `scripts/Start-Grafana.ps1`; datos, provisioning y contraseña aleatoria quedan localmente bajo `%LOCALAPPDATA%\AIOps`, fuera del Git. URL de desarrollo: `http://127.0.0.1:3000`. Credenciales no copiadas a este archivo.
+- Artefactos Colab siguen siendo sintéticos (`development_only_synthetic`, `acceptance_eligible=false`), ejecutados con cuenta estándar en CPU; artefactos y notebook están solo locales, no subidos a Drive. No activar modelos ni inferir aceptación de sus métricas.
+- `/status` consultado 2026-11-22 09:39 America/Guayaquil: 11% usado / 89% restante en ventana de 5 h; ventana semanal 9% usada. Consultar periódicamente al continuar; detener al llegar a 5% restante o ante petición explícita del usuario.
+- Servicios de esta validación apagados: Grafana 3000, Prometheus 9090, API 8080 y PostgreSQL de esta rama 55440/55441. Sin listeners en 3000, 8080, 9090 ni 55438–55441. Bases y servicios Docker preexistentes de etapas 001/002 y otros proyectos quedaron intactos. Volúmenes de PostgreSQL de esta rama se conservaron.
+- Validaciones: análisis sintáctico de `Start-Grafana.ps1` PASS; JSON de dashboard parsea con seis paneles; Grafana `/api/health` `ok`; consultas PromQL de los seis paneles — PASS. Suites de pruebas NO EJECUTADAS.
+- Próxima acción: commitear semánticamente el cambio de Grafana y luego continuar dependencias restantes de etapa 002/003. No iniciar servicios hasta que hagan falta.
+
+## Requisitos activos
+
+- ML con CRISP-DM; tareas de diagnóstico y predicción a 60 s con ventanas de 30 s; evaluación externa independiente y ejecución ONNX local CPU.
+- Colab estándar gratuito con CPU como base, sin promesa de GPU o duración. La sesión temporal Colab `ml` se consulta desde WSL2 con `--auth=adc`; no requiere `.pem`.
+- Solo usar evidencia real para declarar criterios aceptados. La recuperación permanece deshabilitada hasta cumplir las etapas correspondientes.

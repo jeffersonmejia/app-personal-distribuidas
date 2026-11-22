@@ -317,3 +317,16 @@
 - Commit de launcher: `08b53d1d3dfd4be5a63cc313e64d9c1955bf3780` (`fix: isolate worktree PostgreSQL services`). La evidencia se incorpora en el commit semántico `docs:` que acompaña esta bitácora.
 - Bloqueo: no hay bloqueo del scrape; la evaluación externa y datos de incidentes dependen de completar etapa 002. Usuario pidió pausar aquí.
 - Siguiente paso al reanudar: revisar este checkpoint, comprobar estado actual de servicios y `/status`; iniciar Grafana en loopback, datasource Prometheus y dashboard; luego ONNX Runtime Java, diagnóstico híbrido, WebSocket y evaluación real independiente.
+
+## 2026-11-22 09:40:19 -05:00 — Grafana runtime verificado y servicios detenidos
+
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, dashboard Grafana para telemetría real del backend AIOps.
+- Cambios: añadido `scripts/Start-Grafana.ps1` para configurar Grafana OSS local en loopback, provisionar datasource Prometheus/dashboard y guardar contraseña aleatoria y datos fuera de Git; corregido panel 5xx para representar 0 cuando hay tráfico y no hay respuestas 5xx. README explica inicio local. Matriz actualizada: etapa 003 pasa de 38% (3/8) a 50% (4/8 criterios P0).
+- Archivos: `scripts/Start-Grafana.ps1`, `observabilidad/grafana/aiops-overview.json`, `observabilidad/grafana/README.md`, `docs/avance/CRITERIOS.md`, `ESTADO.md`, `DECISIONES.md`, `BITACORA.md`, `CHECKPOINT.md`.
+- Comandos/resultados: análisis sintáctico PowerShell del script — PASS; `ConvertFrom-Json` — PASS (6 paneles); `scripts/Start-Grafana.ps1 -GrafanaExecutable <Grafana OSS 13.3.1 local>` — PASS; `/api/health` Grafana — `ok`; API del dashboard — 6 paneles, refresh `3s`, carpeta AIOps; datasource `aiops-prometheus` → `http://127.0.0.1:9090`; consultas PromQL de los 6 paneles — PASS y una serie cada una (RPS 1/s, 5xx 0%, p95 78.36 ms, CPU 0.0058, heap 0.91%, Hikari active 0). La API autenticada y Prometheus ya corrían en loopback. `git diff --check` — PASS.
+- Limitación: solo se validaron series de la API AIOps. No hay servicios/métricas del laboratorio todavía; no se mide rendimiento de aceptación. Suites de prueba — NO EJECUTADAS.
+- `/status`: 11% usado / 89% restante de ventana de 5 h; 9% usado en la semanal.
+- Servicios apagados al cerrar verificación: Grafana, Prometheus, API y contenedores Compose de esta rama en 55440/55441. Sin listeners en 3000, 8080, 9090 ni 55438–55441. Servicios Docker preexistentes de etapas 001/002 y proyectos `restaurant-postgres`/`noticias-postgres` permanecen intactos.
+- Commit: pendiente. Bloqueo: ONNX Runtime Java, evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes; evaluación real depende de completar etapa 002.
+- Siguiente paso: iniciar etapa 002 restante y después continuar ONNX Runtime Java y eventos/diagnóstico con evidencia reproducible.

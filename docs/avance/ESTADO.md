@@ -6,7 +6,7 @@ Fuente de verdad de las etapas 001–006. Los porcentajes se calculan por criter
 |---|---|---:|---|---|---|
 | 001 — Fundamentos y contratos | VERIFICADO | 100% (8/8 criterios) | Backend integrador | Ninguna | Iniciar etapa 002; mantener recuperación deshabilitada hasta que etapa 004 verifique el canal autenticado del executor. |
 | 002 — Laboratorio y seguridad | EN_PROGRESO | 50% (3/6 criterios) | Backend integrador | 001 | Implementar Auth, Productos y Pedidos reales con BDD segregadas; el bootstrap, login/JWT/RBAC y refresh rotativo están verificados. |
-| 003 — Observabilidad y diagnóstico | EN_PROGRESO | 38% (3/8 criterios P0) | Backend integrador | 001–002 | Importar y validar dashboard Grafana; después completar ONNX Runtime Java, evaluación independiente, diagnóstico híbrido y WebSocket con evidencia real. |
+| 003 — Observabilidad y diagnóstico | EN_PROGRESO | 50% (4/8 criterios P0) | Backend integrador | 001–002 | Completar ONNX Runtime Java, evaluación independiente, diagnóstico híbrido y WebSocket con evidencia real. |
 | 004 — Recuperación y resiliencia | PENDIENTE | 0% | Backend integrador | 001–003 | Implementar executor aislado, su canal autenticado y verificar límites antes de recuperación. |
 | 005 — Pruebas y calidad | PENDIENTE | 0% | Backend integrador | 001–004 | Ejecutar evaluaciones con resultados reproducibles. |
 | 006 — Experiencia, integración y cierre | PENDIENTE | 0% | Backend integrador / Frontend | 001–005 | Integrar y cerrar cuando criterios P0 tengan evidencia. |
