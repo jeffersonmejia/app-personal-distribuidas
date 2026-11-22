@@ -25,9 +25,10 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report, confusion_matrix, f1_score, recall_score
 
 REPO = "phamquiluan/RCAEval"
-FEATURES = ["http5xx_rate_mean", "latency_seconds_mean", "latency_seconds_max", "cpu_usage_ratio_mean", "cpu_usage_ratio_max"]
-DIAGNOSIS = ["healthy", "elevated_latency", "http_5xx", "resource_saturation", "dependency_unavailable"]
-FAULT_MAP = {"cpu": "resource_saturation", "mem": "resource_saturation", "disk": "resource_saturation", "delay": "elevated_latency", "loss": "http_5xx", "socket": "dependency_unavailable"}
+FEATURES = ["error_rate_proxy_mean", "latency_seconds_mean", "latency_seconds_max", "cpu_usage_ratio_mean", "cpu_usage_ratio_max"]
+DIAGNOSIS = ["healthy", "elevated_latency", "http_5xx", "resource_saturation", "dependency_unavailable", "network_impairment"]
+FAULT_MAP = {"cpu": "resource_saturation", "mem": "resource_saturation", "disk": "resource_saturation", "delay": "elevated_latency", "loss": "network_impairment", "socket": "dependency_unavailable"}
+SYNTHETIC_SCENARIOS = ["elevated_latency", "http_5xx", "resource_saturation", "dependency_unavailable"]
 WINDOW = 30
 HORIZON = 60
 
@@ -40,11 +41,33 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def diagnosis_evaluation_classes(labels: np.ndarray) -> list[str]:
+    """Score macro F1 only over classes with independent holdout examples."""
+    return sorted({str(label) for label in labels})
+
+
+def unsupported_required_diagnosis_classes(labels: np.ndarray) -> list[str]:
+    """Keep absent required classes explicit; the run stays ineligible without them."""
+    return sorted(set(DIAGNOSIS) - set(diagnosis_evaluation_classes(labels)))
+
+
+def diagnosis_macro_f1_required(labels: np.ndarray, predictions: np.ndarray) -> float:
+    return float(f1_score(labels, predictions, labels=DIAGNOSIS, average="macro", zero_division=0))
+
+
+def diagnosis_macro_f1_supported(labels: np.ndarray, predictions: np.ndarray) -> float:
+    return float(f1_score(
+        labels, predictions, labels=diagnosis_evaluation_classes(labels), average="macro", zero_division=0
+    ))
+
+
 def synthetic_rows() -> pd.DataFrame:
     """Generate independent synthetic episodes on the external feature schema."""
     rng = np.random.default_rng(20261122)
     rows: list[dict[str, object]] = []
-    scenarios = list(FAULT_MAP.values()) + ["healthy"]
+    # Do not fabricate a synthetic network-loss label from the benchmark's
+    # unverified error metric; network_impairment is learned from real cases only.
+    scenarios = SYNTHETIC_SCENARIOS + ["healthy"]
     for scenario in scenarios:
         for episode in range(24):
             incident_at = 120 if scenario != "healthy" else 10_000
@@ -64,7 +87,7 @@ def synthetic_rows() -> pd.DataFrame:
                     error = float(np.clip(error + .65, 0, 1))
                     latency += .4
                 rows.append({"episode": f"synthetic-{scenario}-{episode}", "second": second,
-                             "http5xx_rate_mean": error, "latency_seconds_mean": latency,
+                             "error_rate_proxy_mean": error, "latency_seconds_mean": latency,
                              "latency_seconds_max": latency * float(rng.uniform(1.0, 1.3)),
                              "cpu_usage_ratio_mean": cpu, "cpu_usage_ratio_max": min(1.0, cpu * 1.2),
                              "diagnosis": scenario if active else "healthy",
@@ -107,7 +130,7 @@ def external_rows(case: str) -> pd.DataFrame:
         "cpu_usage_ratio_max": df[cpu_cols].max(axis=1) / 100.0,
         "latency_seconds_mean": latency_mean,
         "latency_seconds_max": latency_max,
-        "http5xx_rate_mean": df[error_cols].mean(axis=1),
+        "error_rate_proxy_mean": df[error_cols].mean(axis=1),
     })
     # Prometheus-style features are a trailing 30-second window, evaluated every 5s.
     windowed = raw.set_index("time")[FEATURES].rolling(WINDOW, min_periods=WINDOW).mean()
@@ -133,11 +156,13 @@ def fit_and_evaluate(train: pd.DataFrame, evaluation: pd.DataFrame, output: Path
     diag.fit(x_train, train["diagnosis"].astype(str))
     pred.fit(x_train, train["incident_in_next_60s"].astype(int))
     y_diag = evaluation["diagnosis"].astype(str).to_numpy()
+    evaluated_diagnosis_classes = diagnosis_evaluation_classes(y_diag)
     p_diag = diag.predict(x_eval)
     y_pred = evaluation["incident_in_next_60s"].astype(int).to_numpy()
     p_pred = pred.predict(x_eval)
     metrics = {
-        "diagnosis_macro_f1": float(f1_score(y_diag, p_diag, labels=DIAGNOSIS, average="macro", zero_division=0)),
+        "diagnosis_macro_f1": diagnosis_macro_f1_required(y_diag, p_diag),
+        "diagnosis_macro_f1_supported": diagnosis_macro_f1_supported(y_diag, p_diag),
         "diagnosis_failure_recall": float(recall_score(y_diag != "healthy", p_diag != "healthy", zero_division=0)),
         "diagnosis_report": classification_report(y_diag, p_diag, labels=DIAGNOSIS, output_dict=True, zero_division=0),
         "diagnosis_confusion_matrix": confusion_matrix(y_diag, p_diag, labels=DIAGNOSIS).tolist(),
@@ -148,6 +173,8 @@ def fit_and_evaluate(train: pd.DataFrame, evaluation: pd.DataFrame, output: Path
         "evaluation_rows": int(len(evaluation)),
         "evaluation_incidents": int(evaluation["episode"].nunique()),
         "diagnosis_class_order": [str(value) for value in diag.classes_],
+        "diagnosis_evaluated_classes": evaluated_diagnosis_classes,
+        "diagnosis_unsupported_required_classes": unsupported_required_diagnosis_classes(y_diag),
         "prediction_class_order": [int(value) for value in pred.classes_],
     }
     for name, model in (("diagnosis", diag), ("prediction", pred)):
@@ -184,7 +211,9 @@ def main() -> None:
         "train_cases": len(train_cases), "holdout_cases": len(eval_cases),
         "fault_mapping": FAULT_MAP, "features": FEATURES,
         "diagnosis_labels": metrics["diagnosis_class_order"],
-        "feature_semantics": "CPU percent divided by 100; latency seconds (legacy latency means/maxima; RE2 uses service p50 mean and p90 maximum); error columns averaged (proxy, not verified HTTP 5xx); trailing 30 observations; sampled every 5 seconds.",
+        "diagnosis_evaluated_classes": metrics["diagnosis_evaluated_classes"],
+        "diagnosis_unsupported_required_classes": metrics["diagnosis_unsupported_required_classes"],
+        "feature_semantics": "CPU percent divided by 100; latency seconds (legacy latency means/maxima; RE2 uses service p50 mean and p90 maximum); averaged error columns are an unverified error-rate proxy, not verified HTTP 5xx or network loss; trailing 30 observations; sampled every 5 seconds.",
         "window_seconds": WINDOW, "prediction_horizon_seconds": HORIZON,
         "synthetic_train_rows": len(synthetic), "external_train_rows": len(train_external),
         "external_evaluation_rows": len(evaluation), "external_evaluation_prevalence": metrics["prediction_prevalence"],

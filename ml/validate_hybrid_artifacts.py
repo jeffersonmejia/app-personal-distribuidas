@@ -28,7 +28,8 @@ def main() -> None:
     if manifest.get("acceptance_eligible") is not False:
         raise ValueError("Hybrid benchmark artifacts must remain ineligible for activation")
     source = Path(__file__).with_name("train_hybrid.py")
-    if manifest.get("source_sha256") != sha256(source):
+    source_hash = manifest.get("source_sha256")
+    if not isinstance(source_hash, str) or source_hash.lower() != sha256(source):
         raise ValueError("Training source checksum does not match the manifest")
     features = manifest["features"]
     result: dict[str, object] = {"source_checksum": "PASS", "acceptance_eligible": False, "models": {}}
@@ -59,8 +60,21 @@ def main() -> None:
             raise ValueError(f"Invalid model probabilities: {name}")
         result["models"][name] = {"sha256": expected_hash, "onnx_check": "PASS", "cpu_inference": "PASS", "samples": len(sample), "output_shape": list(probabilities.shape)}
     metrics = manifest["metrics"]
+    missing_required_classes = metrics["diagnosis_unsupported_required_classes"]
+    result["diagnosis_class_coverage"] = {
+        "evaluated": metrics["diagnosis_evaluated_classes"],
+        "unsupported_required": missing_required_classes,
+        "complete": not missing_required_classes,
+        "supported_class_macro_f1": metrics["diagnosis_macro_f1_supported"],
+    }
     result["acceptance_thresholds"] = {
-        "diagnosis_macro_f1": {"observed": metrics["diagnosis_macro_f1"], "required": 0.85, "pass": metrics["diagnosis_macro_f1"] >= 0.85},
+        "diagnosis_macro_f1": {
+            "observed": metrics["diagnosis_macro_f1"],
+            "required": 0.85,
+            "metric_pass": metrics["diagnosis_macro_f1"] >= 0.85,
+            "coverage_pass": not missing_required_classes,
+            "pass": metrics["diagnosis_macro_f1"] >= 0.85 and not missing_required_classes,
+        },
         "diagnosis_failure_recall": {"observed": metrics["diagnosis_failure_recall"], "required": 0.90, "pass": metrics["diagnosis_failure_recall"] >= 0.90},
         "prediction_f1": {"observed": metrics["prediction_f1"], "required": 0.80, "pass": metrics["prediction_f1"] >= 0.80},
     }
