@@ -16,8 +16,8 @@ export function AppShell() {
   const { connection } = useLiveEvents()
   return <div className="app-frame">
     <header className="app-header">
-      <div className="brand-lockup"><span className="brand-mark" aria-hidden="true">A</span><div><strong>AIOps</strong><span>Operaciones distribuidas</span></div></div>
-      <div className="header-actions"><span className={`connection-state connection-${connection}`}><i aria-hidden="true" />{connection === 'connected' ? 'Eventos en vivo' : connection === 'offline' ? 'Sin sesión en vivo' : connection === 'connecting' ? 'Conectando' : 'Reconectando'}</span>
+      <div className="brand-lockup"><span className="brand-mark" aria-hidden="true">A</span><div><h1 className="brand-title">AIOps</h1><span>Operaciones distribuidas</span></div></div>
+      <div className="header-actions"><span className={`connection-state connection-${connection}`} role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true" />{connection === 'connected' ? 'Eventos en vivo' : connection === 'offline' ? 'Sin sesión en vivo' : connection === 'connecting' ? 'Conectando' : 'Reconectando'}</span>
         {session && <><NotificationCenter /><span className="user-chip">{session.username}<small>{session.role}</small></span><button className="button button-quiet" onClick={() => void signOut()}>Salir</button></>}
       </div>
     </header>

@@ -6,6 +6,7 @@ import type { ServiceNode } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, ResourceMessage, StatePill } from '../../shared/ui/ResourceMessage'
 import { useAuth } from '../auth/AuthContext'
+import { TopologyTextAlternative } from './TopologyTextAlternative'
 import { sourceHandleId, targetHandleId, toFlowEdges } from './topology'
 
 type ServiceNodeData = Record<string, unknown> & { service: ServiceNode }
@@ -68,6 +69,7 @@ export function ServicesPage() {
             </> : <p>Selecciona un nodo para ver su estado y métricas reales.</p>}
           </aside>
         </section>
+        <TopologyTextAlternative nodes={topology.nodes} edges={topology.edges} selectedId={selected?.id ?? null} onSelect={setSelected} />
       </>}
     </ResourceMessage>
   </div>
