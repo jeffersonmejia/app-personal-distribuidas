@@ -8,7 +8,29 @@ La segunda evaluación, run `20261122T192131Z`, aplicó la correspondencia corre
 
 Se evaluó como fuente suplementaria OpenRCA 2.0, [tarjeta de datos](https://huggingface.co/datasets/anon-ops/ops-lite), fijando la revisión `581eba39d0bfd2d397eded6cd7cbe3303255521a` y el SHA-256 del manifiesto. Un sondeo de sus diez casos `HTTPResponseReplaceCode` encontró respuestas HTTP 5xx en trazas de los diez servicios afectados. El resumen y checksums derivados, sin telemetría bruta, están en `docs/avance/evidencias/etapa-003/openrca2-http-status-probe.json`. Esto confirma una fuente con observaciones 5xx pero no es aún una evaluación del modelo: faltan ventanas comparables, agregación sin fuga, métricas por caso/sistema y la evaluación de las demás clases. No combinar sus números con RCAEval hasta implementar y documentar el protocolo.
 
+El preprocesador `openrca2_features.py` consume únicamente los cuatro parquet de telemetría normal/anormal (trazas y métricas). Agrupa spans Server en bins de 5 s, convierte duración ns→s, calcula ratio HTTP 500–599 y combina `k8s.pod.cpu_limit_utilization`; genera ventanas trailing de 30 s y metadata de tiempo separada del vector de cinco features. No recibe etiquetas, `env.json` ni `injection.json`. `evaluate_openrca2.py` carga las etiquetas después de extraer las features, usa solo fallos de rol `required`, excluye del diagnóstico los fault types no mapeados y retiene cada sistema completo fuera del entrenamiento en turnos leave-one-system-out. El futuro de 60 s se etiqueta solo con las ventanas normales y el instante de inicio anormal, separado del vector X. Las pruebas están en `test_openrca2_features.py` y `test_evaluate_openrca2.py`; una sonda de un caso produjo 802 ventanas normales y 622 anormales, con ratio 5xx máximo 0.99 durante la inyección y 0 antes. Esa sonda no es evaluación. La corrida integral está en proceso en Colab CPU Standard; hasta descargar y validar su manifiesto no hay nuevas métricas ni aceptación. Los ONNX resultantes usan schema distinto al servicio Java actual y, aunque cumplan metas del benchmark, siguen siendo candidatos no activables hasta alinear y validar contrato local.
+
 Dependencias declaradas en `pyproject.toml`; generar/actualizar `uv.lock` con `uv lock` y exportar para Colab con `uv export --locked --no-dev --format requirements-txt --output-file requirements-colab.txt`. Regresión de etiquetas: `python -m unittest -v test_train_hybrid` desde `ml/`. En WSL2, autenticar una vez con ADC (sin claves `.pem`). `run_colab_training.sh` ejecuta el flujo sintético previo; el pipeline híbrido se puede lanzar con `colab --auth=adc install -s ml -r ml/requirements-colab.txt`, luego `colab --auth=adc exec -s ml --timeout 0 --env AIOPS_ML_SOURCE_SHA256=<sha256-local> --env AIOPS_ML_HARDWARE='CPU Standard' --env AIOPS_ML_OUTPUT_DIR=/content/ml-runs/colab/<run-id> -f ml/train_hybrid.py`. Descargar `manifest.json` y los dos ONNX con `colab download`; validar localmente con `uv run --project ml python ml/validate_hybrid_artifacts.py ml-runs/colab/<run-id>`. Exportar el historial con `colab log -s ml -o ml-runs/colab/<run-id>/AIOps_ML_Hibrido.ipynb`. La ejecución de Colab es efímera; los artefactos descargados quedan en el disco local, no en Drive. Si un paso falla, conservar la sesión y sus logs para inspección.
+
+Para la evaluación OpenRCA fijada, subir módulos y ejecutar el archivo remoto (la celda inline `colab exec -f` solo transmite ese archivo):
+
+```sh
+run_id=openrca2-581eba39-run1
+remote_output="/content/ml-runs/$run_id"
+local_output="ml-runs/colab/$run_id"
+colab --auth=adc install -s ml -r ml/requirements-colab.txt
+colab --auth=adc upload -s ml ml/evaluate_openrca2.py /content/evaluate_openrca2.py
+colab --auth=adc upload -s ml ml/openrca2_features.py /content/openrca2_features.py
+colab --auth=adc upload -s ml ml/train_hybrid.py /content/train_hybrid.py
+printf '%s\n' '!python /content/evaluate_openrca2.py' | colab --auth=adc exec -s ml --timeout 0 --env "AIOPS_ML_OUTPUT_DIR=$remote_output" --env 'AIOPS_ML_HARDWARE=CPU Standard'
+mkdir -p "$local_output"
+colab --auth=adc download -s ml "$remote_output/manifest.json" "$local_output/manifest.json"
+colab --auth=adc download -s ml "$remote_output/diagnosis_rf_openrca2.onnx" "$local_output/diagnosis_rf_openrca2.onnx"
+colab --auth=adc download -s ml "$remote_output/prediction_rf_openrca2.onnx" "$local_output/prediction_rf_openrca2.onnx"
+colab --auth=adc stop -s ml
+```
+
+El directorio de salida debe ser nuevo; detener Colab solo después de descargar la evidencia. El `manifest.json` incluye resultados leave-one-system-out, clases sin soporte, casos excluidos, hashes de fuentes y ONNX, y elegibilidad siempre falsa.
 
 El hash local se pasa explícitamente porque el CLI ejecuta el contenido del `.py` como una celda remota, donde `__file__` no está definido. Los artefactos permanecen marcados `development_only_synthetic` y `acceptance_eligible=false`; no usar sus métricas para declarar los umbrales P0.
 
