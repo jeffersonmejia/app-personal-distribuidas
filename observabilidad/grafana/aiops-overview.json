@@ -1,0 +1,203 @@
+{
+  "id": null,
+  "uid": "aiops-overview",
+  "title": "AIOps — observability overview",
+  "tags": ["aiops", "local-development"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 3,
+  "refresh": "3s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "DS_PROMETHEUS",
+        "label": "Prometheus",
+        "query": "prometheus",
+        "current": {
+          "selected": false,
+          "text": "Prometheus",
+          "value": "aiops-prometheus"
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP request rate by status",
+      "description": "Requests per second observed by the AIOps API.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (application,status) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m]))",
+          "legendFormat": "{{application}} {{status}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP 5xx response rate",
+      "description": "Percentage of observed HTTP requests ending with a 5xx response.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(100 * (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",status=~\"5..\"}[1m])) or (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])) * 0)) / clamp_min(sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])), 1e-9)) and on(application) (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])) > 0)",
+          "legendFormat": "{{application}} 5xx",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP p95 latency",
+      "description": "p95 derived from the configured HTTP server request histogram.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "legendFormat": "{{application}} p95",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Process CPU usage",
+      "description": "JVM process CPU ratio reported by Micrometer.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_cpu_usage{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "legendFormat": "{{application}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "JVM heap usage",
+      "description": "Heap used as a percentage of the JVM-reported maximum.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum by (application) (jvm_memory_used_bytes{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",area=\"heap\"}) / clamp_min(sum by (application) (jvm_memory_max_bytes{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",area=\"heap\"}), 1)",
+          "legendFormat": "{{application}} heap",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Hikari active connections",
+      "description": "Active connections in the AIOps Hikari pool.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "legendFormat": "{{application}} {{pool}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "HTTP p50 latency",
+      "description": "Median latency derived from the configured HTTP server request histogram.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "legendFormat": "{{application}} p50",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "HTTP p99 latency",
+      "description": "99th percentile latency derived from the configured HTTP server request histogram.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "legendFormat": "{{application}} p99",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "System RAM usage",
+      "description": "Host physical RAM ratio on Windows; cgroup-limited RAM ratio in rootless lab containers.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "system_memory_usage_ratio{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "legendFormat": "{{application}} RAM",
+          "range": true
+        }
+      ]
+    }
+  ]
+}

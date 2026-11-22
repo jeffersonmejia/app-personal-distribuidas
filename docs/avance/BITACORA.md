@@ -1,5 +1,35 @@
 # Bitácora de avance
 
+## 2026-11-22 11:38:14 -05:00 — implementación incremental de observabilidad e incidentes
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`; commit base `51798e0`.
+- Etapa/requerimientos: 003 P0, Prometheus/telemetría, persistencia y consulta de incidentes, contratos y ONNX Java.
+- Cambios locales sin commit: recolector Prometheus con agregación a 3 s, métricas RPS/5xx/p95/CPU/JVM y estados UNKNOWN; targets de scrape para Auth/Productos/Pedidos; dashboard ampliado; migración V4 y repositorios/consultas de incidentes; conteos de incidentes en overview, dejando recuperaciones como `null`/`NOT_IMPLEMENTED`; APIs paginada y detalle de incidentes; artefactos sintéticos marcados como solo desarrollo y prueba de carga/inferencia ONNX CPU Java.
+- Archivos: `aiops/app/pom.xml`, `AIOpsApplication.java`, `features/observability/**`, `features/incidents/**`, `db/migration/V4__incident_observability.sql`, `src/main/resources/models/development-only/**`, pruebas de contratos/ONNX, `aiops/contracts/v1/observability.yaml`, `laboratorio/auth/**`, `observabilidad/prometheus/prometheus.yml`, `observabilidad/grafana/aiops-overview.json`.
+- Comandos/resultados: `mvnw.cmd -q -pl aiops\app -am -DskipTests test-compile` — PASS; `mvnw.cmd -q -pl aiops\app -Dtest=OnnxRuntimeCpuSmokeTest test` — PASS (ambos modelos cargan y ejecutan en ONNX Runtime Java CPU con hash del manifiesto; siguen no elegibles); `mvnw.cmd -q -pl aiops\app -am verify` — PASS, XML Surefire: 6 suites, 22 pruebas, 0 fallas/errores/skips; `scripts/Validate-Contracts.ps1` — PASS, todos los YAML; `git diff --check` — PASS.
+- Hallazgo corregido: el recolector podía lanzar NullPointerException ante muestras ausentes por un ternario con auto-unboxing; se corrigió y `verify` repetido terminó sin error.
+- Runtime: no se iniciaron servicios. Docker Desktop mantiene contenedores preexistentes de PostgreSQL de otras etapas/proyectos; no se tocaron. Aún no hay medición runtime de los tres servicios del laboratorio desde este checkout.
+- Limitaciones: etapa 003 sigue EN_PROGRESO; no se declara diagnóstico híbrido, WebSocket/notificaciones ni evaluación real independiente. ONNX Java solo prueba carga/ejecución de artefactos sintéticos; predicción/diagnóstico integrados a la API permanecen pendientes. Las métricas de RAM de contenedor, causa probable y evidencia real no están disponibles en los contratos/runtime actuales.
+- Frontend trabaja en worktree separado; commit `5a9def0` (cliente) y `7d61a7a` (bitácora), informó 8/8 tests, build y lint PASS. No fusionado; falta rebase sobre la enmienda de contrato de este backend, revisión e integración.
+- Siguiente acción: completar servicios de aplicación y autenticación/eventos WS, conectar UI con contratos, validar scrape y dashboard contra laboratorio vivo, recolectar secuencias independientes sin secretos/datos personales, evaluar umbrales P0 y actualizar criterios con evidencia.
+- Hash funcional: `423f55f` (`feat: add telemetry and incident read api`). No se hizo push ni merge; la rama sigue separada para revisión/PR.
+
+## 2026-11-22 11:38:14 -05:00 — corrección del denominador de etapa 003
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Cambio: la matriz anterior tenía ocho criterios P0 y omitía de forma explícita la interfaz de cinco vistas, aunque aparece como entregable obligatorio de la etapa. Se agregó el criterio UI y se recalculó el avance verificable a 4/9 = 44%; el código disponible no cuenta como verificado sin integración y runtime real.
+- Evidencia frontend: commits reportados en worktree independiente `feat/etapa-003-aiops-client`: `5a9def0`, `7d61a7a`, `50b8219`, `d0a14d3`; 8/8 pruebas, build, lint y auditoría npm sin vulnerabilidades según su agente. Aún sin rebase, revisión ni merge; API E2E no ejecutada.
+- Archivos: `docs/avance/CRITERIOS.md`, `ESTADO.md`, `CHECKPOINT.md`.
+- Próxima acción: rebase del cliente sobre `423f55f`; revisar API, contratos y diff; integrar únicamente tras verificación de ambas ramas y posteriormente validar rutas/WS con servicios runtime.
+
+## 2026-11-22 11:42:57 -05:00 — integración local del cliente AIOps
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Merge revisado: frontend rebasado sobre `16b738e`, diff de 26 archivos revisado para memoria-only access token, refresh cookie/CSRF, ticket WS, estados UNKNOWN/errores, contratos y features no disponibles explícitas. Se integró por merge commit `81ce491`; rama frontend original se conserva separada.
+- Validación desde el worktree integrado: primera ejecución no pudo hallar `node_modules`; tras `npm ci` (116 paquetes, 0 vulnerabilidades), `npm test -- --run` PASS (3 archivos/8 tests), `npm run build` PASS (172 módulos, chunks de ruta separados; aviso no fatal de directiva React externa), `npm run lint` PASS, `git diff --check` PASS.
+- Limitación: runtime REST/WebSocket end-to-end no ejecutado y varios handlers aún no existen en backend; por eso el criterio de UI sigue EN_PROGRESO y la etapa se mantiene 4/9 P0 = 44%. No se modificó ni integró a `main`, no se hizo push.
+- Siguiente acción: completar los handlers/WS del contrato, inferencia ML operativa y pruebas de integración, y usar los servicios reales del laboratorio para recoger/validar secuencias independientes.
+
 ## 2026-11-15 10:29:50 -05:00 — revisión previa a integrar PR #6
 
 - Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage001-postmerge`; rama `docs/record-stage001-merge` hacia `main`.
@@ -47,88 +77,6 @@
 - `git diff --check` — PASS; no se ejecutó build ni suite de pruebas en esta sesión. No se imprimieron credenciales.
 - Cambios de documentación de evidencia: `docs/avance/CRITERIOS.md`, `BITACORA.md`.
 - Siguiente paso: integrar esta evidencia mediante PR y continuar según la siguiente etapa que indique el usuario; 001 ya conserva estado VERIFICADO.
-
-## 2026-11-14 21:20:00 -05:00 — checkpoint antes de pausar
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0; pausa solicitada por el usuario para continuar mañana.
-- Cambio: creado `docs/avance/CHECKPOINT-2026-11-14.md` con branch/HEAD, estado verificable, commits locales, pruebas ejecutadas/no ejecutadas y próximos pasos ordenados. `AGENTS.md` local referencia este checkpoint.
-- Estado Git previo al checkpoint: limpio en HEAD `7331117e56545d955918ee9e7052dddd0d1dec69`; sin proceso de build/runtime activo.
-- Commit del checkpoint: `217486229b8dfbe3ab3d45c0f378441db51824cb` (`docs: add stage 002 continuation checkpoint`).
-- Siguiente paso al reanudar: implementar Products de acuerdo con el OpenAPI v1 ya versionado; Pedidos y las demás entregas de etapa 002 continúan pendientes.
-
-## 2026-11-14 21:18:59 -05:00 — exclusión local de AGENTS.md
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Cambio solicitado: el usuario pidió dejar `AGENTS.md` ignorado por Git.
-- Resultado: se añadió `AGENTS.md` a `.gitignore`, se quitó el archivo del índice y se conservó en el worktree (`Test-Path AGENTS.md` — True; `git check-ignore -v AGENTS.md` — PASS). La eliminación del índice quedó incluida en `f0bbb2d2d5047500b5aaa97b9c03b2a724925051`; la regla `.gitignore` y este registro se comprometen en el cambio actual.
-- Riesgo de colaboración registrado: las instrucciones seguirán disponibles localmente, pero ya no llegarán a otros clones por Git.
-
-## 2026-11-14 21:18:28 -05:00 — contrato inicial del catálogo de Productos
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0, catálogo de Productos con autenticación local y correlación.
-- Cambio: contrato OpenAPI v1 para listar productos activos con paginación estable y consultar por UUID; incluye errores problem+json, healthcheck, UUID de correlación, bearer JWT RS256 validado con clave pública local y marcador `testData` para identificar muestras.
-- Archivo: `laboratorio/productos/contracts/v1/openapi.yaml`.
-- Comandos/resultados: `scripts/Validate-Contracts.ps1` — PASS para contratos AIOps, Laboratory Auth y Laboratory Products, sin errores; `git diff --check` — PASS.
-- Implementación del servicio, persistencia, datos de muestra y prueba con PostgreSQL: NO EJECUTADO; contrato solamente.
-- Siguiente paso: revisar contrato y luego construir Productos contra su contrato y `products_db`.
-
-## 2026-11-14 21:16:56 -05:00 — commit y verificación del contrato Laboratory Auth
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0, autenticación independiente del laboratorio.
-- Cambio: OpenAPI ahora refleja el patrón de usuario validado por login; prueba HTTP confirma rechazo 400 para username inválido y para contraseña UTF-8 que supera 72 bytes en bootstrap. Código Auth comprometido como `59e812e3734137762df8a44a1aea67b738f81950` (`feat: add independent laboratory auth service`).
-- Archivos del incremento: `pom.xml`, `laboratorio/auth/**`, `scripts/Initialize-LocalSecrets.ps1`, `scripts/Validate-Contracts.ps1`, `scripts/Generate-LaboratoryJwtKeyPair.java`, `scripts/Start-LaboratoryAuth.ps1`.
-- Comandos/resultados: `mvnw.cmd -q verify` — PASS, 24/24 (AIOps 19/19 + Laboratory Auth 5/5); `scripts/Validate-Contracts.ps1` — PASS en ambos contratos; `git diff --check` — PASS.
-- Runtime PostgreSQL 18.7 aislado y limpieza están en la entrada 21:12:20; no se repitió en esta sesión.
-- Criterio Auth/Productos/Pedidos continúa EN_PROGRESO; Productos, Pedidos y flujo integrado faltan.
-- Siguiente paso: implementar contrato y servicio Productos con base independiente y validación local de JWT RS256.
-
-## 2026-11-14 21:13:55 -05:00 — verificación del reactor Maven AIOps + Auth
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0, verificar que el nuevo módulo Auth no afecta al backend AIOps existente.
-- Comandos/resultados: `mvnw -q verify` — PASS, 23/23 (AIOps 19/19 + Laboratory Auth 4/4); `scripts/Validate-Contracts.ps1` — PASS para ambos OpenAPI sin warnings; `git diff --check` — PASS.
-- Runtime PostgreSQL 18.7 tras validación de par RSA: salud UP, bootstrap 201, login 200 y `/me` ADMIN PASS; instancias temporales limpiadas y bases originales en 55432/55433 presentes.
-- Estado del laboratorio: Auth verificado como incremento; criterio conjunto Auth/Productos/Pedidos sigue EN_PROGRESO; Productos/Pedidos aún no implementados.
-- Commit/hash: pendiente.
-- Siguiente paso: revisar diff completo y crear commit semántico para Auth; luego continuar con Productos.
-
-## 2026-11-14 21:12:20 -05:00 — revalidación y limpieza de Laboratory Auth
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0, estabilidad del servicio Auth aislado y firma JWT local.
-- Cambio adicional: validación de arranque rechaza pares RSA cuyo módulo no coincide o cuya clave tiene menos de 3072 bits; OpenAPI documenta que tokens del laboratorio no tienen revocación activa y viven hasta su expiración de 15 minutos.
-- Comandos/resultados: repetición final `mvnw -q -pl laboratorio\auth -am verify` — exit 0, 4 pruebas / 0 fallas / 0 errores; `scripts/Validate-Contracts.ps1` — PASS para AIOps y Laboratory Auth, sin warnings; `git diff --check` — PASS.
-- Runtime final contra PostgreSQL 18.7 aislado: configuración revisada y lanzada desde `scripts/Start-LaboratoryAuth.ps1`; salud UP, migración V1 aplicada, Hibernate `validate` PASS, bootstrap 201, login 200, `/me` ADMIN PASS usando la clave local RSA 3072.
-- Limpieza final: `docker compose -p app-personal-distribuidas-stage002-consolidation down -v` — PASS; se eliminaron solo los recursos del ensayo aislado. Instancias base continúan visibles en 55432/55433.
-- Commit/hash: pendiente; este incremento aún no se ha comprometido ni enviado.
-- Siguiente paso: registrar y comprometer el incremento Auth; continuar el contrato y servicio Productos en la misma etapa.
-
-## 2026-11-14 21:09:49 -05:00 — implementación inicial de Laboratory Auth
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0, servicio de identidad del laboratorio aislado de AIOps; preparar login → catálogo → pedido.
-- Cambios: módulo Spring Boot independiente `laboratorio/auth`; bootstrap de primer ADMIN de una sola vez con secreto local y auditoría; ADMIN provisiona cuentas ADMIN/USER; login emite access JWT RS256 por 15 minutos; verificación local de issuer/firma; BCrypt(12), errores RFC 9457, correlación UUID, health probes y configuración PostgreSQL/Flyway con `auth_db`/`auth_service`. Contrato OpenAPI publicado antes del consumo y validador ampliado a contratos de todos los servicios.
-- Archivos: `pom.xml`, `laboratorio/auth/{pom.xml,contracts,v1,src}`, `scripts/{Initialize-LocalSecrets,Generate-LaboratoryJwtKeyPair,Start-LaboratoryAuth,Validate-Contracts}.ps1`, fixture de par RSA de pruebas, documentos de avance.
-- Comandos/resultados: `mvnw -q -pl laboratorio\auth -am verify` — PASS, 4/4 pruebas MockMvc/H2; `scripts/Validate-Contracts.ps1` — PASS sin warnings para OpenAPI AIOps/Auth. PostgreSQL 18.7 aislado por puerto loopback 55436: Flyway V1 + Hibernate `validate` PASS; HTTP bootstrap 201, login admin 200, crear USER 201, `/me` USER válido, acceso USER a gestión 403, bootstrap repetido 409.
-- Seguridad: RSA 3072 local generado sin imprimir material; clave privada permanece en `.secrets/` ignorado; contrato indica que Products/Orders verificarán con pública y que no hay revocación antes de expirar el JWT. Sin contraseñas por defecto.
-- Limpieza: apagados solo contenedor/volumen/network del proyecto Compose del worktree; `docker ps` confirmó instancias base PostgreSQL en 55432/55433 sanas.
-- Productos, Pedidos, flujo REST, reintentos/circuit breaker, idempotencia, Docker rootless WSL y clientes React: NO IMPLEMENTADO / NO EJECUTADO.
-- Commit/hash: pendiente; cambio incremental sin commit ni PR todavía.
-- Estado: criterio agregado de los tres servicios permanece EN_PROGRESO; etapa 002 no aumenta de 50% porque Productos/Pedidos y flujo todavía faltan.
-- Siguiente paso: implementar Productos con su propia base y contrato; luego Pedidos con consulta REST tolerante a fallos e idempotencia.
-
-## 2026-11-14 20:58:45 -05:00 — consolidación posterior al merge de PR #4
-
-- Agente: Codex Backend integrador; worktree principal sincronizado `app-personal-distribuidas`; rama `main`.
-- Etapa/requerimiento: 002 P0, autenticación, sesiones, administración ADMIN/OPERADOR.
-- Resultado: PR #4 MERGED en `main` con merge commit `8e76e38b677c0659dd6fea3d9a03938b17a5567e`; `git pull --ff-only origin main` — PASS; `main...origin/main` limpio en el commit de merge.
-- Commits incluidos: `c65fa47143791bf4f01f188fd85d4687af247c97` implementación; `3fcc95839a11dc09eb632d7125774faa0188b9e7` evidencia/criterios; `1f9c8207ed742b5313a01708959be33c51112648` revisión previa al merge.
-- Evidencia: 19/19 pruebas backend PASS, OpenAPI Redocly PASS, ejecución real PostgreSQL 18.7 PASS (migraciones V1–V3, bootstrap/login, control ADMIN/OPERADOR, revocación de tokens y protección del último ADMIN). El PR no reportó checks automáticos configurados.
-- Estado: 002 EN_PROGRESO, 50% (3/6 criterios); quedan pendientes los servicios del laboratorio, flujo funcional y cinco mecanismos de fallo con recuperación verificada.
-- Siguiente paso: construir los servicios Auth, Productos y Pedidos con contratos y BDD separadas, sin habilitar acciones correctivas AIOps antes de etapa 004.
 
 ## 2026-11-14 20:57:56 -05:00 — revisión previa a integrar PR #4
 
@@ -276,181 +224,143 @@
 - Commit de implementación: `243084570930b2944a2ffe78f43d5346f815be75` (`feat: establish AIOps stage 001 foundation`).
 - Bloqueo/pendencia: transporte autenticado y aislado a Recovery Executor no implementado; criterio P0 de etapa 004 permanece PENDIENTE. No se publica Docker TCP ni se entrega socket Docker al backend.
 - Siguiente paso: publicar rama, abrir PR, revisar e integrar con `main` protegida; después iniciar etapa 002.
-## 2026-11-15 10:43 -05:00 — pausa y checkpoint etapa 002
 
-- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimientos: 002 P0, laboratorio Auth/Products y preparación para Orders.
-- Cambio: se creó `docs/avance/CHECKPOINT-2026-11-15.md` con ubicación exacta, rama/HEAD, modificaciones sin commit, evidencia de pruebas/runtime conocida, desfases documentales y pasos para reanudar. Se actualizó el puntero local de `AGENTS.md`; ese archivo está ignorado por Git a petición del usuario.
-- Archivos: `docs/avance/CHECKPOINT-2026-11-15.md`, `docs/avance/BITACORA.md`; cambio local ignorado `AGENTS.md`.
-- Comandos/resultados de esta pausa: `git status --short --branch` — PASS, rama correcta; Products tiene cambios sin commit según la lista detallada en el checkpoint; `git check-ignore -v AGENTS.md` — PASS, ignorado por `.gitignore:16`. No se ejecutó build ni pruebas en esta pausa.
-- Evidencia previa resumida, aún pendiente de consolidación en CRITERIOS: `mvnw.cmd -q verify` — PASS 29/29; validación de contratos — PASS; Auth→Products con PostgreSQL aislado y JWT real — PASS según sesión anterior. Orders y flujo completo — NO EJECUTADO.
-- Commit/hash de esta pausa: pendiente; no se hizo commit.
-- Bloqueo: documentación fuente (`ESTADO.md` y `CRITERIOS.md`) está desfasada respecto a Products. La etapa 002 permanece EN_PROGRESO; se debe sincronizar la matriz con evidencia antes de continuar.
-- Siguiente paso: reanudar con el checkpoint, revisar el diff Products, actualizar estado/criterios/decisiones, registrar hashes reales y luego continuar con contrato Orders.
+# 2026-11-15 14:01:55 -05:00 — ajuste de requisitos para entrenamiento Colab
 
-## 2026-11-15 10:46 -05:00 — verificación y documentación de Products
+- Agente: Codex; worktree principal indicado por el usuario; rama `main`.
+- Etapa/requerimiento: 001 entorno; 003 entrenamiento ML P0; criterios de avance.
+- Cambio: documentado WSL2 como puente de CLI hacia Colab, conservando Windows como entorno principal. Se establece cuenta gratuita estándar, CPU como base y ausencia de garantías de GPU/cuotas/duración; se prohíben credenciales y datos sensibles en transferencias y Git.
+- Archivos: `requerimientos.md`, `etapas_aiops/001_fundamentos_y_contratos.md`, `etapas_aiops/003_observabilidad_y_diagnostico.md`, `docs/avance/DECISIONES.md`, `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: lectura de requerimientos y etapas 001–006 — PASS; lectura de documentación de avance — PASS; revisión de la salida pegada por el usuario — PASS, CLI instalado y sesión `ml` READY/IDLE CPU; `git diff --cached --check` — PASS.
+- Entrenamiento, métricas ML y exportación ONNX: NO EJECUTADO.
+- Commit del cambio: `5e8c151f7ad58ce88f5fbc823ef53cf480943f5d` (`docs: define Colab training flow for free account`), rama `docs/colab-colab-cli-training`; `main` sin modificar.
+- Bloqueo/pendencia: etapa 002 y datos/scripts de entrenamiento aún incompletos; compatibilidad y finalización del entrenamiento no verificadas. Google puede terminar o limitar el runtime gratuito.
+- Siguiente paso: completar dependencias P0, preparar script/dataset sintético o anonimizado y ejecutar en Colab con CPU como base; descargar y validar artefactos antes de integrarlos.
 
-- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimientos: 002 P0, servicio real Products y primer tramo del flujo Auth → catálogo.
-- Cambios: se actualizó `ESTADO.md` para orientar el siguiente paso a Orders; `CRITERIOS.md` refleja que Products funciona, sin marcar completo el flujo ni la etapa; `DECISIONES.md` registra el contrato técnico del catálogo. La implementación Products y su ajuste OpenAPI siguen pendientes de commit separado.
-- Archivos documentales: `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/DECISIONES.md`, `docs/avance/BITACORA.md`.
-- Comandos/resultados: `mvnw.cmd -q verify` — PASS (exit 0); informes Surefire: AIOps 19/19 (ApiContracts 2, Bootstrap 6, Session/RBAC 6, Correlation 3, Security 2), Laboratory Auth 5/5, Laboratory Products 5/5; total 29/29. `scripts/Validate-Contracts.ps1` — PASS para AIOps, Auth y Products. Runtime PostgreSQL/Auth→Products — evidencia PASS de sesión previa, resumida en checkpoint; no se volvió a ejecutar runtime en esta sesión.
-- Métricas: no se ejecutaron k6 ni escenarios de fallo; no hay evidencia de Orders.
-- Commit funcional Products: `4cfe3492615afe0169ab21781b6bfc56ba08f7da` (`feat: add laboratory products service`). Commit de checkpoint anterior: `922d88dba2fad61a9f84dd0caad2b82331fe70a7`.
-- Bloqueo/pendencia: Orders, `orders_db`, idempotencia/historial y extremo a extremo siguen sin implementar. Etapa 002 sigue 50% (3/6 criterios verificados).
-- Siguiente paso: guardar este registro y el estado/matriz/decisión en commit documental, luego continuar con el contrato OpenAPI de Orders.
+## 2026-11-15 14:14:27 -05:00 — inicio de etapa 003: scrape Prometheus AIOps
 
-## 2026-11-15 10:49 -05:00 — preparación de integración de main
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimientos: 003 P0, telemetría Micrometer/Actuator y retención Prometheus.
+- Cambios: agregado registry Prometheus; expuestos solo health y scrape; métricas de histograma HTTP y tag de aplicación; creado scrape config 1 s y script PowerShell con retención 7 días/loopback; prueba de seguridad del endpoint.
+- Archivos: `aiops/app/pom.xml`, `aiops/app/src/main/resources/application.yml`, `aiops/app/src/main/java/ec/com/jeffersonmejia/aiops/shared/security/SecurityConfiguration.java`, `aiops/app/src/test/java/ec/com/jeffersonmejia/aiops/shared/security/SecurityConfigurationTest.java`, `observabilidad/prometheus/`, `scripts/Start-Prometheus.ps1`, `docs/avance/`.
+- Comandos/resultados: primer `mvnw -q -pl aiops/app -am verify` — FAIL, 3 pruebas con 404 al usar puerto de gestión separado; se retiró el puerto aparte. Repetición `mvnw -q -pl aiops/app -am verify` — PASS. `mvnw -q -pl aiops/app -am -Dtest=SecurityConfigurationTest -Dsurefire.failIfNoSpecifiedTests=false test` — PASS, 3/3. AST de `Start-Prometheus.ps1` — PASS. `git diff --check` — PASS.
+- Runtime API/scrape: NO EJECUTADO. `.env` y secretos `.secrets/aiops-app-password`, `aiops-bootstrap-password`, `aiops-jwt-signing-key` ausentes; no se inicializan ni se inventan en esta sesión. Se requiere configuración local válida alineada con PostgreSQL para demostrar scrape real.
+- Métricas/resultados ML: NO EJECUTADO; falta laboratorio/telemetría real.
+- Commit del pipeline: `bd9c6e3a44d963744ef6f9dd06cfe83981d4e484` (`feat: add synthetic ML development pipeline`).
+- Bloqueo: dependencia 002 incompleta y runtime local de API sin configuración/secrets; Grafana y pipeline ML siguen pendientes.
+- Siguiente paso: preparar pipeline ML en `ml/` y luego levantar entorno local cuando configuración/secretos reales estén disponibles; comprobar Prometheus `up` antes de crear dashboards basados en series.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimientos: preparación de integración de cambios P0 de etapa 002 con los PR #5/#6 ya fusionados en `main`.
-- Cambio: se registró la revisión previa a integrar `origin/main` (`7f48574`, incluye PR #5/#6). La rama local contiene Products en `4cfe349` y sus documentos en `c8d7cc0`; el HEAD esperado de la rama antes de integrar es `c8d7cc0`. Se preservará `AGENTS.md` local e ignorado.
-- Archivos: esta entrada en `docs/avance/BITACORA.md`; la entrada debe incluir el hash de este registro y el resultado real de la integración después de ejecutarla.
-- Revisión previa: `git status --short --branch` — PASS, limpio antes de esta edición; `git log --graph --all` confirmó la divergencia; no se ha ejecutado aún `git merge`.
-- Pruebas/métricas: no aplica a la preparación de merge; Productos tiene evidencia 29/29 y validación de contratos registrada en la entrada anterior.
-- Commit/hash pre-merge: `6a9fab71d2e4efc500b7c70b9c2899cf842e0323` (`docs: record stage 002 pre-merge review`).
-- Riesgo/conflicto anticipado: posible solapamiento en `.gitignore` y documentos de avance por los PR #5/#6; resolver conservando ambas entradas y evidencia. No usar reset ni force push.
-- Siguiente paso: confirmar hash del registro, fusionar `origin/main`, resolver y revisar conflictos, repetir `git diff --check`, y registrar resultado post-merge antes de abrir PR.
+## 2026-11-15 14:22:46 -05:00 — preparación del pipeline ML para Colab
 
-## 2026-11-15 10:50 -05:00 — integración de main en etapa 002
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, diagnóstico actual, predicción a 60 s, ventanas 30 s y exportación ONNX.
+- Cambios: generador sintético explícito y pipeline Random Forest de desarrollo para diagnóstico multiclase y alerta binaria; particiona episodios completos; comprueba ONNX con ONNX Runtime CPU; manifest incluye hashes, versiones, métricas y hardware observable; `acceptance_eligible=false`. Lock y requirements exportados para Colab.
+- Archivos: `ml/pyproject.toml`, `ml/uv.lock`, `ml/requirements-colab.txt`, `ml/train_synthetic.py`, `ml/README.md`, `.gitignore`.
+- Comandos/resultados: `uv lock` — PASS, 18 paquetes; `uv export --locked --no-dev --format requirements-txt --output-file requirements-colab.txt` — PASS; `uv lock --check` — PASS; parse AST — PASS; imports numpy/onnx/onnxruntime/scikit-learn/skl2onnx — PASS en `/tmp/aiops-ml-validation-env`. Primer import en `ml/.venv` sobre `/mnt/c` — FAIL por SciPy incompleto (`scipy._lib._sparse`); entorno temporal en `/tmp` con `UV_LINK_MODE=copy` resolvió el problema.
+- Colab: el usuario aportó autorización OAuth, pero la CLI informó sesión inexistente y podó metadato local stale. La revalidación posterior de `colab status -s ml` volvió a solicitar OAuth y terminó `Aborted`. No se registró ni pidió código en la bitácora. `gcloud` no está instalado en WSL.
+- Entrenamiento, métricas ML, ONNX exportado y evaluación externa: NO EJECUTADO.
+- Commit del dashboard: `1faadcbebeebd5ad59d33c63e8aa32b91304f68d` (`feat: add AIOps Grafana overview dashboard`).
+- Bloqueo: confirmar creación de sesión CPU `ml`; runtime API/Prometheus requiere `.env` y secretos locales ausentes; evaluación P0 requiere secuencias reales de servicios aún no implementados.
+- Siguiente paso: confirmar salida de `colab new -s ml`, ejecutar script sintético en Colab CPU y revisar artefactos como desarrollo no aceptable.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapas/requerimientos: 001 P0, consolidar evidencia de los PR #5/#6; 002 P0, preservar evidencia y código de Auth/Products.
-- Cambio: se integró `origin/main` (`7f48574`, PR #5/#6) en la rama. Conflictos manuales en `BITACORA.md`, `CRITERIOS.md` y `DECISIONES.md` resueltos manteniendo la evidencia de revalidación de etapa 001 y las entradas de etapa 002; estado y matriz resultante mantienen etapa 002 EN_PROGRESO (3/6 criterios verificados, 50%).
-- Hash de integración: `afb017ff8936830151ae0be9fec21cbf7da58342` (`chore: merge latest main into stage 002`). Registro previo al merge: `6a9fab71d2e4efc500b7c70b9c2899cf842e0323`.
-- Verificación: `git diff --check` — PASS antes de completar el merge; merge commit creado sin usar reset/force. `AGENTS.md` local sigue ignorado (`git check-ignore -v` confirma `.gitignore:16`). Código de aplicación no cambió en la integración; build y pruebas no se repitieron durante este merge documental.
-- Bloqueos: no detectados en la integración. Orders y flujo completo de etapa 002 continúan pendientes.
-- Siguiente paso: revisar contratos de Laboratory Auth y Products para diseñar Orders antes de implementar el consumidor.
+## 2026-11-15 14:25:37 -05:00 — revalidación de Colab solicitada por usuario
 
-## 2026-11-15 10:50 -05:00 — revisión documental posterior a integrar main
+- Agente: Codex; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, conectividad Colab CLI.
+- Comando/resultado: `wsl.exe -- bash -lc 'source "$HOME/.local/bin/env" && colab status -s ml'` — BLOQUEADO; keyring sin backend, muestra OAuth y termina `Aborted` al no recibir código. No se pudo consultar el estado remoto; no se afirma que la sesión exista o no exista.
+- Entrenamiento/métricas: NO EJECUTADO.
+- Commit ML: `bd9c6e3a44d963744ef6f9dd06cfe83981d4e484` (`feat: add synthetic ML development pipeline`); commit Prometheus `6cf98c950b675896be89d3071d1e60be34e56695`.
+- Siguiente paso: crear la sesión con `colab new -s ml` en terminal interactiva de Ubuntu WSL y compartir solo la línea READY/hardware/estado, nunca el código OAuth.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapas/requerimientos: 001 y 002, consolidación de criterios de etapa 001 con evidencia de Products.
-- Resultado: `BITACORA.md` conserva los registros previos de etapa 001 (PR #5/#6) y etapa 002; `CRITERIOS.md` contiene el nuevo resultado Products y la evidencia de Docker/PostgreSQL de 001; `DECISIONES.md` conserva la política local de `AGENTS.md` y las decisiones de Auth/Products. `ESTADO.md` informa 001 VERIFIED y 002 EN_PROGRESO 50% (3/6).
-- Integración: `git diff --check` — PASS; merge commit `afb017ff8936830151ae0be9fec21cbf7da58342`. El registro pre-merge es `6a9fab71d2e4efc500b7c70b9c2899cf842e0323`.
-- Build/pruebas de aplicación: NO EJECUTADOS durante la resolución porque el merge solo combinó documentación; la verificación de código 29/29 está registrada en 10:46.
-- Siguiente paso: iniciar contrato de Orders desde claims confirmados del JWT (`uid`, `sub`, `role`/`roles`) y contrato real de Products; no abrir una transacción DB durante la llamada REST.
+## 2026-11-15 14:28:53 -05:00 — dashboard Grafana base de AIOps
 
-## 2026-11-15 10:52 -05:00 — contrato OpenAPI de Laboratory Orders
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, visualización de telemetría AIOps con actualización cada 3 s.
+- Cambio: añadido dashboard Grafana inicial con consultas PromQL para RPS/status, proporción 5xx, p95 HTTP, CPU de proceso, heap JVM y conexiones Hikari; instrucciones de importación local. No agrega valores sintéticos.
+- Archivos: `observabilidad/grafana/aiops-overview.json`, `observabilidad/grafana/README.md`, `docs/avance/ESTADO.md`, `docs/avance/CRITERIOS.md`, `docs/avance/CHECKPOINT.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: `ConvertFrom-Json` y validación de 6 paneles/`refresh=3s` — PASS; `git diff --check` — PASS.
+- Import Grafana, datasource, consultas y métricas runtime: NO EJECUTADO; API y Prometheus no corren en este worktree.
+- Métricas/ML: NO EJECUTADO.
+- Commit: `e226e63dd67e2e17a7a2477693200da2cdf55e90` (`fix: parameterize Prometheus AIOps scrape port`).
+- Bloqueos: faltan `.env`/secretos locales para iniciar API; Colab CLI solicita OAuth por keyring sin backend y el estado remoto no se verificó.
+- Siguiente paso: importar el dashboard cuando Prometheus esté `UP` y confirmar muestras reales; revisar la salida de `colab new -s ml` que el usuario ejecute.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0, pedido válido contra Products, idempotencia por usuario y pedido/historial privados.
-- Cambio: se creó `laboratorio/pedidos/contracts/v1/openapi.yaml`: POST idempotente, GET de historial paginado y detalle con ownership; captura de snapshot de producto; correlación, errores para producto no disponible/clave en conflicto/dependencia caída y endpoints Actuator. El actor procede de `uid` UUID de JWT RS256; `sub` es username normalizado.
-- Decisiones de flujo: validar todos los productos por REST fuera de una transacción local; persistir orden/items solo al completar validación; la dependencia caída no deja una orden; mismo usuario+clave+payload devuelve el resultado previo y la misma clave con payload distinto es 409.
-- Comandos/resultados: primera ejecución de `scripts/Validate-Contracts.ps1` — FAIL por `responses` indentadas dentro de `schemas`; se corrigió la estructura OpenAPI. Repetición — PASS para AIOps, Auth, Orders y Products. `git diff --check` — PASS antes del commit.
-- API/runtime/tests de Orders: NO EJECUTADO; solo existe contrato. La integración React deberá revisar el contrato antes de consumirlo.
-- Commit del contrato: `4d2faebcfa43565d6edc25cb0220382a47d0132f` (`feat: define laboratory orders API`); documentación en commit separado pendiente.
-- Estado: etapa 002 permanece EN_PROGRESO 50% (3/6 criterios verificados); Auth→catálogo verificado; crear pedido/historial y fallos siguen pendientes.
-- Siguiente paso: implementar Orders con `orders_db` y sus pruebas, siguiendo contrato y evitando llamadas REST bajo transacción.
+## 2026-11-15 14:30:18 -05:00 — parámetro para el puerto de scrape AIOps
 
-## 2026-11-15 11:17:50 -05:00 — reanudación, servicio Orders y verificación del laboratorio
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, target Prometheus acompasado con `AIOPS_SERVER_PORT`.
+- Cambio: `Start-Prometheus.ps1` genera configuración local en `%LOCALAPPDATA%` y acepta `-AioPsPort` (8080 por defecto); el listener permanece en loopback.
+- Archivos: `scripts/Start-Prometheus.ps1`, `observabilidad/prometheus/README.md`, `docs/avance/BITACORA.md`.
+- Comandos/resultados: parse AST de PowerShell — PASS; `git diff --check` — PASS.
+- Runtime Prometheus y API: NO EJECUTADO por falta de `.env`/secretos y binario local no verificado.
+- Commit: pendiente.
+- Siguiente paso: validar al iniciar API/Prometheus y comprobar `up`.
+# 2026-11-15 14:34:52 -05:00 — revalidación de Colab y checkpoint de etapa 003
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Requerimiento: etapa 001 (Docker disponible y revalidado) y etapa 002 P0, Orders, BDD segregadas, idempotencia, historial y correlación.
-- Cambios: se implementó el servicio Spring Boot Laboratory Orders conforme a `laboratorio/pedidos/contracts/v1/openapi.yaml`, su persistencia Flyway, validación RS256 offline, cliente REST protegido hacia Products, reintentos/circuit breaker, ownership de pedidos, snapshots monetarios y manejo de idempotencia concurrente. Se agregó al reactor Maven y un script Windows de arranque.
-- Archivos principales: `pom.xml`, `laboratorio/pedidos/`, `scripts/Start-LaboratoryOrders.ps1`.
-- Verificación: prueba dirigida `OrderControllerTest` — PASS, 6/6 incluyendo dos POST simultáneos con misma clave (una sola fila; respuestas 200 y 201 con mismo ID). `mvnw.cmd -q verify` — PASS, 35/35 (AIOps 19, Auth 5, Products 5, Orders 6). `scripts/Validate-Contracts.ps1` — PASS para los cuatro OpenAPI. `git diff --check` — PASS. PostgreSQL Docker Desktop disponible: cuatro contenedores reportados healthy; PostgreSQL aislado puerto 55437 contiene `auth_db`, `products_db`, `orders_db`, owners por servicio y migración Flyway v1 exitosa en cada base. Readiness de Auth, Products y Orders devolvió HTTP 200 en 18081–18083; Auth y Orders adicionales devolvieron 200 en 18181 y 18183. `AGENTS.md` local permanece ignorado según `.gitignore`.
-- Evidencia de flujo real Auth→Products→Orders en el stack PostgreSQL aislado: pedido 201 con total USD 25.50; reenvío idéntico 200 con el mismo ID; reutilización con cuerpo distinto 409; historial y detalle propios 200; producto desconocido 404 sin escritura. Durante parada de Products, Orders devolvió 503 y no escribió; cinco solicitudes posteriores también 503 y el siguiente rechazo por circuit breaker tardó 16 ms. El proceso Products de ese stack permanece detenido intencionalmente; el stack regular en 18082 está saludable.
-- Commit de código: `520e3ac74a133920b88272b2ca13c45cb42d9dfe` (`feat: implement laboratory orders service`).
-- Métricas k6 y escenarios de fallo con t0/t1/t2: NO EJECUTADO. Cliente React del laboratorio: NO IMPLEMENTADO; por eso el criterio del recorrido UI permanece EN_PROGRESO.
-- Estado inicial registrado: etapa 001 VERIFICADO, 100% (8/8). Se corrigió luego en la entrada 11:22:31: etapa 002 permanece en 50% (3/6), pues falta ejecutar los tres servicios como contenedores rootless WSL2 y validar su acceso PostgreSQL.
-- Bloqueos: ninguno para la implementación backend de Orders. No habilitar recuperación automática; el executor aislado pertenece a etapa 004.
-- Siguiente paso: implementar y verificar mecanismos de inyección reproducibles para los cinco fallos P0; luego conectar/validar el cliente React del laboratorio con el flujo frontend previsto.
+- Agente: Codex Backend; worktree `app-personal-distribuidas`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, entrenamiento remoto mediante CLI y continuidad de sesión.
+- Evidencia del usuario: salida de `colab new -s ml` indica `Session READY`; salida de `colab status -s ml` muestra hardware CPU, forma Standard y estado IDLE. Estado observado entonces; no es una consulta remota en vivo actual. No se guardan códigos OAuth en esta bitácora.
+- Comandos/resultados: `/status` consultado mediante Codex — ventana 300 min, 89% usado / 11% restante; `wsl.exe -l -q` — PASS, Ubuntu disponible; `uv tool list` — PASS, `google-colab-cli v0.8.0`; `colab --help`, `colab exec --help`, `colab download --help` — PASS; inspección de binarios — gcloud, gnome-keyring-daemon y secret-tool ausentes; `sudo -n true` — no disponible sin interacción. Inspección de `AGENTS.md` confirma que se debe leer este checkpoint al inicio; `AGENTS.md` sigue ignorado/local.
+- Autenticación: `keyring` de WSL no tiene backend recomendado y OAuth no persiste, por lo que la CLI vuelve a solicitar autorización. ADC está soportado por la CLI y requiere gcloud con scopes Colab; la instalación/autorización no se ejecutó. No se necesita ni se generó `.pem`.
+- Entrenamiento, métricas ML, artefactos ONNX, descarga y validación CPU local: NO EJECUTADO. Runtime confirmado en la salida aportada: CPU, no acelerador.
+- Documentación actualizada: `docs/avance/CHECKPOINT.md`, `CRITERIOS.md`, `DECISIONES.md`; estado 003 permanece EN_PROGRESO y sin criterios nuevos verificados.
+- Bloqueo: autenticación persistente en WSL; además faltan servicios y secuencias reales de 002 para aceptación P0. Siguiente paso: configurar Secret Service/ADC sin credenciales en texto plano, ejecutar dependencia bloqueada + entrenamiento en Colab, descargar artefactos y comprobar hashes/paridad ONNX.
+- Uso consultado: 11% restante; umbral de detención solicitado: 5% restante. Commit de esta actualización: pendiente.
+## 2026-11-15 14:40:41 -05:00 — gcloud ADC y compatibilidad de ejecución Colab
 
-## 2026-11-15 11:22:31 -05:00 — corrección del criterio de despliegue rootless
+- Agente: Codex Backend; worktree `app-personal-distribuidas`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, persistencia de autenticación CLI y ejecución reproducible del pipeline.
+- Cambios: instalado Google Cloud CLI 593.0.0 en `/home/jeffe/google-cloud-sdk`; corregido el hash fuente del manifiesto para ejecución de `.py` como celda remota. README documenta ADC, dependencias y hash transferido mediante `--env`.
+- Comandos/resultados: descarga oficial del tarball x86_64 y `sha256sum --check` contra SHA-256 publicado por Google — PASS; `install.sh --quiet --path-update=false --command-completion=false --usage-reporting=false` — PASS; `gcloud version` — PASS, 593.0.0. Inspección del código instalado `google-colab-cli` 0.8.0 confirma que `colab exec -f` lee el contenido local y lo manda a `runtime.execute_code`, y que `--env` agrega asignaciones a `os.environ` en la celda. `/tmp/aiops-ml-validation-env/bin/python` probó hash en modo archivo y celda sin `__file__`, incluyendo rechazo de digest inválido — PASS. Entrenamiento remoto NO EJECUTADO.
+- ADC: NO AUTORIZADO; el usuario debe iniciar `gcloud auth application-default login --no-launch-browser --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory` en su WSL y pegar el código solo en esa terminal. No compartirlo en el chat.
+- Archivos: `ml/train_synthetic.py`, `ml/README.md`, `docs/avance/CHECKPOINT.md`, `CRITERIOS.md`, `DECISIONES.md`, `ESTADO.md`, `BITACORA.md`. `AGENTS.md` continúa ignorado/local y exige leer el checkpoint al inicio.
+- Artefactos ONNX, métricas Colab, descarga, scrape runtime y Grafana: NO EJECUTADOS.
+- Bloqueo/siguiente paso: completar ADC y reconsultar `colab --auth=adc status -s ml`; después instalar lock, ejecutar el pipeline, descargar y validar artefactos. Etapa 002 aún carece de servicios y telemetría real para evaluación P0.
+- `/status` en esta sesión: 90% usado / 10% restante de 5 horas; detener al llegar a 5% restante.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Etapa/requerimiento: 002 P0, ejecutar servicios del laboratorio en Docker Engine rootless de WSL2, conservando PostgreSQL Desktop en loopback.
-- Corrección: el comentario previo que movía etapa 002 a 67% contaba los servicios Windows como criterio de contenedores. La etapa exige despliegue rootless real; por ello no se verifica el criterio y el porcentaje vuelve a 50% (3/6). La implementación y pruebas Orders no se retiran.
-- Evidencia: Docker Desktop Windows Engine 29.8.0 disponible. `wsl --list --verbose` mostró Ubuntu inicialmente detenida; luego `wsl -d Ubuntu` confirmó Docker Engine 29.9.3 rootless con `docker ps` vacío. Desde WSL falló TCP a `127.0.0.1:55432/55433` y al gateway `172.25.160.1:55433`; Compose publica PostgreSQL solo en `127.0.0.1` como exige seguridad. No se expuso TCP ni se cambió configuración de red/WSL.
-- Estado de etapa 001: sigue VERIFICADO, 100% (8/8); etapa 002 EN_PROGRESO, 50% (3/6). El criterio de servicios permanece EN_PROGRESO hasta el despliegue rootless con conectividad segura a PostgreSQL; el recorrido React y los cinco fallos también siguen pendientes.
-- Próximo paso: diagnosticar por qué WSL no inicia mirrored; la consulta de `HypervisorPlatform` requiere elevación y DISM devolvió error 740. No se intentará habilitar características Windows ni reiniciar el host sin autorización expresa.
-- Commit de esta corrección documental: pendiente.
+## 2026-11-15 14:58:45 -05:00 — entrenamiento sintético Colab y validación local
 
-## 2026-11-15 11:26:49 -05:00 — resultado y reversión de prueba WSL mirrored
+- Agente: Codex Backend; worktree `app-personal-distribuidas`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, entrenamiento remoto reproducible, transferencia de artefactos y validación local CPU.
+- Cambios: añadido lanzador WSL que consulta hardware real, instala dependencias bloqueadas, ejecuta el pipeline, descarga artefactos y exporta el historial `.ipynb`; añadido validador local de hashes, esquema, ONNX y predicciones CPU. Corregido manejo de argumentos `-f` del kernel Colab. README y matriz de avance indican claramente que notebook y artefactos solo se descargaron localmente; no se subieron a Drive.
+- Archivos: `ml/run_colab_training.sh`, `ml/validate_artifacts.py`, `ml/train_synthetic.py`, `ml/README.md`, `docs/avance/CHECKPOINT.md`, `ESTADO.md`, `CRITERIOS.md`, `DECISIONES.md`, `BITACORA.md`.
+- Comandos/resultados: `bash -n ml/run_colab_training.sh` — PASS; `uv sync --locked --project ml` en entorno temporal — PASS; `uv run --project ml --no-sync python -B ml/validate_artifacts.py ml-runs/colab/20261115T195118Z` — PASS (verificación documentada desde WSL). La primera ejecución Colab falló por `argparse` al recibir `-f <kernel.json>`; tras corregir la compatibilidad, la ejecución `20261115T195118Z` terminó y generó 10.128 ventanas, dos ONNX y manifiesto. Validación CPU de ambos modelos y hashes — PASS.
+- Hardware real registrado: CPU, Standard, DEFAULT, IDLE. Dataset totalmente sintético; manifiesto `development_only_synthetic`, `acceptance_eligible=false`. No reportar métricas sintéticas como criterio de aceptación.
+- Notebook `AIOps_ML_Desarrollo_Sintetico.ipynb` y artefactos: descargados localmente en `ml-runs/colab/20261115T195118Z/`; NO subidos a Drive ni visibles como archivo en Colab web. Estado del runtime tras la ejecución no consultado en vivo.
+- Métricas de etapa: criterio Colab y criterio pipeline sintético VERIFICADOS; etapa 003 50% (2/4 criterios P0). Prometheus runtime, Grafana con series reales y evaluación ML externa siguen pendientes.
+- `/status`: última lectura disponible tras reinicio de ventana, 1% usado / 99% restante de 5 horas; volver a consultar antes de detener al umbral de 5% restante.
+- Commit: pendiente. Bloqueo: aceptación ML depende de secuencias reales y servicios del laboratorio de etapa 002; runtime scrape depende de configuración/secretos locales.
+- Siguiente paso: continuar etapa 002; después demostrar scrape y dashboard con datos reales y evaluar ambos modelos con conjunto externo independiente.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Requerimiento: etapa 002 P0, despliegue del laboratorio en Docker Engine rootless WSL2; el usuario eligió probar WSL mirrored para conectar a PostgreSQL Windows enlazado a loopback.
-- Cambio de entorno: se creó temporalmente `%USERPROFILE%\.wslconfig` con `[wsl2] networkingMode=mirrored`, se reinició WSL y el arranque devolvió `CreateInstance/CreateVm/ConfigureNetworking/0x8007054f`, seguido de fallback a `networkingMode=None`.
-- Reversión/estado: se quitó el archivo temporal (no existía antes) y se reinició WSL otra vez; Ubuntu volvió a la ruta NAT `default via 172.25.160.1`, Engine 29.9.3 rootless operativo y `docker ps` vacío. Docker Desktop se recuperó: los seis contenedores listados quedaron `running/healthy`, incluidos los cuatro PostgreSQL con puertos bound a 127.0.0.1:55432–55437; los procesos de Apps siguen escuchando. No se tocaron volúmenes ni secretos.
-- Diagnóstico no elevado: Windows build 26300.9974, WSL 2.7.14, kernel 6.18.33.2-2. `netsh` mostró rango TCP dinámico 1024–65535 con varias exclusiones; `Get-WindowsOptionalFeature` y DISM no pudieron leer `HypervisorPlatform` porque requieren elevación (DISM error 740). El mismo código WSL está reportado en el repositorio oficial microsoft/WSL, pero no se atribuye una causa raíz a este host sin más evidencia.
-- Seguridad: no se expuso Docker TCP ni PostgreSQL a interfaces no-loopback. La conexión WSL→127.0.0.1:55432/55433 sigue sin funcionar en NAT, así que no se lanzaron microservicios en el Engine rootless.
-- Porcentaje: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El 67% de la entrada previa se revoca: el criterio de servicios requiere contenedores rootless, aún no cumplido.
-- Siguiente paso: esperar decisión/autorización para consultar/habilitar `HypervisorPlatform` y reiniciar Windows si fuese necesario; alternativa: diseñar un túnel autenticado y limitado a PostgreSQL localhost. Luego desplegar microservicios y verificar acceso/aislamiento.
-- Commit de esta entrada documental: pendiente.
+## 2026-11-15 15:10:10 -05:00 — scrape Prometheus real y checkpoint de pausa
 
-## 2026-11-15 11:33:41 -05:00 — empaquetado rootless de los servicios del laboratorio
+- Agente: Codex Backend; worktree `app-personal-distribuidas`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, telemetría Prometheus en loopback, retención 7 días, continuidad y aislamiento de entorno local.
+- Cambios: corregido `Start-AIOps.ps1` para derivar `COMPOSE_PROJECT_NAME` también de la rama y ajustar la URL JDBC de loopback al puerto AIOps configurado; `Initialize-LocalSecrets.ps1` escribe ambos puertos Compose. Decisión registrada en `DECISIONES.md`. Criterios 003 ampliados para cubrir ONNX Java, evaluación real independiente, diagnóstico híbrido y WebSocket.
+- Archivos: `scripts/Start-AIOps.ps1`, `scripts/Initialize-LocalSecrets.ps1`, `docs/avance/DECISIONES.md`, `docs/avance/CRITERIOS.md`, `ESTADO.md`, `CHECKPOINT.md`, `BITACORA.md`.
+- Incidentes durante el arranque: el proyecto Compose raíz inicialmente chocó con puertos 55432/55433 de etapa 001 y su volumen conservaba credenciales anteriores. Se dejaron intactos esos servicios/volúmenes. La API primero apuntó al puerto 55432 antiguo tras mover Compose; al sincronizar JDBC con `AIOPS_POSTGRES_PORT`, la API arrancó contra las bases aisladas de la rama en 55440/55441.
+- Comandos/resultados: `scripts/Initialize-LocalSecrets.ps1` — PASS, secretos aleatorios escritos localmente sin imprimir valores; `docker compose config --quiet` — PASS; `scripts/Start-AIOps.ps1` — PASS tras aislamiento y sincronización de puerto; health HTTP 200/UP; `/actuator/prometheus` HTTP 200 y 51.391 bytes con series HTTP/JVM/Hikari/CPU. Prometheus oficial 3.16.0 SHA-256 `89c03c2f24400fb58668440b6d7226f68564acda27d657e77acfbda42be32cb3`; `promtool check config` — PASS; `/api/v1/targets` reportó `aiops-app` UP, query PromQL `up=1`, 329 series, y logs de servidor `retention=1w`. `git diff --check` — PASS antes del commit de launcher. Suite de tests — NO EJECUTADA.
+- Runtime limitado a la API AIOps; no hay series del laboratorio ni incidentes reales. Grafana 13.3.1 OSS fue descargado desde fuente oficial y su SHA-256 coincidió (`cb78dceb990948fe7f1a189a0737fa7f6cf212076fc139a57d48cbc45dc0393f`); Grafana no se inició, no se configuró datasource ni se importó dashboard.
+- Artefactos sintéticos Colab siguen solo locales y no elegibles para aceptación. El notebook no se subió a Drive.
+- Estado: Prometheus runtime, Colab y pipeline sintético verificados; etapa 003 recalculada a 38% (3/8 criterios P0). Dashboard live, ONNX Java, evaluación independiente, diagnóstico híbrido y WebSocket pendientes.
+- Uso Codex `/status`: consulta 15:11:40 -05:00, 7% usado / 93% restante en 5 h; ventana semanal 73% usada. La pausa fue a petición expresa del usuario, no al llegar al umbral. Estado de procesos revalidado tras apagar: no hay listeners en 8080, 9090, 55438–55441; cuatro contenedores de esta ejecución aparecen detenidos. Las bases preexistentes 001/002 siguen healthy.
+- Commit de launcher: `08b53d1d3dfd4be5a63cc313e64d9c1955bf3780` (`fix: isolate worktree PostgreSQL services`). La evidencia se incorpora en el commit semántico `docs:` que acompaña esta bitácora.
+- Bloqueo: no hay bloqueo del scrape; la evaluación externa y datos de incidentes dependen de completar etapa 002. Usuario pidió pausar aquí.
+- Siguiente paso al reanudar: revisar este checkpoint, comprobar estado actual de servicios y `/status`; iniciar Grafana en loopback, datasource Prometheus y dashboard; luego ONNX Runtime Java, diagnóstico híbrido, WebSocket y evaluación real independiente.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Requerimiento: etapa 002 P0, preparar Auth/Products/Orders para ejecución bajo Docker Engine rootless WSL2 sin incluir secretos en imágenes.
-- Cambios: Dockerfile por servicio con Eclipse Temurin JRE 25 Noble, usuario 10001, app JAR copiado con ownership no privilegiado, bind de servidor a la interfaz del contenedor, healthcheck Actuator readiness y `.dockerignore` para excluir clases/pruebas. Se añadió `scripts/Build-LaboratoryImages.ps1`, que llama solo el Engine rootless de Ubuntu WSL y convierte rutas Windows a `/mnt/<drive>/...`.
-- Archivos: `laboratorio/{auth,productos,pedidos}/Dockerfile`, `.dockerignore` respectivos, `scripts/Build-LaboratoryImages.ps1`.
-- Verificación: parser PowerShell — PASS; `git diff --check` — PASS; `scripts/Build-LaboratoryImages.ps1` — PASS, imágenes `app-personal-distribuidas/laboratory-{auth,products,orders}:local` construidas en Docker rootless 29.9.3. La primera ejecución falló por separadores de ruta Windows al pasar a `wslpath`; se corrigió a rutas con `/` y la repetición construyó las tres. `docker image inspect` confirmó USER `10001:10001`, healthcheck de readiness y puertos 18081/18082/18083. `docker run --rm --read-only --tmpfs /tmp ... sh -c 'id -u; id -g'` — PASS para cada imagen, salida `10001`/`10001`.
-- No se arrancaron apps dentro de contenedores: WSL NAT no conecta a PostgreSQL Desktop en loopback. No se ejecutó suite adicional; el reactor verificado previamente permanece 35/35. No hubo k6 ni ensayos t0/t1/t2.
-- Commit de implementación: `27e0abab602136e76722a73494edbb6440058553` (`feat: package laboratory services as rootless images`).
-- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). Construir imágenes no satisface despliegue/flujo real, así que el criterio sigue pendiente.
-- Bloqueo: acceso WSL→PostgreSQL localhost; prueba mirrored fallida con `0x8007054f`. La solicitud de autorización para verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows está pendiente de respuesta.
-- Siguiente paso: una vez resuelta la red, arrancar los tres contenedores con montajes de secretos read-only, recursos acotados y publicación solo loopback; validar migraciones, healthchecks y flujo API real.
+## 2026-11-22 09:40:19 -05:00 — Grafana runtime verificado y servicios detenidos
 
-## 2026-11-15 11:37:53 -05:00 — publicación para revisión backend
+- Agente: Codex Backend; checkout local; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, dashboard Grafana para telemetría real del backend AIOps.
+- Cambios: añadido `scripts/Start-Grafana.ps1` para configurar Grafana OSS local en loopback, provisionar datasource Prometheus/dashboard y guardar contraseña aleatoria y datos fuera de Git; corregido panel 5xx para representar 0 cuando hay tráfico y no hay respuestas 5xx. README explica inicio local. Matriz actualizada: etapa 003 pasa de 38% (3/8) a 50% (4/8 criterios P0).
+- Archivos: `scripts/Start-Grafana.ps1`, `observabilidad/grafana/aiops-overview.json`, `observabilidad/grafana/README.md`, `docs/avance/CRITERIOS.md`, `ESTADO.md`, `DECISIONES.md`, `BITACORA.md`, `CHECKPOINT.md`.
+- Comandos/resultados: análisis sintáctico PowerShell del script — PASS; `ConvertFrom-Json` — PASS (6 paneles); `scripts/Start-Grafana.ps1 -GrafanaExecutable <Grafana OSS 13.3.1 local>` — PASS; `/api/health` Grafana — `ok`; API del dashboard — 6 paneles, refresh `3s`, carpeta AIOps; datasource `aiops-prometheus` → `http://127.0.0.1:9090`; consultas PromQL de los 6 paneles — PASS y una serie cada una (RPS 1/s, 5xx 0%, p95 78.36 ms, CPU 0.0058, heap 0.91%, Hikari active 0). La API autenticada y Prometheus ya corrían en loopback. `git diff --check` — PASS.
+- Limitación: solo se validaron series de la API AIOps. No hay servicios/métricas del laboratorio todavía; no se mide rendimiento de aceptación. Suites de prueba — NO EJECUTADAS.
+- `/status`: 11% usado / 89% restante de ventana de 5 h; 9% usado en la semanal.
+- Servicios apagados al cerrar verificación: Grafana, Prometheus, API y contenedores Compose de esta rama en 55440/55441. Sin listeners en 3000, 8080, 9090 ni 55438–55441. Servicios Docker preexistentes de etapas 001/002 y proyectos `restaurant-postgres`/`noticias-postgres` permanecen intactos.
+- Commit funcional: `3b545e65ca5457db7649bd9b5c498bd08099deae` (`feat: provision local Grafana dashboard`). La actualización final del checkpoint y bitácora se registra en un commit `docs:` separado. Bloqueo: ONNX Runtime Java, evaluación independiente, diagnóstico híbrido y WebSocket siguen pendientes; evaluación real depende de completar etapa 002.
+- Siguiente paso: iniciar etapa 002 restante y después continuar ONNX Runtime Java y eventos/diagnóstico con evidencia reproducible.
 
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Cambio: se publicó la rama de etapa 002 y se abrió PR #7 en estado Draft para revisión del incremento de Auth/Products/Orders y empaquetado rootless. El PR documenta los resultados verificables y las condiciones pendientes; no se fusionó.
-- Comandos/resultados: `git push --set-upstream origin feat/etapa-002-laboratory-services` — PASS; `gh pr create --draft --base main --head feat/etapa-002-laboratory-services` — PASS; `gh pr view` confirma #7 OPEN/Draft, base `main`. `git status --short --branch` — limpio y sincronizado con `origin`.
-- Commit de código más reciente: `27e0abab602136e76722a73494edbb6440058553`; documentación de evidencia del build: `b45085c0dc86b812ec313b2f929f67d30a763df6`.
-- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El PR es parcial y no proclama cumplimiento P0 completo.
-- Bloqueos: WSL→PostgreSQL localhost, cliente React y ensayos de fallos permanecen pendientes; no habilitar acciones correctivas.
-- Siguiente paso: obtener resultado de la prueba de red autorizada o decidir el túnel local; luego ejecutar contenedores e integrar solo tras completar las verificaciones necesarias.
-
-## 2026-11-15 11:38:57 -05:00 — confirmación de ruta de red para reanudación
-
-- Agente: Codex; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Requerimiento: etapa 002 P0, conectividad segura entre WSL rootless y PostgreSQL de Docker Desktop.
-- Decisión del usuario: probar WSL mirrored (opción recomendada). La prueba ya ejecutada para esta sesión devolvió `CreateInstance/CreateVm/ConfigureNetworking/0x8007054f`; se retiró el `.wslconfig` temporal y WSL volvió a NAT. No se habilitaron características de Windows ni se reinició el host.
-- Archivos: `docs/avance/BITACORA.md`, `docs/avance/CHECKPOINT-2026-11-15.md`.
-- Comandos/resultados: no se repitió el cambio de red porque el resultado de la prueba autorizada ya está registrado arriba; `git diff --check` — pendiente tras actualizar.
-- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). PR #7 sigue abierto en Draft.
-- Bloqueo: acceso WSL→PostgreSQL localhost. Verificar/cambiar `HypervisorPlatform` con elevación y reiniciar Windows, si hiciera falta, requiere autorización aparte.
-- Siguiente paso: resolver conectividad segura sin publicar PostgreSQL fuera de loopback; luego desplegar y validar los tres servicios.
-
-## 2026-11-15 11:52:22 -05:00 — pausa solicitada por reinicio pendiente
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Requerimiento: etapa 002 P0, mecanismos de fallo internos, cliente React y despliegue raízless. El usuario pidió parar hasta hacer un reinicio manual de Windows.
-- Cambio de código: endpoint interno de Products disponible solo bajo perfil `evaluation` y bandera explícita; valida llamada loopback y clave en archivo, admite latencia y HTTP 5xx con expiración, permite limpiar el estado. Contrato OpenAPI interno agregado. Commit `7acb3792be0ac073e8194145c1a20c96610f7de4` (`feat: add evaluation-only product fault injection`), local, todavía no publicado.
-- Archivos: `laboratorio/productos/src/main/java/.../EvaluationFault*`, `laboratorio/productos/src/main/java/.../LabProductsSecurityConfiguration.java`, `laboratorio/productos/src/main/resources/application.yml`, `laboratorio/productos/contracts/internal/evaluation/v1/openapi.yaml`, pruebas de Products y `laboratorio/productos/src/test/resources/keys/evaluation-test-key` (clave solo de prueba).
-- Comandos/resultados: `mvnw -q -pl laboratorio\productos -am verify` — PASS, `EvaluationFaultControllerTest` 3/3 y `ProductCatalogControllerTest` 6/6; `scripts/Validate-Contracts.ps1` — PASS, cinco contratos; `git diff --check` — PASS. Primer intento de compilación — FAIL por import incorrecto; tras corregir el paquete Spring Boot 4, rerun PASS.
-- Estado: etapa 001 VERIFICADO 100% (8/8); etapa 002 EN_PROGRESO 50% (3/6). El criterio de cinco fallos está EN_PROGRESO con 2/5 mecanismos implementados; faltan 3 mecanismos y medición `t0/t1/t2`. No se midió runtime rootless.
-- Red/host: el usuario indicó que habilitó `HypervisorPlatform` y Windows pide reinicio. Codex no pudo consultar la característica por falta de elevación; el comando elevador fue bloqueado por política y el helper UI no puede operar una ventana de integridad alta. No se reinició. El usuario pospuso el reinicio porque usa el equipo.
-- Frontend: rama `feat/etapa-002-laboratory-client` y worktree `app-personal-distribuidas-stage002-frontend` contienen archivos nuevos sin commit, build o pruebas; el agente Frontend fue interrumpido por solicitud del usuario. Preservar y revisar, no limpiar.
-- Siguiente paso: esperar a que el usuario complete su reinicio y retome; comprobar WSL mirrored y acceso seguro a PostgreSQL. Después desplegar servicios rootless, validar/terminar React, completar escenarios y evidencias. No hacer push, merge, reset, limpieza ni cambios adicionales mientras está pausado.
-
-## 2026-11-15 13:42:35 -05:00 — cierre de etapa 002 con evidencia rootless y cliente integrado
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Requerimientos: etapa 002 — servicios/Auth aislado, flujo UI real, cinco inyecciones de fallo reproducibles.
-- Entorno: Windows 11 ejecuta React/Vite, PowerShell, Git y PostgreSQL de Docker Desktop; Engine rootless 29.9.3 en WSL mirrored; PostgreSQL usa bind loopback 55436. Se mantuvo Ubuntu vivo con un proceso auxiliar para que systemd del usuario y Docker rootless persistieran (`Linger=no`, no se pudo habilitar sin elevación). No se expusieron puertos al exterior ni se entregó el socket al backend.
-- Cambios backend: configtree Spring para secretos montados; script de despliegue loopback/host-network con límites y secretos read-only; perfil evaluation separado con modo CPU pressure acotado, contrato OpenAPI corregido, script para desplegar Products evaluation, contenedor Auth y base Auth de verificación aislados, y runner de cinco fallos que registra timestamps sin fingir detección `t1`.
-- Verificación: reactor Maven de AIOps+laboratorio — PASS, 40/40 (AIOps 19, Auth 5, Products 10, Orders 6); `scripts/Validate-Contracts.ps1` — PASS para contratos públicos e interno; `git diff --check` y parseo PowerShell — PASS; `scripts/Build-LaboratoryImages.ps1` — PASS. Auth/Products/Orders rootless readiness `UP` en 18081–18083; Auth de verificación en 18084. PostgreSQL Docker Desktop solo loopback.
-- Flujo API real: Auth aislado bootstrap 201/login 200; Products devolvió 4 filas; Orders creó pedido, replay idempotente devolvió el mismo ID e historial total 1. No se cambió/eliminó usuario existente. El contenedor Auth de verificación usa la base adicional vacía `auth_stage002_verify` (owner `auth_service`); no sustituye la base operacional `auth_db`.
-- Flujo UI real: frontend reporta Edge headless en `http://127.0.0.1:5173`: login, catálogo (4), carrito/crear pedido, historial/detalle, siguiente pedido y logout — PASS vía proxy same-origin. La integración local agregó dos pedidos de prueba en `orders_db`; se preservaron. Los commits frontend y revisión de hash quedan pendientes de recibir e integrar.
-- Fallos: `scripts/Invoke-LaboratoryFaultChecks.ps1 -Scenario all` — PASS: parada Auth de verificación/readiness manualmente recuperada en 49 908 ms; latencia 2 049 ms para configuración 2 000 ms; HTTP_5XX 503 y posterior 200; dependencia Products→Orders produjo 503 sin escritura y se recuperó; CPU_PRESSURE acotado (request 523 ms, readiness UP). Evidencia `docs/avance/evidencias/etapa-002/fault-checks-20261115-184225Z.json`. `t1` se registra como no disponible porque observabilidad/detección corresponden a etapa 003; recuperación fue manual y no acredita ≤30 s de etapa 005.
-- Incidencia de CORS: preflight directa a 18081–18083 devolvió 200 sin `Access-Control-Allow-Origin`; el proxy Vite mantiene el flujo local same-origin. Cross-origin para build estático sigue pendiente y no se declara aprobado.
-- Estado: etapa 001 VERIFICADO 100% (8/8), etapa 002 VERIFICADO 100% (6/6 criterios de etapa); etapa 003 PENDIENTE. Esta marca no completa etapas 003–006 ni los umbrales de recuperación del ciclo AIOps.
-- Commit backend: pendiente de crear tras revisión final. PR #7 continúa Draft, sin merge. `AGENTS.md` se mantuvo ignorado.
-- Siguiente acción: integrar/revisar los commits de Frontend, registrar su hash y reproducibilidad; luego commit semántico backend con evidencia consolidada. Mantener t1/recuperación automática/cross-origin estático como pendientes de sus criterios posteriores.
-
-## 2026-11-15 13:51:51 -05:00 — revalidación e integración local final
-
-- Agente: Codex Backend integrador; worktree `app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
-- Commits de código: `7c0e324` (`feat: complete laboratory stage 002 verification`), `fac79a0` (`feat: add laboratory React client`) y `90778a5` (`feat: proxy laboratory APIs in local client`). Los commits no se publicaron; PR #7 permanece Draft, no hubo push ni merge.
-- Backend: `mvnw.cmd -q -pl laboratorio\auth,laboratorio\productos,laboratorio\pedidos -am verify` — PASS; los XML reportan 40/40 pruebas en reactor AIOps+laboratorio (19+5+10+6). `scripts/Validate-Contracts.ps1` — PASS para OpenAPI públicos e interno. `scripts/Build-LaboratoryImages.ps1` — PASS. `git diff --check` — PASS previo al commit. `AGENTS.md` ignorado confirmado con `git check-ignore -v`.
-- Frontend (validado por el agente en su worktree después de los commits): `npm test` 6/6 PASS; `npm run build` PASS; `npm run lint` PASS; `npm audit --audit-level=moderate` PASS, 0 vulnerabilidades; `git diff --check` PASS. Edge headless contra servicios reales: login, catálogo de 4 productos, 2 pedidos de prueba, replay con misma clave sin tercera fila, historial (2), detalle 200 y logout PASS; se verificaron headers de correlación e idempotencia sin guardar sus valores.
-- Cinco ensayos reejecutados: parada de `laboratory-auth-verification` → outage y readiness recuperada manualmente 48 478 ms; latencia medida 2 025 ms/configuración 2 000 ms; HTTP_5XX 503 y catálogo recuperado 200; Products como dependencia → Orders 503, ninguna escritura nueva y Products readiness UP tras limpiar; CPU pressure 500 ms/request 522 ms/readiness UP. Reporte: `docs/avance/evidencias/etapa-002/fault-checks-20261115-184840Z.json`. `t1` se declara NO DISPONIBLE hasta etapa 003; `t2` corresponde a recuperación manual y no prueba el umbral automático de 30 s de etapa 005.
-- CORS: OPTIONS directa a 18081–18083 siguió sin `Access-Control-Allow-Origin` aun con origen configurado; el cliente local funciona por proxy Vite same-origin. Cross-origin de build estática queda explícitamente pendiente.
-- Estado: etapa 002 VERIFICADO 100% (6/6 criterios de alcance); etapas 003–006 siguen pendientes. Esto no representa cierre del ciclo AIOps ni metas de detección/recuperación.
-- Documentación actualizada en `ESTADO.md`, `CRITERIOS.md`, `DECISIONES.md`, `CHECKPOINT-2026-11-15.md` y esta bitácora. Dos pedidos de UI permanecen en `orders_db`; no se borraron datos ni volúmenes.
-- Siguiente paso: iniciar etapa 003 según dependencias; resolver CORS para static cross-origin antes de servir así. Mantener Engine rootless activo mientras siga requerido (`Linger=no` impide persistencia al cerrar WSL sin helper).
 ## 2026-11-22 10:47:55 -05:00 — revalidación completa de etapa 002
 
 - Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`; rama `feat/etapa-002-laboratory-services`.
@@ -474,3 +384,269 @@
 - Estado: etapa 002 VERIFICADO 100% (6/6 criterios de su alcance) e integrada. Detección `t1`, recuperación automática, umbral temporal global y CORS de origen desplegado siguen pendientes según sus etapas/dependencias; no se atribuyen a esta etapa.
 - Servicios: contenedores de laboratorio detenidos y WSL Ubuntu detenido, según la revalidación previa. PostgreSQL preexistente de Docker Desktop permanece intacto.
 - Siguiente acción: iniciar etapa 003 conforme a `ESTADO.md` y dependencias; revalidar estado de ramas/procesos antes de continuar.
+
+## 2026-11-22 11:36:53 -05:00 — cliente AIOps para etapa 003
+
+- Agente: Codex Frontend; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`; rama `feat/etapa-003-aiops-client`.
+- Etapa/requisito: 003 P0, vistas AIOps, consumo de observabilidad/incidentes/modelos y eventos autenticados. Base de contrato REST/WS `51798e0`; se integrarán las ampliaciones de contrato del backend al rebasar esta rama.
+- Cambios: cinco rutas Inicio/Servicios/Incidentes/IA/Ajustes, login/refresh/logout con access JWT solo en memoria, carga REST con estados loading/empty/error y UNKNOWN explícito, grafo React Flow de dependencias read-only, historial/paginación y marcas de lectura de notificaciones, evento WS con ticket de un solo uso y validación del esquema, reconexión con backoff. Ajustes sin operaciones contratadas se muestran como no disponibles.
+- Archivos: `aiops/client/src/App.tsx`; `aiops/client/src/features/{auth,dashboard,events,incidents,intelligence,notifications,services,settings,shell}/`; `aiops/client/src/shared/{api,ui}/`; `aiops/client/vite.config.ts`; `aiops/client/package.json`, `package-lock.json`, `vitest.config.ts`; pruebas en `aiops/client/src/App.test.tsx`, `aiops/client/src/shared/api/client.test.ts` y `aiops/client/src/shared/ui/ResourceMessage.test.tsx`.
+- Comandos/resultados: `npm test` — PASS, 3 archivos/8 pruebas; `npm run build` — PASS, 172 módulos, rutas divididas y chunk mayor 361 KB (sin fallo); `npm run lint` — PASS; `npm audit` — PASS, 116 paquetes y 0 vulnerabilidades; `git diff --check` — PASS. El build emite un aviso upstream no fatal sobre el directivo `use no memo` de React Compiler.
+- Seguridad/contrato: no se persisten access tokens en Web Storage; login y rotación usan CSRF/cookie de refresh; WebSocket entrega solo `aiops.events.v1` junto con el ticket ephemeral en el subprotocol, nunca el bearer. No se agregaron rutas de backend. Ajustes advierte que el contrato no ofrece listado de usuarios ni APIs de políticas/evaluaciones.
+- Brechas identificadas para el contrato: resumen de recuperación real solo estará implementado en etapa 004; `ServiceNode` todavía no comunica nodo de origen probable; no hay medida de memoria de proceso/contenedor en overview/topología. La UI conserva desconocido/no disponible y no inventa esos valores. El frontend todavía no se ha ejecutado contra la API runtime; prueba end-to-end — NO EJECUTADA.
+- Commits: `5a9def0` (`feat: build AIOps observability client`), `7d61a7a` (bitácora), `50b8219` (`chore: remove unused client test dependency`). Verificación final tras la limpieza: 3 archivos/8 pruebas PASS; build y lint PASS. La matriz actual de criterios no tiene fila P0 separada para la UI de etapa 003; propongo agregarla al consolidar la etapa para que el porcentaje incluya este alcance. Siguiente paso: rebase sobre la última revisión/ampliación del contrato backend y entregar para integración revisada; luego probar con el backend real cuando esté disponible.
+
+# 2026-11-22 12:12:37 -05:00 — requisito de cierre añadido a etapa 006
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requisito: actualización normativa de etapa 006 solicitada por el usuario; verificación integral previa, multi-stage builds e inspección OWASP Top 10:2025 al final.
+- Cambios: etapa 006 ahora exige revisar primero evidencia/criterios y estado integral; solo después, construir imágenes finales mediante multi-stage y ejecutar una revisión OWASP verificable. Si esos cambios afectan verificaciones, deben repetirse. La decisión y el orden quedaron registrados en `DECISIONES.md`.
+- Archivos: `etapas_aiops/006_experiencia_integracion_y_cierre.md`, `docs/avance/DECISIONES.md`, `docs/avance/BITACORA.md`.
+- Validación: revisión documental — PASS; `git diff --check` — PASS; pruebas de software — NO EJECUTADAS (cambio documental). La adición no marca etapa 006 ni criterios de seguridad como verificados.
+- Commit: pendiente. Bloqueos: ninguno para registrar el requisito; su ejecución depende de terminar y verificar las etapas anteriores. Siguiente acción: validar diff y crear commit documental semántico.
+
+## 2026-11-22 11:40:40 -05:00 — rebase al contrato ampliado y verificación
+
+- Agente: Codex Frontend; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`; rama `feat/etapa-003-aiops-client`.
+- Base actualizada con `git rebase feat/etapa-003-observabilidad` sobre `16b738e`, que contiene la ampliación de API `423f55f` y agrega a la matriz el criterio P0 de interfaz de cinco vistas. No hubo conflictos; la rama frontend queda separada y sin merge/push.
+- Hashes reescritos por el rebase: `658f95c` interfaz; los commits de limpieza/documentación siguen inmediatamente después en la rama.
+- Revalidación final: `npm test` — PASS, 3 archivos/8 pruebas; `npm run build` — PASS, 172 módulos, JS principal 361.44 KB y vista de Servicios separada (250.08 KB); `npm run lint` — PASS; `git diff --check feat/etapa-003-observabilidad...HEAD` — PASS. Build conserva un aviso no fatal de `react-compiler-runtime` sobre `use no memo`.
+- Auditoría de dependencias tras retirar `@testing-library/user-event` no usado: 116 paquetes, 0 vulnerabilidades. La UI refleja `unreadCount`, `activeIncidentCount`, `resolvedIncidentCount24h`, `recoveryCount24h` y `recoveryDataStatus` del contrato.
+- Sin cambios de runtime/API: prueba end-to-end contra Spring Boot y WebSocket real — NO EJECUTADA; los endpoints todavía no se validaron en ejecución desde este worktree.
+- Siguiente acción: revisión del integrador y prueba contra backend cuando el runtime esté disponible; resolver únicamente nuevas discrepancias de contrato antes de integrar.
+## 2026-11-22 12:50:21 -05:00 — checkpoint de etapa 003 por límite de uso
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimientos: 003 P0, exposición de telemetría (p50/p95/p99 y RAM), retención operativa, notificaciones WebSocket y continuidad verificable. También se conserva el requisito de etapa 006: verificar primero y dejar para el final las imágenes multi-stage limpias y la revisión OWASP Top 10:2025, registrado en `DECISIONES.md` y commit `f13f2c9`.
+- Cambios: en worktree backend quedaron modificaciones sin commit para histograma/percentiles, cero 5xx, métricas RAM, paneles Grafana, retención de incidentes/auditoría, tickets/notificaciones/WebSocket, catálogo de modelos y despliegue rootless. Worktree frontend separado, commit `842b17c feat: expose latency percentiles and system memory`, agrega percentiles p50/p99 e indicador RAM.
+- Archivos: backend (44 rutas modificadas/no rastreadas; ver `git status` del worktree al guardar), `aiops/contracts/v1/observability.yaml`, tres configuraciones de laboratorio, dashboard Grafana, script rootless, y frontend `OverviewPage.tsx`, `ServicesPage.tsx`, `client.test.ts`, `contracts.ts`. Documentación: `ESTADO.md`, `CRITERIOS.md`, `CHECKPOINT.md`, `BITACORA.md`.
+- Comandos/resultados: `scripts/Validate-Contracts.ps1` — PASS, cinco contratos; frontend `npm test -- --run` — PASS (3 archivos/8 pruebas), `npm run build` — PASS (172 módulos), `npm run lint` — PASS, `git diff --check` — PASS. Verificación Maven `mvnw.cmd -q -pl aiops\app,laboratorio\auth,laboratorio\productos,laboratorio\pedidos -am verify` — INCOMPLETA: se interrumpió al agotarse el uso de Codex y no produjo resumen final; no se registra como PASS.
+- Runtime: despliegue temporal rootless llegó a estado `unhealthy` durante arranque lento y después se observó `healthy`; respuesta del readiness dentro del timeout no se acreditó estable. No se usan esos resultados para actualizar criterios P0. API PID 19696, Prometheus PID 9080, tres contenedores `*-stage003` y PostgreSQL Compose de esta rama 55440/55441 quedaron detenidos; se conservaron los volúmenes y servicios ajenos. Sin listeners 18080–18083/9090. Colab CLI reportó sesión `ml` no encontrada; `stop` recibió 404 del endpoint de una sesión ya obsoleta.
+- Uso Codex consultado por `mcp__codex_app__get_usage_limits`: ventana 5 h 100% usada, semanal 23% usada. Hash backend antes de checkpoint `f13f2c9`; commit frontend separado `842b17c`; no hay commit backend para los cambios actuales.
+- Estado/bloqueo: etapa 003 permanece EN_PROGRESO, 44% (4/9 P0 verificados). ONNX Runtime Java, inferencia conectada, diagnóstico híbrido y evaluación externa independiente no están cerrados. Requiere continuar la validación Maven y runtime con el próximo margen de uso; no concluir la etapa.
+- Siguiente acción: revisar los cambios backend actuales, ejecutar y registrar el resultado completo Maven, resolver la inestabilidad del readiness del laboratorio, verificar contrato/runtime/UI y solo luego integrar el commit frontend. Mantener las acciones correctivas deshabilitadas con modelos sintéticos.
+## 2026-11-22 13:01:51 -05:00 — runtime observabilidad validado y revisión preintegración frontend
+
+- Agente: Codex Backend integrador; worktree backend `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`; frontend worktree separado `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`, rama `feat/etapa-003-aiops-client`.
+- Etapa/requerimiento: 003 P0, latencias p50/p95/p99, RAM, Prometheus/Grafana, señalización WebSocket, notificaciones; integración UI basada solo en contrato versionado.
+- Cambios/commits revisados: backend `e6c57b9 feat: extend AIOps telemetry and incident events` tras revisar rutas, seguridad WS por ticket de un solo uso, retención e implementación de métricas. Frontend `842b17c feat: expose latency percentiles and system memory` solo modifica 4 archivos de `aiops/client`: tipos, tarjeta de Servicio, vista Inicio y fixture de test. Los nuevos nombres/nullable fields de UI coinciden con `aiops/contracts/v1/observability.yaml` (`httpP50Milliseconds`, `httpP99Milliseconds`, `systemMemoryUsageRatio`, históricos p50/p99). Se integrará como merge backend después de esta entrada; sigue pendiente E2E frontend autenticado.
+- Comandos/resultados: `mvnw.cmd -q -pl aiops\app,laboratorio\auth,laboratorio\productos,laboratorio\pedidos -am verify` — PASS; Surefire: 17 suites, 54 pruebas, 0 fallas/errores/skips. `scripts/Validate-Contracts.ps1` — PASS para 5 OpenAPI. FE `npm test -- --run` PASS 3 archivos/8 pruebas, `npm run build` PASS 172 módulos, `npm run lint` PASS, `git diff --check` PASS.
+- Runtime: `scripts/Start-AIOps.ps1` — PASS, loopback 18080, PostgreSQL 18.7 en 55440, Flyway validó 5 migraciones, readiness UP. `scripts/Build-LaboratoryImages.ps1` — PASS para 3 imágenes actuales. `scripts/Deploy-LaboratoryRootless.ps1 -PostgresPort 55441 -ContainerSuffix '-stage003b' -EnableEvaluationFaults` — PASS; Auth/Products/Orders readiness UP, `healthy`, `RestartCount=0`, DBs segregadas en PostgreSQL 55441. Prometheus 3.16.0: los 4 targets están UP. Panel provisionado en Grafana OSS 13.3.1, `/api/health` `ok`, dashboard API versión 4 con 9 paneles. Las nueve expresiones PromQL retornan éxito y series; no son prueba de carga.
+- Métricas observadas durante probes (no benchmark): AIOps p50/p95/p99 55.30/105.89/256.80 ms; laboratorio también devolvió valores por los tres servicios. `system_memory_usage_ratio` devolvió una serie por app y `system_memory_cgroup_limited=1` para cada contenedor rootless; AIOps corre sobre host Windows y reportó 0. Ruta `/api/v1/observability/overview` sin bearer — 401, por lo que no se expone telemetría a anónimos.
+- Matriz: dashboard real ya cubre 4 apps y 9 paneles; etapa 003 continúa 44% (4/9 criterios P0), pues UI integrada y E2E, ML en Spring y evaluación independiente no están verificados. No se reclama umbral de k6 ni aceptación ML.
+- Próximo cambio preparado: merge backend del commit `842b17c`, documentado antes de integrarlo según el contrato. Después ejecutar pruebas frontend integradas/contratos y pruebas HTTP/WS con sesión autorizada si hay cuenta local disponible; continuar ONNX Java, predicción conectada, diagnóstico híbrido y evaluación real independiente.
+
+## 2026-11-22 13:23:19 -05:00 — evaluación híbrida externa ejecutada en Colab
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, entrenamiento Random Forest y evaluación externa independiente sin fuga de incidentes; predicción a 60 s, ventana de 30 s.
+- Cambios: se añadieron `ml/train_hybrid.py` y `ml/validate_hybrid_artifacts.py`; dependencias `pandas`, `pyarrow`, `huggingface-hub` bloqueadas en `ml/pyproject.toml`, `uv.lock` y `requirements-colab.txt`; documentados esquema, método, resultados y bloqueo. El pipeline entrena en 125 incidentes de RCAEval RE1-OB más episodios sintéticos y evalúa una suite independiente RE2-OB de 90 incidentes. RE2 usa campos p50/p90, adaptados explícitamente frente a la serie legacy de RE1. Incidentes completos se mantienen en su suite antes de crear ventanas; balanceo de clases solo se aplica al entrenamiento. Artefactos siguen excluidos de activación. Commit funcional/documental: `be7fcfc` (`feat: evaluate hybrid ML models externally`).
+- Comandos/resultados: `uv lock --project ml` — PASS; `uv export --project ml --locked --no-dev --format requirements-txt --output-file ml/requirements-colab.txt` — PASS; instalación en sesión `ml` de Colab estándar CPU — PASS. Primer entrenamiento — FAIL/NO PRODUJO MÉTRICAS porque la suite RE2 usa schema de latencia distinto; el rechazo de muestra vacía detectó la discrepancia. Tras adaptar a RE2 p50/p90, un entrenamiento produjo métricas provisionales y permitió detectar que faltaba registrar el orden de clases. Ejecución final, iniciada 2026-11-22 13:23:19 -05:00, `colab --auth=adc exec -s ml --timeout 0 ... -f ml/train_hybrid.py` — PASS (621,238 s). Dataset RCAEval revisión `8b6c06a7a15bcecdbf70b611a13b789c5925dc17`, 125 casos RE1, 90 casos RE2, 50.984 filas externas + 7.056 sintéticas en entrenamiento; evaluación 23.814 ventanas/87 incidentes, prevalencia positiva 4,283%. Métricas finales: F1 macro diagnóstico 0,2104127; recall de fallos 0,8312027; F1 predictivo 0,0510046. Resultado = **NO CUMPLE** objetivos 0,85/0,90/0,80.
+- Artefactos/evidencia: run local `20261122T181154Z`, fuente SHA-256 `6f201a2e1adc48a45b90aa9d2db78f2f75c6a429a8d68614b92b5c0a168ad695`; ONNX diagnóstico SHA-256 `1bb1c6c977adf48b90e23e28b75d269aa4f12daeeb4ebe020905457260fb73e3`; ONNX predicción SHA-256 `a7676e596899f2a4e7825dd07ceb92d421d501ea5797a54f72aef9ecea9c36a7`. Manifiesto y resultados validados: `docs/avance/evidencias/etapa-003/ml-hybrid-20261122T181154Z.json` y `docs/avance/evidencias/etapa-003/ml-hybrid-20261122T181154Z-validation.json`. `validate_hybrid_artifacts.py` — PASS: source/checksums, ONNX checker, metadata/orden de 5 features y orden de etiquetas; inferencia CPU de ambos modelos (16 filas; 5 y 2 salidas). Cuaderno y ONNX completos están en `ml-runs/colab/20261122T181154Z/` local, ignorado; no se subieron a Drive ni Git.
+- Limitaciones: errores RCAEval no están confirmados como HTTP 5xx; latencia es proxy y tiene semánticas diferentes por suite; mapeo de fault types a clases AIOps no se ha validado contra Prometheus local; ventana se evalúa cada 5 s, no cada 1 s productivo; falta calibración, integración ONNX Runtime Java y diagnóstico con topología/cronología. No afirmar aceptación ni activar modelos. Los siguientes pasos son alinear etiquetas/features con observabilidad local, resolver la clase `dependency_unavailable` ausente en RE1 y repetir la evaluación sin alterar umbrales. La predicción de holdout tiene 4,283% de positivos y baja sensibilidad; precisión global 94,843% no se confunde con F1 positivo.
+- Servicios: no se iniciaron servicios locales de la aplicación. Colab `ml` se detuvo después de descargar el cuaderno y los artefactos; `colab --auth=adc status -s ml` respondió `Session 'ml' not found`. No se tocaron otros worktrees/proyectos.
+- Estado: etapa 003 se mantiene EN_PROGRESO 44% (4/9 criterios P0 verificados); evaluación externa pasa de PENDIENTE a BLOQUEADO por umbrales fallidos. Siguiente acción: revisar el contrato del modelo y features Prometheus, corregir diseño de entrenamiento/evaluación y regresar a validación independiente; mientras tanto, conservar resultados como benchmark no elegible.
+
+## 2026-11-22 13:48:40 -05:00 — integración de extremo a extremo de eventos WebSocket
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, notificación tipada inmediata por WebSocket autenticado y flujo REST/WS real.
+- Cambios: se añadió `IncidentWebSocketIntegrationTest`, que levanta Tomcat embebido en puerto aleatorio y usa H2 efímero. El test ejecuta bootstrap y login por REST, solicita ticket con JWT, hace handshake con origen y subprotocolo permitidos, espera registro de sesión, llama `IncidentMonitor` con servicio DOWN y valida la ruta persistencia JPA → publisher → evento `incident.status.v1` por socket. Se añade contador de sesiones package-private para esperar registro de forma determinista.
+- Comandos/resultados: primer intento — FAIL por faltar `X-Correlation-Id` en bootstrap; segundo — FAIL por publicar antes de que el servidor registrara sesión; se corrigieron cliente y barrera del test. `mvnw.cmd -pl aiops\app -Dtest=IncidentWebSocketIntegrationTest -am test` — PASS (1/1). `mvnw.cmd -q -pl aiops\app -am verify` — PASS, 14 suites/34 pruebas, 0 fallas/errores/skips. `git diff --check` — PASS.
+- Seguridad/alcance: el ticket se entrega en el subprotocolo, no en una URL ni log; la prueba usa usuario/bootstrap de `application-test.yml` y H2 efímero. No se modificó el esquema público del evento ni se probaron credenciales reales de usuarios. El server de prueba se cerró con Maven; no hay servicios de desarrollo persistentes iniciados.
+- Matriz: criterio WebSocket pasa de PENDIENTE a EN_PROGRESO con evidencia reproducible. No se marca VERIFICADO porque faltan cliente React autenticado, reconexión/backoff, historial y marcas de lectura independientes. Etapa 003 se mantiene EN_PROGRESO 44% (4/9 criterios P0 verificados).
+- Siguiente acción: ejecutar el cliente integrado contra el servidor autenticado y probar evento, reconexión y estados; después continuar features ML alineados y evaluación externa. Cambios todavía sin commit; registrar hash tras commit lógico.
+
+## 2026-11-22 13:57:30 -05:00 — lectura persistente de notificaciones por usuario
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, notificaciones autenticadas, marcas de lectura independientes y persistencia compatible con la base de pruebas.
+- Cambios: se amplió `IncidentWebSocketIntegrationTest` para probar listado REST, lectura por usuario y aislamiento entre ADMIN y OPERADOR. La primera ejecución — FAIL, HTTP 500 en `GET /api/v1/notifications`, registro saneado indicó `ConversionFailedException`; se reemplazaron consultas nativas de conteo/listado por JPQL tipado y la escritura de marca por JPA transaccional con bloqueo del evento. Se conserva idempotencia por clave compuesta usuario/evento. Se añadió contador package-private de sesiones para sincronización determinista del test.
+- Comandos/resultados: `mvnw.cmd -q -pl aiops\app -Dtest=IncidentWebSocketIntegrationTest -am test` — PASS, 1 prueba, 0 fallas/errores/skips. `mvnw.cmd -q -pl aiops\app -am verify` — PASS; reportes Surefire actualizados: 14 suites, 34 pruebas, 0 fallas/errores/skips. `git diff --check` — PASS (solo advertencias de conversión LF/CRLF en archivos editados).
+- Alcance/servicios: recorrido ejecutado en Tomcat embebido y H2 efímero, con bootstrap y tokens de prueba; no valida PostgreSQL productivo ni cliente React con un usuario real. Maven cerró el servidor embebido; no se arrancaron otros servicios.
+- Matriz: notificaciones permanece EN_PROGRESO; se demostró backend REST/WS y lectura independiente, pero faltan cliente React autenticado, reconexión/backoff e historial integrado. Etapa 003 sigue EN_PROGRESO 44% (4/9 criterios P0 verificados). Commit lógico: `17035a4 fix: persist notification read states portably`.
+- Siguiente acción: verificar cliente React autenticado y sus estados, completar diagnóstico/ML sin habilitar modelos no elegibles; después hacer verificación integral de cierre antes de multi-stage y revisión OWASP de etapa 006.
+
+## 2026-11-22 14:02:03 -05:00 — revalidación cliente y apagado del entorno local
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`, HEAD al inicio `93eb892`.
+- Etapa/requerimiento: 003 P0, mantener UI cliente compilable y comprobar runtime/servicios al retomar; preservar instrucción del usuario de apagar servicios al terminar.
+- Comandos/resultados frontend: en `aiops/client`, `npm test -- --run` — PASS (3 archivos/8 pruebas); `npm run build` — PASS (172 módulos; aviso informativo de `use no memo` en dependencia React); `npm run lint` — PASS. No se cambió código frontend en este worktree.
+- Revalidación runtime: se encontraron API AIOps en `127.0.0.1:18080` (Actuator health 200), Prometheus en `127.0.0.1:9090` (`/-/healthy` 200), Grafana en `127.0.0.1:3000` (`/api/health` 200), dos contenedores PostgreSQL del worktree y tres contenedores de laboratorio `stage003b` en el daemon rootless. Se detuvieron los procesos AIOps/Prometheus/Grafana y esos cinco contenedores (dos PostgreSQL vía Docker Desktop y los tres servicios del laboratorio vía WSL rootless). Revalidación posterior: puertos 18080–18083, 3000, 9090, 55440 y 55441 sin listeners; `docker ps` y `wsl docker ps` ya no muestran contenedores de etapa 003. Se dejaron intactos contenedores de otros proyectos (stage 002, etapa 001 y `noticias-postgres`).
+- E2E cliente: no ejecutado en navegador. Inspección de contrato/código confirma que la UI usa API/WS reales, pero exige una sesión autenticada y el formulario de acceso no tiene cuenta UI bootstrap; la única verificación real de autenticación REST/WS sigue siendo el test backend con usuario efímero H2, no un recorrido del navegador con usuario activo. No se leyeron ni compartieron secretos locales.
+- Estado: etapa 003 no cambia de EN_PROGRESO 44% (4/9 criterios P0); notificaciones backend probadas, UI sigue pendiente de runtime autenticado, reconexión/backoff e historial. No hay datos de carga k6 ni aceptación de ML. Sin cambios de código en esta revisión.
+- Siguiente acción: recibir la revisión frontend de notificaciones (worktree/branch separado), revisar/integrar únicamente tras sus pruebas; proseguir con diagnóstico de dependencias y cronología y resolver el bloqueo de evaluación ML con señales semánticamente alineadas, sin tocar umbrales.
+
+## 2026-11-22 14:04:57 -05:00 — revisión frontend previa a integración
+
+- Agentes/worktrees: frontend propietario en `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`, rama `feat/etapa-003-aiops-client`; backend integrador en `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, consumir eventos WebSocket tipados para actualizar notificaciones, preservar reconexión y estado/historial de lectura.
+- Revisión commit frontend `0626d8ba864de694eb6a3b538f81aaa091635194` (`test: cover AIOps notification event flows`): toca `NotificationCenter.tsx`, tests de `NotificationCenter` y `LiveEventsContext`, y evidencia del cliente. Cambio funcional usa objeto evento validado como clave de recarga; corrige que transiciones sucesivas del mismo incidente no recargaban por ser igual el `incidentId`. Tests cubren ticket/subprotocolo, evento parseado, backoff 1s/2s, notificaciones unread/read, marcar leído/recarga y paginación.
+- Verificación repetida por el integrador: `npm test -- --reporter=dot` — PASS, 5 archivos/12 pruebas; `npm run build` — PASS, 172 módulos y aviso no fatal de `use no memo` en `react-compiler-runtime`; `npm run lint` — PASS; `git diff --check 0626d8b^ 0626d8b` — PASS; el commit base `842b17c` es ancestro del commit fuente, no requiere rebase.
+- Límite: son pruebas de cliente con API/WebSocket mock; no equivalen a E2E autenticado con Spring/PostgreSQL ni ejecución de navegador. Backend de integración anterior usa Tomcat real + H2 efímero. E2E combinado permanece pendiente.
+- Estado matriz: UI/notificaciones continúan EN_PROGRESO; etapa 003 no cambia 44% (4/9 P0 verificados). Evidencia registrada antes del merge según contrato; commit frontend pendiente de integrar y verificar en rama backend.
+- Siguiente acción: merge revisado del commit frontend a la rama backend; después verificar árbol/contratos y repetir builds/tests relevantes. Seguir con E2E real cuando pueda realizarse sin automatizar la página de autenticación, además de diagnóstico híbrido y evaluación ML.
+
+## 2026-11-22 14:05:45 -05:00 — integración frontend revisada
+
+- Agente integrador: Codex Backend; worktree backend `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`. Agente fuente: Frontend, worktree separado `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`, rama `feat/etapa-003-aiops-client`.
+- Etapa/requerimiento: 003 P0, interfaz AIOps conectada a eventos/nuestras notificaciones y mantenida en worktrees/ramas separadas.
+- Revisión previa registrada en commit documental `3000849`; el commit fuente `0626d8b` era descendiente de la base integrada `842b17c`, sin cambios backend/contratos ni conflicto. Merge backend `7b35548 feat: integrate AIOps notification client`.
+- Verificación tras integrar, desde `aiops/client`: `npm test -- --reporter=dot` — PASS (5 archivos/12 pruebas); `npm run build` — PASS (172 módulos, warning no fatal de directiva de módulo de `react-compiler-runtime`); `npm run lint` — PASS; `git diff --check` — PASS.
+- Matriz: el refresh por evento, incluido el mismo incidente, unread/read, paginación y reintento exponencial hasta 2 pasos tiene cobertura cliente unitaria. Al usar mocks, no constituye runtime autenticado React ↔ Spring ni reemplaza verificación de accesibilidad/móvil. UI y notificaciones permanecen EN_PROGRESO; etapa 003 sigue 44% (4/9 criterios P0 verificados).
+- Servicios: no se iniciaron para estas pruebas; AIOps, Prometheus, Grafana, PostgreSQL de stage003 y los 3 contenedores rootless de stage003b permanecen detenidos según revalidación posterior.
+- Siguiente acción: probar el cliente con runtime autenticado en una vía permitida y revisar diseño móvil/accesibilidad; resolver diagnóstico híbrido y evaluación ML externa sin activar modelos no elegibles ni modificar umbrales.
+
+## 2026-11-22 14:08:14 -05:00 — contratos revalidados después del merge frontend
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`, merge frontend `7b35548`.
+- Etapa/requerimiento: 003 P0, verificar que la actualización de cliente no introduzca discrepancias con contratos versionados.
+- `scripts/Validate-Contracts.ps1` — PASS, seis contratos OpenAPI (AIOps observabilidad, AIOps base, Auth, Pedidos, Productos evaluación interna, Productos público). `git diff --check` — PASS; árbol limpio antes de esta entrada documental.
+- Sin cambios de contrato ni backend durante la integración frontend. No se iniciaron servicios; el login frontend E2E y la validación visual permanecen pendientes.
+- Siguiente acción: diagnóstico híbrido con topología/cronología y evaluación independiente de ML; no activar modelos mientras no cumplan los umbrales reales.
+
+## 2026-11-22 14:25:37 -05:00 — corregir etiquetas y repetir holdout ML en Colab
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, evaluación externa independiente, etiquetas correctas por semántica de fallos, macro-F1 completo, ONNX CPU y ninguna promoción sin cumplir umbrales.
+- Hallazgo normativo del dataset: la [tarjeta oficial de RCAEval](https://huggingface.co/datasets/phamquiluan/RCAEval) define `loss` como network packet loss. El pipeline anterior lo etiquetaba `http_5xx`, además las columnas `_error` eran solo un proxy. La suite RE2-OB incluye `socket`, ausente de RE1-OB; no hay ground-truth de HTTP 5xx en RE2-OB.
+- Cambios: `ml/train_hybrid.py` mapea `loss` a `network_impairment`, renombra la señal a `error_rate_proxy_mean`, no genera ejemplos sintéticos de network impairment a partir del proxy, deja explícitas las clases requeridas sin soporte y calcula el macro-F1 de aceptación sobre todas las clases requeridas; reporta aparte macro-F1 de clases con soporte. `ml/validate_hybrid_artifacts.py` acepta mayúsculas en hash SHA-256 recibido por env y falla la cobertura incompleta. Añadidas cuatro regresiones en `ml/test_train_hybrid.py`; actualizados `ml/README.md`, `CRITERIOS.md` y decisión arquitectónica.
+- Comandos y resultados: al principio `python -m unittest` — FAIL porque el `.venv` WSL no tenía dependencias. `uv sync --locked --project ml` — PASS, instaló 33 paquetes desde `uv.lock` (76 s). `python -m unittest -v test_train_hybrid` — PASS, 4 pruebas; `python -m compileall -q train_hybrid.py validate_hybrid_artifacts.py test_train_hybrid.py` — PASS. Primera iteración corregida run `20261122T191429Z` mostró macro soportado 0,2056, pero el macro omitía una clase; se corrigió la definición y se generó la corrida final.
+- Colab: `colab --auth=adc new -s ml` — PASS, runtime observado CPU / Standard / DEFAULT, sin GPU; instalación requirements — PASS. `colab exec -s ml --timeout 0 ... -f ml/train_hybrid.py` run `20261122T192131Z` — PASS, duración manifiesto 113,285 s. Fuente SHA-256 `aa4540316ff684c7eb1363b74e75c7fd46db4772e88da1aa7ea84d2fcf06fe0b`; dataset RCAEval revision `8b6c06a7a15bcecdbf70b611a13b789c5925dc17`; 125 RE1-OB + 5.040 filas sintéticas para entrenamiento; 90 casos RE2-OB holdout, 23.814 ventanas/87 incidentes y 4,283% prevalencia predictiva.
+- Métricas finales: F1 macro diagnóstico estricto 0,1713238; macro solo clases con soporte 0,2055886; recall de fallos 0,8417157; F1 predictivo 0,0503817. El holdout no contiene HTTP 5xx: esa clase se registra ausente y vale cero en macro estricto. No cumple ninguno de 0,85/0,90/0,80; ambos manifiestos mantienen `acceptance_eligible=false`. ONNX SHA-256 diagnóstico `e84fefeaa584e9bbb5796ea5367d1b34f0ea2b3c35df6ca469854d4179b5fc7a`, predicción `fedf6a70b588d1ec6746a08fb3e96542b220b2c27af214e980a5927ffe517988`; `validate_hybrid_artifacts.py` — PASS: source/model hashes, ONNX checker, metadata/labels y 16 inferencias CPU por modelo. Evidencia: `docs/avance/evidencias/etapa-003/ml-hybrid-20261122T192131Z.json` y `ml-hybrid-20261122T192131Z-validation.json`.
+- Artefactos descargados y cuaderno exportado en `ml-runs/colab/20261122T192131Z/`, directorio ignorado por Git; no se subieron a Drive. La sesión Colab se detuvo: `colab --auth=adc status -s ml` respondió `Session 'ml' not found`. AIOps/Prometheus/Grafana, PostgreSQL de stage003 y servicios rootless stage003b siguen apagados; los contenedores de otros proyectos no se tocaron.
+- Estado: evaluación continúa BLOQUEADA, etapa 003 EN_PROGRESO 44% (4/9 P0 verificados). No se modificaron umbrales, no se activaron modelos. La cobertura de HTTP 5xx requiere secuencias etiquetadas reales, y las señales/intervalo de 5 s aún no están alineados a Prometheus local.
+- Siguiente acción: incorporar una suite externa con HTTP 5xx ground-truth y señales equivalentes a Prometheus, mantener el macro estricto por clase y reevaluar por incidente/suite. Continuar diagnóstico híbrido topología/cronología sin atribuir causalidad no probada.
+
+## 2026-11-22 14:28:04 -05:00 — revalidar cambios ML y reconciliar checkpoint
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`; HEAD al iniciar `4287943`.
+- Etapa/requerimiento: 003 P0, corregir etiquetas/métricas de evaluación ML y mantener evidencia/continuidad congruentes con la última corrida.
+- Comandos/resultados: en WSL `python -m unittest -v test_train_hybrid` — PASS (4 pruebas); `python -m compileall -q train_hybrid.py validate_hybrid_artifacts.py test_train_hybrid.py` — PASS. Primer intento de invocar validador con `--help` — FAIL porque el script requiere un argumento de directorio de corrida y no implementa `--help`. Ejecución válida `python validate_hybrid_artifacts.py ../ml-runs/colab/20261122T192131Z` — PASS para hash de fuente y modelos, ONNX checker, metadata, 16 inferencias CPU por artefacto; reporta cobertura incompleta (`http_5xx` sin soporte) y los tres umbrales fallidos.
+- Evidencia: manifiesto `docs/avance/evidencias/etapa-003/ml-hybrid-20261122T192131Z.json`, validación `ml-hybrid-20261122T192131Z-validation.json`; hashes y métricas coinciden con la corrida Colab ya registrada. No se reentrenó ni se cambiaron métricas/umbrales en esta revisión.
+- Documentación: corregido `CHECKPOINT.md`, que todavía señalaba la corrida anterior `20261122T181154Z` como actual; refleja run, métricas, límites y siguiente acción vigentes. `ESTADO.md` se mantiene 003 EN_PROGRESO 44% (4/9), evaluación BLOQUEADA.
+- Estado de servicios: no se iniciaron servicios locales ni Colab; la última consulta confirmó la sesión Colab detenida (`Session 'ml' not found`).
+- Siguiente acción: revisar diff, confirmar checksums y commit semántico del ajuste ML/documentación/evidencia. Después continuar React↔Spring autenticado y diagnóstico híbrido; la etapa 003 no se puede cerrar con métricas bajo meta ni cobertura etiquetada incompleta.
+
+## 2026-11-22 14:35:37 -05:00 — sondear fuente externa etiquetada de HTTP 5xx
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`; HEAD `af5ebcc`.
+- Etapa/requerimiento: 003 P0, encontrar soporte externo con etiquetas correctas de HTTP 5xx para completar cobertura de clases en evaluación ML independiente.
+- Fuente: [tarjeta OpenRCA 2.0](https://huggingface.co/datasets/anon-ops/ops-lite), Apache-2.0 según tarjeta (testbeds conservan licencias originales), revisión Git LFS `581eba39d0bfd2d397eded6cd7cbe3303255521a`; manifiesto SHA-256 `b73137ea8daf0e86b7728250d32a48c3334a70f07a0e0028917d31c62d988a0e`, coincide con el valor publicado en metadata Croissant. La tarjeta documenta trazas, ventanas normal/anormal, fault labels y grafo de propagación con mecanismo de verificación; consulta realizada a la página versionada de [revisión del dataset](https://huggingface.co/datasets/anon-ops/ops-lite/commit/581eba39d0bfd2d397eded6cd7cbe3303255521a).
+- Comando: script exploratorio temporal `/mnt/c/Users/jeffe/AppData/Local/Temp/probe_openrca_http_cases.py`, ejecutado desde WSL `.venv/bin/python`. Seleccionó los 10 casos cuyo fault type es `HTTPResponseReplaceCode`, descargó únicamente `label.json` y `abnormal_traces.parquet` al cache de Hugging Face fuera del repo, y filtró spans Server por servicio marcado `required`. Resultado PASS en los 10: se observaron estados HTTP 500 (por caso: 754, 5295, 603, 311, 1839, 772, 537, 768, 1051, 1807 spans). Caso de inspección individual también incluye spans 404. `pyarrow`/pandas leyeron parquet; las métricas del caso incluyen `hubble_http_request_duration_p95_seconds` y `k8s.pod.cpu_limit_utilization` por servicio. No se usó la etiqueta como feature.
+- Evidencia derivada: `docs/avance/evidencias/etapa-003/openrca2-http-status-probe.json` guarda revisión, checksum del manifiesto, IDs de caso, conteos y SHA-256 de trazas; no incluye telemetría bruta. Es sondeo de viabilidad, `acceptance_eligible=false`, no validación de modelo ni resultado de umbrales. La tabla conserva resultados de todos los 10 casos.
+- Cambios: fila de evaluación en `CRITERIOS.md` y `ml/README.md` distinguen la fuente candidata de una aceptación; `DECISIONES.md` fija revisión y prohíbe combinar métricas antes de validar protocolo/leakage. Estado etapa 003 permanece EN_PROGRESO 44% y criterio ML BLOQUEADO.
+- Estado de servicios: solo descargas públicas de archivos de datos; no se inició API, PostgreSQL de proyecto, Prometheus, Grafana ni sesión Colab. Los artefactos brutos viven fuera del repositorio en HF cache/`%TEMP%`.
+- Siguiente acción: diseñar extractor de características a partir de trazas/métricas OTel, añadir tests de ventana, etiquetas e isolamento de ground-truth, generar evaluación externa separada por caso/sistema y actualizar únicamente con resultados observados. Continuar después con integración React autenticada y diagnóstico híbrido; conservar bloqueo si los umbrales fallan.
+
+## 2026-11-22 14:06:44 -05:00 — ajuste del estado de inferencia ONNX Java
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, inference CPU Java para las dos tareas, esquema/artefactos validados y cierre seguro ante modelos no elegibles.
+- Revisión de evidencia vigente: `OnnxRuntimeCpuSmokeTest` carga y ejecuta ambos modelos sintéticos embebidos con ONNX Runtime Java en CPU; compara SHA-256 del manifiesto, entrada de 14 features, ventana 30 s/horizonte 60 s y salidas presentes. `ModelCatalogTest` comprueba estado `DEVELOPMENT_ONLY`, hash y elegibilidad falsa. La API `PredictionController` sigue respondiendo `UNKNOWN` de forma segura; no existe cableado de inferencia productiva.
+- Discrepancia: los artefactos de desarrollo embebidos usan 14 features; el entrenamiento híbrido externo evaluado usa 5 features distintos. Aceptar un modelo en esta diferencia sin un contrato aprobado sería inseguro. La evaluación RE1/RE2 no cumplió los umbrales P0; no corresponde activar ninguno.
+- Resultado documental: fila ONNX en `CRITERIOS.md` pasa de PENDIENTE a EN_PROGRESO con estos límites, sin cambiar el conteo de verificados de etapa 003. Sin comandos ejecutados en esta revisión; evidencia basada en tests ya guardados y fuentes actuales. Próxima acción: esquema único validado con Prometheus, inferencia Java conectada solo a artefacto elegible, y evaluación que cumpla métricas.
+
+## 2026-11-22 14:47:07 -05:00 — E2E autenticado AIOps y apagado de servicios
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`, HEAD `7eca271`.
+- Etapa/requerimiento: 003 P0, recorrido real de UI autenticada, cinco vistas, eventos WebSocket y notificaciones sin mocks.
+- Harness agregado en `tests/integration/aiops-client-e2e`: Playwright `1.65.1` fijado en package y lock; Chromium headless, reporter de línea, trace/screenshot desactivados para evitar persistir credenciales efímeras. El test cubre login visible, Inicio/Servicios/Incidentes/IA/Ajustes, conexión WebSocket live, historial real vacío y persistencia de sesión al recargar. Verifica las rutas/status REST observadas y limita errores al `401` inicial esperado de refresh sin cookie; exige refresh `200` autenticado.
+- Preparación/resultado observados: `npm ci`, `npx playwright install chromium` — PASS; `npm test` — PASS, `1 passed (3.8s)`. Ejecución sobre API real Spring en loopback y PostgreSQL 18.7 temporal, DB `aiops_e2e_codex_7eca271`; credenciales ADMIN aleatorias efímeras no registradas. El primer intento en la DB persistente falló en bootstrap porque ya estaba consumido (409); se aisló correctamente la prueba en una DB nueva, sin modificar el usuario del entorno anterior. El primer resultado E2E señaló el 401 pre-login esperado; la aserción se refinó para distinguirlo del refresh post-login, que tuvo éxito. No se modificó lógica de autenticación del producto.
+- Después del apagado, harness offline revalidado tras fijar Playwright a `1.65.1`: `npm ci` — PASS; `npm audit --audit-level=low` — PASS, 0 vulnerabilidades; `npm test` — ejecutó el test y quedó SKIPPED por variables efímeras no definidas. Esta ejecución offline no sustituye el E2E PASS anterior con runtime activo.
+- Hallazgo frontend: al visitar Servicios, Vite registró repetidamente `React Flow: Couldn't create edge for source handle id: "null"` para relaciones CALLS/PERSISTS_TO/SCRAPES. Se entregó el hallazgo al agente Frontend; el commit correctivo separado aún debe revisarse e integrarse. El E2E prueba runtime y flujo de navegación, no valida ausencia de warnings ni diseño móvil/accesibilidad.
+- Limpieza: se detuvieron API y Vite; `DROP DATABASE aiops_e2e_codex_7eca271` — PASS; se detuvieron solamente los contenedores Docker Desktop con prefijo de worktree `app-personal-distribuidas-stage003-*`. Revalidación: `docker ps` sin contenedores stage003 y sin listeners 18080/5173. No se tocaron servicios de otros worktrees/proyectos. Se añadieron patrones `playwright-report/` y `test-results/` a `.gitignore`.
+- Estado: criterio interfaz continúa EN_PROGRESO (sin aumento de 44% de etapa): falta integrar/verificar corrección del grafo, revisión móvil/accesibilidad y disponibilidad de contratos que aún no existen. ML sigue BLOQUEADO por umbrales incumplidos; diagnóstico híbrido e inferencia productiva continúan incompletos.
+- Siguiente acción: revisar commit frontend `268e078` en su worktree, registrar revisión antes de merge, integrar con merge backend y repetir tests/build/lint/contratos/E2E necesarios; después continuar extractor OpenRCA con separación por caso y pruebas anti-fuga.
+
+## 2026-11-22 14:49:34 -05:00 — revisión frontend previa a integrar handles del grafo
+
+- Agentes/worktrees: propietario Frontend en `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`, rama `feat/etapa-003-aiops-client`; integrador Backend en `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, grafo de dependencias React Flow solo lectura con relaciones reales y sin warnings por handles faltantes.
+- Commit fuente revisado: `268e078905c5f062dfbb5b930ff78d44a5677e8e` (`fix: connect service topology edge handles`), padre `0626d8b` ya integrado. Worktree frontend limpio. Diff limitado a 5 archivos de `aiops/client` y documentación local de verificación; no toca backend ni contratos API/WS.
+- Revisión del cambio: crea `dependency-target` y `dependency-source` en nodos, y asocia cada arista `CALLS`, `PERSISTS_TO`, `SCRAPES` a esos IDs; test cubre mapping de relaciones y presencia de ambos handles renderizados. Estilos usan token semántico existente. No se detectó discrepancia de contrato ni cambio funcional fuera del grafo. Evidencia fuente en `aiops/client/docs/react-flow-handles-verification.md`.
+- Verificaciones del propietario antes de integración: `npm test -- --reporter=dot` PASS (6 archivos/14 pruebas); `npm run build` PASS; `npm run lint` PASS sin diagnósticos; `git diff --check` PASS. Build conserva warning previo de `react-compiler-runtime` sobre `use no memo`; no es fallo de build. Integrador integrará el commit y volverá a correr verificaciones post-merge.
+- Base compartida verificada: `git merge-base` = `0626d8b`; backend tiene commits posteriores propios, por lo que se requiere merge normal con commit de integración, sin reescribir ni reemplazar el trabajo de Frontend. Cambio aprobado para integrar.
+- Siguiente acción: merge del commit `268e078` por el integrador; reejecutar tests/build/lint/contratos frontend y E2E autenticado si runtime puede levantarse sin afectar otros servicios. Después revisar móvil/accesibilidad y avanzar diagnóstico híbrido/ML; el arreglo de grafo por sí solo no cierra criterio UI ni etapa 003.
+
+## 2026-11-22 14:52:15 -05:00 — integrar fix React Flow y verificar cliente/contratos
+
+- Agente integrador: Codex Backend; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`. Frontend propietario: worktree separado `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`, rama `feat/etapa-003-aiops-client`.
+- Etapa/requerimiento: 003 P0, el grafo de servicios debe representar dependencias reales con handles existentes en todos los nodos.
+- Integración revisada: fuente `268e078905c5f062dfbb5b930ff78d44a5677e8e`; revisión previa documentada en entrada 14:49 y commit documental `76faa32`; merge backend `f229377 fix: integrate AIOps topology edge handles`. Commit del agente limitado a cinco archivos de `aiops/client` (componente, helper/topología, test, estilo con token semántico y evidencia); sin cambio API/contratos. Worktree frontend estaba limpio.
+- Post-merge desde `aiops/client`: `npm test -- --reporter=dot` — PASS, 6 archivos/14 tests; `npm run build` — PASS, TypeScript + Vite, 173 módulos; aviso no fatal de `react-compiler-runtime` sobre directiva `use no memo`; `npm run lint` — PASS sin diagnósticos; `git diff --check` — PASS. `scripts/Validate-Contracts.ps1` — PASS, seis contratos OpenAPI validados.
+- Límite: aún no se repitió E2E contra backend vivo tras este merge; la E2E PASS anterior prueba navegación, WebSocket y sesión, pero fue previa al arreglo de handles. El warning visual registrado antes debe validarse ausente en runtime actualizado. No hay aún evidencia de accesibilidad ni layout móvil integral; el E2E no modifica dichas limitaciones.
+- Estado: matriz UI EN_PROGRESO y etapa 003 44% sin cambio; los cuatro criterios P0 previamente verificados siguen siendo los únicos cerrados. Evaluación ML mantiene sus tres metas fallidas.
+- Siguiente acción: reejecutar E2E autenticado con el grafo corregido cuando se pueda iniciar runtime local temporal, capturar únicamente logs depurados y volver a apagar servicios; después completar revisión móvil/accesibilidad y trabajar extractor OpenRCA validado contra fuga de datos.
+
+## 2026-11-22 15:16:04 -05:00 — preparar extractor y evaluación OpenRCA 2.0
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`, HEAD `8670f9b` al iniciar esta labor.
+- Etapa/requerimiento: 003 P0, evaluación real independiente sin fuga por caso/sistema, predicción 60 s, ventana 30 s, señales semánticamente identificadas y modelos no activables si falla aceptación.
+- Fuente fijada: [tarjeta OpenRCA 2.0](https://huggingface.co/datasets/anon-ops/ops-lite/blob/581eba39d0bfd2d397eded6cd7cbe3303255521a/README.md), revisión `581eba39d0bfd2d397eded6cd7cbe3303255521a`, manifiesto SHA-256 `b73137ea8daf0e86b7728250d32a48c3334a70f07a0e0028917d31c62d988a0e`. La tarjeta describe 455 instancias, 23 tipos de falla, tres sistemas (TrainTicket/ts, Hotel Reservation/hs y otel-demo) y exige tratar `env.json`, `injection.json`, `label.json` y `causal_graph.json` como answer key/metadata separada de sus diez parquets de telemetría.
+- Inspección de schema y sonda: trazas incluyen timestamps UTC, `attr.span_kind`, `duration` ns, `attr.http.response.status_code`, `service_name`; métricas incluyen `k8s.pod.cpu_limit_utilization` como ratio y `hubble_http_request_duration_p95_seconds`. Parquet de ejemplo checksums guardados en evidencia derivada; sin telemetría bruta versionada. Extracción de un caso: 802 ventanas normales, 622 anormales; máximos de ratio 5xx 0 antes y 0,98989899 durante. Target HTTP real no se sintetiza de proxies.
+- Código: `ml/openrca2_features.py` procesa solo traces/metrics parquet y crea features ordenadas `http_5xx_ratio`, duración Server mean/max en segundos, CPU mean/max, trailing 30 s cada 5 s; metadata de tiempo separada. `ml/evaluate_openrca2.py` adjunta solo roles `required` tras extraer features, rechaza mappings ausentes/conflictivos, conserva sistemas completos por fold leave-one-system-out, evalúa predicción con ventanas normales y horizonte 60 s, informa clases/casos omitidos y exporta candidatos ONNX siempre ineligibles. `ml/test_openrca2_features.py` + `ml/test_evaluate_openrca2.py` y regresiones anteriores: `python -m unittest -v test_openrca2_features test_evaluate_openrca2 test_train_hybrid` — PASS (12 tests); `python -m compileall -q ...` — PASS. Evidencia del probe: `docs/avance/evidencias/etapa-003/openrca2-feature-probe.json`.
+- Validación del JSON de evidencia: la primera llamada `python -m json.tool` desde WSL — FAIL porque WSL no tiene `python` del sistema; corregida con `ml/.venv/bin/python -m json.tool ...` — PASS. `git diff --check` — PASS.
+- Colab CLI WSL: `colab --auth=adc new -s ml` — PASS, sesión `m-s-ase1b0-3oxfwwg1u2aqx`, CPU/Standard/DEFAULT; `colab --auth=adc install -s ml -r ml/requirements-colab.txt` — PASS; subidos `/content/evaluate_openrca2.py`, `/content/openrca2_features.py`, `/content/train_hybrid.py`. Un upload falló primero porque se pasó ruta `ml/evaluate_openrca2.py` estando ubicado en `ml/`; se corrigió con la ruta local `evaluate_openrca2.py`. Un intento `colab exec -f /content/evaluate_openrca2.py` falló porque esa CLI interpreta `-f` como ruta local; se corrigió ejecutando el archivo remoto con `printf '%s\\n' '!python /content/evaluate_openrca2.py' | colab --auth=adc exec -s ml --timeout 0 ...`.
+- Estado de la corrida al registrar: Colab `status` reporta `BUSY (exec(stdin))`; salida de HF sin autenticación indica peticiones públicas anónimas, sin error observado. Aún no hay primer resumen de progreso, métricas, manifest ni artefactos descargados; no atribuir resultado ni aceptación. Account normal en CPU Standard, sin GPU. La sesión debe detenerse tras descargar/registrar la evidencia.
+- Estado de servicios locales: API, Vite y los dos PostgreSQL stage003 siguen apagados. No se modificaron otros worktrees/servicios. No existe todavía commit para este extractor mientras la corrida no se audita.
+- Matriz: ML pasa a EN_PROGRESO porque hay una evaluación independiente en ejecución; resultados RCAEval siguen fallando 0,85/0,90/0,80, modelos siguen inelegibles; estado de etapa 003 permanece 44% (4/9). Inferencia Java de producción, híbrido topología/cronología, E2E posterior al fix y móvil/accesibilidad continúan pendientes.
+- Siguiente acción: seguir el handle activo de `colab exec`; al terminar, descargar `manifest.json` y ONNX, verificar source/model hashes, checker y CPU inference, conciliar coverage/skips/metrics contra el holdout y agregar prueba/artefactos derivados. Parar Colab; luego ejecutar E2E post-merge si procede, apagar runtime local y registrar todos los resultados observados.
+# 2026-11-22 15:26:36 -05:00 — repetir E2E tras corregir allowlist temporal de WebSocket
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`; HEAD `68ced5b`.
+- Etapa/requerimiento: 003 P0, integración autenticada React↔Spring REST/WS; continuidad de evaluación externa OpenRCA 2.0.
+- Hallazgo: el primer E2E posterior a integrar el arreglo de React Flow falló porque el backend temporal se inició sin `AIOPS_CORS_ALLOWED_ORIGINS`; el handshake WebSocket rechaza orígenes ausentes de su allowlist exacta. No se deshabilitó la validación ni se usó wildcard. Se reinició únicamente el runtime temporal con `http://127.0.0.1:5173` permitido.
+- Preparación: se eliminó y recreó exclusivamente la base temporal `aiops_e2e_codex_f229377` en el PostgreSQL del worktree stage003; se aplicaron las migraciones Flyway v1–v4. Usuario temporal de prueba creado por bootstrap y secreto efímero conservado solo en memoria del proceso.
+- Comando/resultado: `npm test` en `tests/integration/aiops-client-e2e` — PASS (Playwright 1/1, 11 s): login visible contra Spring, cinco vistas, WebSocket autenticado en estado live, historial de notificaciones vacío y restauración de sesión tras recarga. No evalúa entrega de un evento real, elegibilidad de ML, accesibilidad integral, carga ni aceptación final.
+- Colab: evaluación OpenRCA 2.0 continúa en sesión `ml`, runtime CPU Standard, proceso `colab exec`; stdout observado `progress_cases=50/455`, `feature_cases=50`, `diagnosis_rows=1129`, `prediction_rows=688`, `skipped_cases=0`, `diagnosis_excluded_cases=0`. No hay manifiesto ni métricas finales todavía; el proceso se mantiene activo.
+- Estado/servicios al registrar: API temporal en 127.0.0.1:18080 y Vite 127.0.0.1:5173; el contenedor PostgreSQL de este worktree stage003 está activo para terminar evidencia/limpieza. Se identificaron otros contenedores activos de proyectos/worktrees ajenos y no se modificaron.
+- Resultado de aceptación: 003 continúa EN_PROGRESO 44% (4/9 P0); no se altera el porcentaje ni se declara resuelta la interfaz hasta revisar los criterios completos de móvil/accesibilidad. ML aún no se puede calificar. `docs/avance/ESTADO.md` conserva esos estados.
+- Siguiente acción: recoger evaluación y validar hashes/ONNX; después apagar la sesión Colab y servicios temporales, eliminar la base temporal y registrar el estado verificado. La verificación integral, multi-stage y revisión OWASP 2025 son tareas finales de etapa 006 y permanecen pendientes.
+# 2026-11-22 15:32:46 -05:00 — auditorías paralelas de etapa 003 y revisión móvil inicial
+
+- Agente: Codex Backend integrador, con tres agentes en responsabilidades independientes; worktree backend `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`, HEAD `68ced5b`.
+- Etapa/requerimiento: 003 P0, integración UI, ML, inferencia Java, diagnóstico híbrido y continuidad de etapa.
+- Frontend: revisión solo lectura de los cinco módulos identificó labels/roles y navegación textual en el shell, foco visible, adaptación de navegación inferior y colapso de grafo/gráficos en CSS. La sesión de navegador inspeccionó el login a viewport 390×844; campos y botón aparecen en orden de teclado con foco visible y no se observó overflow. Las vistas autenticadas no se revisaron manualmente en móvil; faltan contraste y auditoría WCAG automática, alternativa accesible para el grafo, anuncio accesible del estado WebSocket y confirmar jerarquía H1/H2. El agente Frontend recibió seguimiento para corregir hallazgos sin tocar backend/contratos/docs compartidos; cambios y verificaciones están pendientes.
+- Backend: auditoría solo lectura confirma que `PredictionController` siempre devuelve UNKNOWN; modelos Java sintéticos de 14 features, inelegibles, no compatibles con OpenRCA de 5 features; `ModelCatalog` falla cerrado y no tiene camino de promoción `VALIDATED`. `TelemetryCollector` conoce topología/estado pero `IncidentMonitor` no correlaciona nodos/tiempo; incidentes guardan probableCause/confidence nulos y solo listan servicio propio. No se propuso ni añadió endpoint no aprobado.
+- ML: auditoría solo lectura confirma separación de telemetría y answer key y folds por sistema completo. La evaluación tiene solo tres sistemas y las métricas agregadas globalmente podrían ocultar heterogeneidad. La corrida Colab CPU Standard sigue BUSY; el último stdout fue 75/455 casos, 1651 filas diagnosis, 1056 prediction y cero omitidos/excluidos; parcial sin métricas/manifiesto y no es aceptación.
+- Estado: etapa 003 EN_PROGRESO 44% (4/9 P0). Sin cambios de código ni cambio de porcentaje. Próximo paso: esperar corrida externa; revisar cambios Frontend de forma separada; resolver schema/modelo solo con evidencia de elegibilidad; diseñar diagnóstico híbrido explicable dentro de contratos existentes/aprobados. No comenzar 004 mientras 003 P0 siga pendiente.
+# 2026-11-22 15:37:41 -05:00 — revisión frontend accesible antes de integrar
+
+- Agente: Codex Backend integrador; contribución de Codex Frontend desde worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`, rama `feat/etapa-003-aiops-client`.
+- Etapa/requerimiento: 003 P0, interfaz de cinco vistas; navegación por teclado, encabezados y estado de eventos accesibles.
+- Commit fuente revisado: `e9f53131c728e4547b141d387939116e082072d0` (`feat: improve AIOps client accessibility`), ancestro de `268e078`; árbol frontend limpio.
+- Archivos propuestos: `aiops/client/src/features/shell/AppShell.tsx`, `AppShell.test.tsx`, `app.css`; `aiops/client/src/features/services/ServicesPage.tsx`, `ServicesPage.test.tsx`, `TopologyTextAlternative.tsx`; evidencia `aiops/client/docs/accessibility-verification.md`.
+- Revisión de diff: estado de conexión se publica en `role=status` con `aria-live=polite` y `aria-atomic`; shell tiene un H1 de producto y páginas H2; topología incluye botones de nodo con nombre+estado, selección `aria-pressed` y lista textual de relaciones con source/relation/target; estilos responden a móvil. No agrega contrato ni endpoint.
+- Verificación reportada desde worktree propietario: `npm test -- --reporter=dot` PASS (7 archivos/16 pruebas), `npm run build` PASS (warning de dependencia `react-compiler-runtime` preexistente), `npm run lint` PASS, `git diff --check` PASS. No se ejecutaron lectores de pantalla ni E2E backend desde ese worktree.
+- Riesgo/cobertura restante: la lista textual ofrece recorrido teclado de servicios y relaciones; aún falta prueba visual manual de la vista autenticada a móvil y lector de pantalla. Integrar solo tras ejecutar verificaciones post-merge en backend.
+- Próximo paso: integrar el commit frontend en la rama backend stage003; el porcentaje permanecerá 44% hasta completar todos los criterios P0 de UI y el resto de 003.
+# 2026-11-22 15:50:35 -05:00 — verificar UI en móvil y preparar consolidación en main
+
+- Agente: Codex Backend integrador, colaboración paralela con tres subagentes; worktree backend `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, cliente React autenticado en móvil, evidencia y continuidad; petición del usuario de consolidar solo en `main` en GitHub.
+- Cambios del integrador: `tests/integration/aiops-client-e2e/playwright.config.ts` admite `AIOPS_E2E_VIEWPORT_WIDTH/HEIGHT`; `specs/authenticated-client.spec.ts` verifica que login, cinco vistas, notificaciones y recarga no excedan el ancho del viewport. La primera ejecución móvil falló por selector ambiguo tras añadir un subencabezado accesible “Servicios”; el test fue ajustado a título de vista nivel H2 y repetido.
+- Verificación post-merge de Frontend: `npm test -- --reporter=dot` PASS (7 archivos/16 pruebas); `npm run build` PASS (174 módulos, warning no fatal `react-compiler-runtime`); `npm run lint` PASS; `scripts/Validate-Contracts.ps1` PASS (6 descripciones OpenAPI); `git diff --check` PASS.
+- E2E real a 390×844 contra Spring Boot + PostgreSQL temporal, Vite proxy same-origin, usuario bootstrap efímero: `npm test -- --reporter=dot` PASS (1/1, 7,6 s). Login, conexión WebSocket live, cinco vistas, notificaciones e hidratación de sesión tras recargar; no hubo scroll horizontal en ninguna pantalla comprobada. El E2E no produce ni recibe un evento de incidente, ni comprueba recuperación tras desconexión; aún falta prueba con datos reales del grafo y auditoría completa con lector de pantalla/contraste.
+- Limpieza: proceso API y Vite parados; DB `aiops_e2e_codex_f229377` eliminada; solo se detuvo contenedor stage003 `app-personal-distribuidas-stage003-feat-etapa-003-observabilida-aiops-postgres-1`; no hay listeners 18080/5173/55440; otros contenedores quedan intactos.
+- GitHub: `main` es ancestro del trabajo actual y está protegida; la rama stage003 tiene 56 commits por delante. Remoto actualmente expone `main`, `feat/etapa-002-aiops-auth-base`, `feat/etapa-002-laboratory-services`; ambas ramas Stage 002 ya son ancestros de Stage 003 y de main; no hay PR abierto. Main requiere integración por PR, así que no se intenta un push directo ni saltar protecciones. Se requiere crear una rama remota temporal para PR y borrarla después; borrar las dos ramas remotas Stage 002 solo tras verificar que `main` las contiene.
+- Estado: etapa 003 sigue EN_PROGRESO 44% (4/9 P0), porcentaje no cambia; ML sigue corriendo en Colab CPU Standard, último progreso observado 150/455 casos, cero skips y una exclusión diagnóstica, sin resultados finales. P0 de ML, inferencia Java, diagnóstico híbrido y evento/reconexión UI siguen pendientes.
+- Siguiente acción: incorporar harness y `AGENTS.md` multiagente a commit semántico, actualizar checkpoint con estado presente, crear PR temporal a `main` y usar el flujo protegido; después borrar ramas remotas fuera de main solo si la integración termina y volver a verificar las ramas. Continuar ML y etapas P0 en la próxima sesión si el job no termina.
+# 2026-11-22 15:52:29 -05:00 — preparar commits para consolidación protegida
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
+- Etapa/requerimiento: 003 P0, E2E móvil accesible y petición explícita de publicar progreso en `main`, sin ramas remotas persistentes.
+- Commits nuevos: `53299d1 test: verify AIOps mobile layout` añade viewport móvil configurable y comprobación no-scroll en las páginas del harness; `7783138 docs: add multi-agent execution contract` fuerza el seguimiento de `AGENTS.md`, ignorado por `.gitignore`, tras solicitud explícita del usuario.
+- Resultados válidos para estos cambios: E2E real Playwright en viewport 390×844 PASS (1/1, 7,6 s). Después de la integración FE: cliente 16/16 tests, build PASS (174 módulos, advertencia upstream `react-compiler-runtime`), lint PASS; validador de 6 contratos PASS; `git diff --check` PASS. El primer intento móvil dio FAIL por un selector ambiguo al existir un H4 accesible adicional; se ajustó el selector a H2 de página y la repetición PASS.
+- Estado de Stage 003 permanece EN_PROGRESO 44% (4/9 P0); el trabajo se comparte como progreso WIP documentado, no como etapa cerrada. Persisten inferencia ONNX Java UNKNOWN, modelos inelegibles, diagnóstico híbrido ausente, y falta evento/reconexión integrada.
+- GitHub verificado antes de acción: `origin/main` está protegido con PR requerido y sin checks obligatorios; no hay PRs abiertos. Ramas remotas Stage 002 existentes son ancestros de main; cualquier rama remota distinta de `main` se eliminará solo tras confirmar merge en main. Se usará rama remota temporal para PR; no se forzará ni se hará push directo a main.
+- Colab: sesión `ml` CPU Standard sigue BUSY en evaluación OpenRCA 2.0; último progreso observado 150/455 casos, una exclusión diagnóstica, sin métricas/manifiesto. Se mantiene activa por la evaluación y el reintento solicitado a los 40 minutos.
+- Próxima acción: crear y fusionar PR según protección; borrar rama temporal y las ramas remotas Stage 002 ya integradas; verificar que GitHub liste únicamente `main`. Después actualizar estado final de esta sesión y dejar checkpoint.
+# 2026-11-22 15:54:11 -05:00 — revisión previa al merge protegido a main
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`; base `origin/main` y rama remota temporal `codex/stage003-main-consolidation`.
+- Etapa/requerimiento: consolidar progreso Stage 003 en `main` por instrucción explícita del usuario; no declarar 003 terminada.
+- PR #10: [feat: consolidate Stage 003 progress on main](https://github.com/jeffersonmejia/app-personal-distribuidas/pull/10), base `main`, estado OPEN, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`. GitHub reporta sin checks para la rama; la protección revisada antes indica PR requerido, cero aprobaciones obligatorias y sin checks obligatorios. No hay conflictos reportados.
+- Commit candidato remoto: `ac3874e` (incluye dos commits semánticos previos para test móvil y AGENTS más toda la rama Stage 003); `origin/main` era ancestro y el PR muestra 59 commits ahead. Los cambios y pendientes se describen explícitamente; Stage 003 permanece 44%/4 de 9 P0 y los P0 pendientes quedan documentados.
+- Verificaciones integradas: pruebas React 16/16, build 174 módulos PASS con warning no fatal, lint PASS, seis contratos OpenAPI PASS, E2E móvil real 390×844 1/1 PASS, `git diff --check` PASS. Los servicios locales de prueba están apagados y su DB se eliminó.
+- Operación aprobada por usuario: completar merge de PR #10 respetando protección y después borrar toda rama remota excepto `main`, verificando las referencias resultantes. No hacer force-push ni cambiar reglas de protección.

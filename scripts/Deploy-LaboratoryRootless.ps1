@@ -1,6 +1,10 @@
 [CmdletBinding()]
 param(
     [string]$WslDistribution = 'Ubuntu',
+    [ValidateRange(1024, 65535)]
+    [int]$PostgresPort = 55436,
+    [ValidatePattern('^$|^-[a-z0-9-]{1,24}$')]
+    [string]$ContainerSuffix = '',
     [switch]$EnableEvaluationFaults
 )
 
@@ -40,13 +44,17 @@ $bash = @'
 set -euo pipefail
 secret_dir="$1/.secrets"
 evaluation_faults="$2"
-for name in laboratory-auth laboratory-products laboratory-orders; do
+suffix="$3"
+auth_name="laboratory-auth${suffix}"
+products_name="laboratory-products${suffix}"
+orders_name="laboratory-orders${suffix}"
+for name in "$auth_name" "$products_name" "$orders_name"; do
   if docker container inspect "$name" >/dev/null 2>&1; then
     echo "Refusing to replace existing container: $name" >&2
     exit 2
   fi
 done
-docker run -d --name laboratory-auth --network host --restart unless-stopped \
+docker run -d --name "$auth_name" --network host --restart unless-stopped \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cpus=0.5 --memory=512m --pids-limit=128 \
   --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=3 \
   --mount "type=bind,source=$secret_dir/auth-db-password,target=/run/secrets/spring.datasource.password,readonly" \
@@ -64,7 +72,7 @@ if [ "$evaluation_faults" = "1" ]; then
   evaluation_args+=(--mount "type=bind,source=$secret_dir/products-evaluation-key,target=/run/secrets/products-evaluation-key,readonly")
   evaluation_args+=(-e SPRING_PROFILES_ACTIVE=evaluation -e LAB_PRODUCTS_FAULT_INJECTION_ENABLED=true)
 fi
-docker run -d --name laboratory-products --network host --restart unless-stopped \
+docker run -d --name "$products_name" --network host --restart unless-stopped \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cpus=0.5 --memory=512m --pids-limit=128 \
   --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=3 \
   --mount "type=bind,source=$secret_dir/products-db-password,target=/run/secrets/spring.datasource.password,readonly" \
@@ -74,7 +82,7 @@ docker run -d --name laboratory-products --network host --restart unless-stopped
   -e LAB_PRODUCTS_CORS_ALLOWED_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' \
   "${evaluation_args[@]}" \
   app-personal-distribuidas/laboratory-products:local --server.address=127.0.0.1
-docker run -d --name laboratory-orders --network host --restart unless-stopped \
+docker run -d --name "$orders_name" --network host --restart unless-stopped \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cpus=0.5 --memory=512m --pids-limit=128 \
   --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=3 \
   --mount "type=bind,source=$secret_dir/orders-db-password,target=/run/secrets/spring.datasource.password,readonly" \
@@ -86,9 +94,9 @@ docker run -d --name laboratory-orders --network host --restart unless-stopped \
   app-personal-distribuidas/laboratory-orders:local --server.address=127.0.0.1
 for port in 18081 18082 18083; do
   case "$port" in
-    18081) name=laboratory-auth ;;
-    18082) name=laboratory-products ;;
-    18083) name=laboratory-orders ;;
+    18081) name="$auth_name" ;;
+    18082) name="$products_name" ;;
+    18083) name="$orders_name" ;;
   esac
   for attempt in $(seq 1 60); do
     if docker exec "$name" curl --silent --fail "http://127.0.0.1:$port/actuator/health/readiness" >/dev/null; then break; fi
@@ -98,13 +106,17 @@ for port in 18081 18082 18083; do
 done
 docker ps --filter name=laboratory- --format 'table {{.Names}}\t{{.Status}}'
 '@
+$bash = $bash.Replace('127.0.0.1:55436', "127.0.0.1:$PostgresPort")
 $bashPath = "$repositoryPath/scripts/deploy-laboratory-rootless.sh"
 $temporaryBash = Join-Path $env:TEMP 'deploy-laboratory-rootless.sh'
-Set-Content -LiteralPath $temporaryBash -Value $bash -Encoding ascii
+[System.IO.File]::WriteAllText(
+    $temporaryBash,
+    $bash.Replace("`r`n", "`n"),
+    [System.Text.Encoding]::ASCII)
 try {
     $linuxTemp = (& wsl.exe -d $WslDistribution -- wslpath -a $temporaryBash.Replace('\', '/')).Trim()
     $evaluationArgument = if ($EnableEvaluationFaults) { '1' } else { '0' }
-    & wsl.exe -d $WslDistribution -- bash $linuxTemp $repositoryPath $evaluationArgument
+    & wsl.exe -d $WslDistribution -- bash $linuxTemp $repositoryPath $evaluationArgument $ContainerSuffix
     if ($LASTEXITCODE -ne 0) { throw 'Rootless Laboratory deployment failed.' }
 }
 finally { Remove-Item -LiteralPath $temporaryBash -Force -ErrorAction SilentlyContinue }

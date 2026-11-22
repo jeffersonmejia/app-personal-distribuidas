@@ -1,0 +1,388 @@
+openapi: 3.1.1
+info:
+  title: AIOps Observability and Diagnosis API
+  version: 1.0.0
+  description: >-
+    Versioned contract for telemetry, topology, incidents, model status,
+    predictions and per-user notifications. Missing data is never healthy.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local loopback development server.
+security:
+  - accessToken: []
+tags:
+  - name: observability
+    description: Métricas recientes y dependencias observadas.
+  - name: incidents
+    description: Incidentes correlacionados y notificaciones.
+  - name: intelligence
+    description: Metadatos ML y predicción preventiva.
+paths:
+  /api/v1/observability/overview:
+    get:
+      operationId: getObservabilityOverview
+      tags: [observability]
+      summary: Read current AIOps and laboratory telemetry and 30-minute histories.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Missing samples are UNKNOWN or DEGRADED with null aggregates.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ObservabilityOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/services:
+    get:
+      operationId: getServiceTopology
+      tags: [observability]
+      summary: Read-only dependency graph with latest observation per node.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Unobserved nodes have state UNKNOWN.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceTopology' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/incidents:
+    get:
+      operationId: listIncidents
+      tags: [incidents]
+      summary: List deduplicated incidents retained for 90 days.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/IncidentStatus' }
+      responses:
+        '200':
+          description: Incident page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IncidentPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/incidents/{incidentId}:
+    get:
+      operationId: getIncident
+      tags: [incidents]
+      summary: Read incident evidence, probable cause and chronology.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: incidentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Probable cause is not a proven causal claim.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IncidentDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/ai/models:
+    get:
+      operationId: listDiagnosticModels
+      tags: [intelligence]
+      summary: List local model metadata and decision eligibility.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Invalid and development-only models are not decision eligible.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/ai/predictions:
+    get:
+      operationId: getIncidentPredictions
+      tags: [intelligence]
+      summary: Read incident risk in the next 60 seconds.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: UNKNOWN if recent samples or a validated model are unavailable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PredictionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      tags: [incidents]
+      summary: List notifications and read state for the current user.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Read marks are independent from incident state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/notifications/{notificationId}/read:
+    put:
+      operationId: markNotificationRead
+      tags: [incidents]
+      summary: Mark a notification as read for the current user.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Read state changed; incident state did not change. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/events/tickets:
+    post:
+      operationId: createIncidentEventsTicket
+      tags: [incidents]
+      summary: Issue a single-use ticket for the authenticated WebSocket.
+      description: >-
+        Expires after 30 seconds and is consumed by the handshake. It cannot
+        authenticate REST calls. Never write its value to logs.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+      responses:
+        '201':
+          description: Ephemeral ticket for subprotocol aiops.events.v1.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventTicket' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema: { type: string, format: uuid }
+    CsrfHeader:
+      name: X-CSRF-TOKEN
+      in: header
+      required: true
+      schema: { type: string }
+    CsrfCookie:
+      name: XSRF-TOKEN
+      in: cookie
+      required: true
+      schema: { type: string }
+  responses:
+    Unauthorized:
+      description: Access token absent or invalid.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+    NotFound:
+      description: Resource not found.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+  schemas:
+    ApiProblem:
+      type: object
+      properties:
+        status: { type: integer, minimum: 400, maximum: 599 }
+        code: { type: string }
+        correlationId: { type: string, format: uuid }
+      required: [status, code, correlationId]
+    IncidentStatus:
+      type: string
+      enum: [DETECTADO, EN_DIAGNOSTICO, PENDIENTE_APROBACION, EN_RECUPERACION, RESUELTO, FALLIDO]
+    ObservationState:
+      type: string
+      enum: [UP, DEGRADED, DOWN, UNKNOWN]
+    MetricPoint:
+      type: object
+      properties:
+        timestamp: { type: string, format: date-time }
+        value: { type: number }
+      required: [timestamp, value]
+      additionalProperties: false
+    ObservabilityOverview:
+      type: object
+      properties:
+        collectionStatus: { $ref: '#/components/schemas/ObservationState' }
+        observedAt: { type: [string, 'null'], format: date-time }
+        metricsAgeSeconds: { type: [integer, 'null'], minimum: 0 }
+        requestsPerSecond: { type: [number, 'null'], minimum: 0 }
+        http5xxRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        httpP50Milliseconds: { type: [number, 'null'], minimum: 0 }
+        httpP95Milliseconds: { type: [number, 'null'], minimum: 0 }
+        httpP99Milliseconds: { type: [number, 'null'], minimum: 0 }
+        processCpuUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        systemMemoryUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        jvmHeapUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        activeIncidentCount: { type: [integer, 'null'], minimum: 0 }
+        resolvedIncidentCount24h: { type: [integer, 'null'], minimum: 0 }
+        recoveryCount24h: { type: [integer, 'null'], minimum: 0 }
+        recoveryDataStatus: { type: string, enum: [AVAILABLE, UNKNOWN, NOT_IMPLEMENTED] }
+        requestHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+        errorHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+        latencyHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+        latencyP50History: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+        latencyP99History: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+      required: [collectionStatus, observedAt, metricsAgeSeconds, requestsPerSecond, http5xxRate, httpP50Milliseconds, httpP95Milliseconds, httpP99Milliseconds, processCpuUsageRatio, systemMemoryUsageRatio, jvmHeapUsageRatio, activeIncidentCount, resolvedIncidentCount24h, recoveryCount24h, recoveryDataStatus, requestHistory, errorHistory, latencyHistory, latencyP50History, latencyP99History]
+      additionalProperties: false
+    ServiceNode:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [APPLICATION, SERVICE, DATABASE] }
+        state: { $ref: '#/components/schemas/ObservationState' }
+        observedAt: { type: [string, 'null'], format: date-time }
+        requestsPerSecond: { type: [number, 'null'], minimum: 0 }
+        httpP50Milliseconds: { type: [number, 'null'], minimum: 0 }
+        httpP95Milliseconds: { type: [number, 'null'], minimum: 0 }
+        httpP99Milliseconds: { type: [number, 'null'], minimum: 0 }
+        http5xxRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        processCpuUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        systemMemoryUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        jvmHeapUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+      required: [id, name, kind, state, observedAt, requestsPerSecond, httpP50Milliseconds, httpP95Milliseconds, httpP99Milliseconds, http5xxRate, processCpuUsageRatio, systemMemoryUsageRatio, jvmHeapUsageRatio]
+      additionalProperties: false
+    ServiceEdge:
+      type: object
+      properties:
+        source: { type: string }
+        target: { type: string }
+        relation: { type: string, enum: [CALLS, PERSISTS_TO, SCRAPES] }
+      required: [source, target, relation]
+      additionalProperties: false
+    ServiceTopology:
+      type: object
+      properties:
+        observedAt: { type: [string, 'null'], format: date-time }
+        nodes: { type: array, items: { $ref: '#/components/schemas/ServiceNode' } }
+        edges: { type: array, items: { $ref: '#/components/schemas/ServiceEdge' } }
+      required: [observedAt, nodes, edges]
+      additionalProperties: false
+    IncidentSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        correlationId: { type: string, format: uuid }
+        serviceId: { type: string }
+        severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
+        status: { $ref: '#/components/schemas/IncidentStatus' }
+        title: { type: string }
+        firstObservedAt: { type: string, format: date-time }
+        lastObservedAt: { type: string, format: date-time }
+      required: [id, correlationId, serviceId, severity, status, title, firstObservedAt, lastObservedAt]
+      additionalProperties: false
+    IncidentPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/IncidentSummary' } }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        totalElements: { type: integer, format: int64, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+      required: [items, page, size, totalElements, totalPages]
+      additionalProperties: false
+    IncidentTimelineEntry:
+      type: object
+      properties:
+        at: { type: string, format: date-time }
+        kind: { type: string, enum: [OBSERVATION, STATE_CHANGE, DIAGNOSIS] }
+        summary: { type: string }
+      required: [at, kind, summary]
+      additionalProperties: false
+    IncidentDetail:
+      allOf:
+        - $ref: '#/components/schemas/IncidentSummary'
+        - type: object
+          properties:
+            probableCause: { type: [string, 'null'] }
+            confidence: { type: [number, 'null'], minimum: 0, maximum: 1 }
+            affectedServices: { type: array, items: { type: string } }
+            timeline: { type: array, items: { $ref: '#/components/schemas/IncidentTimelineEntry' } }
+          required: [probableCause, confidence, affectedServices, timeline]
+    ModelMetadata:
+      type: object
+      properties:
+        id: { type: string }
+        task: { type: string, enum: [DIAGNOSIS, PREDICTION] }
+        version: { type: [string, 'null'] }
+        status: { type: string, enum: [NOT_CONFIGURED, INVALID, DEVELOPMENT_ONLY, VALIDATED] }
+        eligibleForDecision: { type: boolean }
+        checksum: { type: [string, 'null'] }
+      required: [id, task, version, status, eligibleForDecision, checksum]
+      additionalProperties: false
+    ModelList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ModelMetadata' } }
+      required: [items]
+      additionalProperties: false
+    PredictionResponse:
+      type: object
+      properties:
+        status: { type: string, enum: [AVAILABLE, UNKNOWN, DEGRADED] }
+        horizonSeconds: { const: 60 }
+        probability: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        eligibleForDecision: { type: boolean }
+        observedAt: { type: [string, 'null'], format: date-time }
+      required: [status, horizonSeconds, probability, eligibleForDecision, observedAt]
+      additionalProperties: false
+    Notification:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        incidentId: { type: string, format: uuid }
+        severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
+        title: { type: string }
+        occurredAt: { type: string, format: date-time }
+        read: { type: boolean }
+        status: { $ref: '#/components/schemas/IncidentStatus' }
+      required: [id, incidentId, severity, title, occurredAt, read, status]
+      additionalProperties: false
+    NotificationPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        totalElements: { type: integer, format: int64, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+        unreadCount: { type: integer, minimum: 0, description: Total unread notifications across all pages for the current user. }
+      required: [items, page, size, totalElements, totalPages, unreadCount]
+      additionalProperties: false
+    EventTicket:
+      type: object
+      properties:
+        ticket: { type: string, minLength: 32, maxLength: 128 }
+        expiresInSeconds: { const: 30 }
+        webSocketPath: { const: /api/v1/events/incidents }
+        subprotocol: { const: aiops.events.v1 }
+      required: [ticket, expiresInSeconds, webSocketPath, subprotocol]
+      additionalProperties: false
+

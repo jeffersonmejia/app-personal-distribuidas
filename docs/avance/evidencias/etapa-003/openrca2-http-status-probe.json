@@ -1,0 +1,160 @@
+{
+  "purpose": "candidate data probe only; not a model evaluation or acceptance result",
+  "dataset": "anon-ops/ops-lite",
+  "revision": "581eba39d0bfd2d397eded6cd7cbe3303255521a",
+  "license": "Apache-2.0 dataset card; underlying testbeds retain upstream licenses",
+  "manifest_sha256": "b73137ea8daf0e86b7728250d32a48c3334a70f07a0e0028917d31c62d988a0e",
+  "manifest_cases": 455,
+  "selected_fault_kind": "HTTPResponseReplaceCode",
+  "selected_cases": 10,
+  "cases_with_observed_5xx": 10,
+  "raw_telemetry_committed": false,
+  "acceptance_eligible": false,
+  "results": [
+    {
+      "case": "ts0-ts-travel-plan-service-response-replace-code-7ps8tm",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-travel-plan-service"
+      ],
+      "abnormal_server_spans": 788,
+      "http_status_counts": {
+        "200": 34,
+        "500": 754
+      },
+      "http_5xx_spans": 754,
+      "trace_bytes": 5308149,
+      "trace_sha256": "bd4e1c7ba5178b7d6edf345080e06250d24f0b2f7434cc5e40a58da9e421d8ba"
+    },
+    {
+      "case": "ts1-ts-auth-service-response-replace-code-xn6gk2",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-auth-service"
+      ],
+      "abnormal_server_spans": 5302,
+      "http_status_counts": {
+        "200": 7,
+        "500": 5295
+      },
+      "http_5xx_spans": 5295,
+      "trace_bytes": 962844,
+      "trace_sha256": "2ebaf9e47c4a1d69009b0e0b3449e16ea864f6bb1dd3d7cb8ac152b44c45e847"
+    },
+    {
+      "case": "ts1-ts-preserve-service-response-replace-code-bndht9",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-preserve-service"
+      ],
+      "abnormal_server_spans": 603,
+      "http_status_counts": {
+        "500": 603
+      },
+      "http_5xx_spans": 603,
+      "trace_bytes": 2946496,
+      "trace_sha256": "1c41437f529f88fae7307b4070a238eb814febb95315de5bf2955bb3c56bd0c3"
+    },
+    {
+      "case": "ts1-ts-travel-plan-service-response-replace-code-cwn86t",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-travel-plan-service"
+      ],
+      "abnormal_server_spans": 311,
+      "http_status_counts": {
+        "500": 311
+      },
+      "http_5xx_spans": 311,
+      "trace_bytes": 2168773,
+      "trace_sha256": "96e3bb3dd8cf309234333e9a513ae91fea0811fbbac89dcfb8a8d51ff2b6e351"
+    },
+    {
+      "case": "ts1-ts-travel-service-response-replace-code-qzmhjf",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-travel-service"
+      ],
+      "abnormal_server_spans": 1858,
+      "http_status_counts": {
+        "200": 19,
+        "500": 1839
+      },
+      "http_5xx_spans": 1839,
+      "trace_bytes": 2249831,
+      "trace_sha256": "a6564f07d379900b14e11bb6efb397e00cead732ac1e391618d1a800675eb43b"
+    },
+    {
+      "case": "ts3-ts-preserve-service-response-replace-code-dtlxgb",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-preserve-service"
+      ],
+      "abnormal_server_spans": 772,
+      "http_status_counts": {
+        "500": 772
+      },
+      "http_5xx_spans": 772,
+      "trace_bytes": 3918134,
+      "trace_sha256": "bab3c61e4b8c6e1975f61d6f68a99f6323e3e735b59a2bc82cca3b9ab9131c1f"
+    },
+    {
+      "case": "ts3-ts-preserve-service-response-replace-code-pht4kw",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-preserve-service"
+      ],
+      "abnormal_server_spans": 537,
+      "http_status_counts": {
+        "500": 537
+      },
+      "http_5xx_spans": 537,
+      "trace_bytes": 2842394,
+      "trace_sha256": "4ea211f927f64baa1a2ce6c317a3e852177f007cc74d0ba4cb652bffec32dbba"
+    },
+    {
+      "case": "ts3-ts-travel-plan-service-response-replace-code-ttzf4x",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-travel-plan-service"
+      ],
+      "abnormal_server_spans": 768,
+      "http_status_counts": {
+        "500": 768
+      },
+      "http_5xx_spans": 768,
+      "trace_bytes": 4248030,
+      "trace_sha256": "ee68fa6a6a30d39fc47afe791471c2a4d7d5e335c1cf18675ecc8aba243a9afa"
+    },
+    {
+      "case": "ts3-ts-travel-service-response-replace-code-w9jwhx",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-travel-service"
+      ],
+      "abnormal_server_spans": 1070,
+      "http_status_counts": {
+        "200": 19,
+        "500": 1051
+      },
+      "http_5xx_spans": 1051,
+      "trace_bytes": 1326213,
+      "trace_sha256": "4840ffc0bac2222b34e29d55e672f2de16ea708455ca069a0de95f09d08292ca"
+    },
+    {
+      "case": "ts3-ts-travel2-service-response-replace-code-sh5vg2",
+      "system": "ts",
+      "required_fault_services": [
+        "ts-travel2-service"
+      ],
+      "abnormal_server_spans": 1875,
+      "http_status_counts": {
+        "200": 68,
+        "500": 1807
+      },
+      "http_5xx_spans": 1807,
+      "trace_bytes": 3247405,
+      "trace_sha256": "2ded8f932a8299fb78d229946aee3f1aa10333cd5430673e4226fc3f4d2cd3e0"
+    }
+  ]
+}

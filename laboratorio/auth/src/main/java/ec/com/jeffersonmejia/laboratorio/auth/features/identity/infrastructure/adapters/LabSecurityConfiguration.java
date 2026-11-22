@@ -78,7 +78,7 @@ public class LabSecurityConfiguration {
         return http.cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         .requestMatchers("/api/v1/auth/bootstrap", "/api/v1/auth/login").permitAll()
                         .requestMatchers("/api/v1/auth/users/**").hasRole("ADMIN")
                         .anyRequest().authenticated())

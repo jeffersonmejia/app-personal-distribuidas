@@ -9,8 +9,12 @@ target/
 build/
 dist/
 node_modules/
+playwright-report/
+test-results/
 .gradle/
 .idea/
 .vscode/
 *.log
+__pycache__/
 AGENTS.md
+ml-runs/

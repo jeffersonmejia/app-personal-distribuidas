@@ -14,7 +14,7 @@ Este archivo es el índice normativo. Leer las seis etapas en orden; las decisio
 | 006 | [Experiencia, integración y cierre](etapas_aiops/006_experiencia_integracion_y_cierre.md) | Frontends, visual, commits, README y cierre |
 
 ## Invariantes
-1. El entorno principal es **Windows 11**; WSL2 solo hospeda Docker rootless del laboratorio. Docker Desktop ejecuta solamente PostgreSQL vía Compose. No convertir WSL en ubicación principal de código/desarrollo.
+1. El entorno principal de desarrollo y ejecución es **Windows 11**. WSL2 se usa para Docker rootless del laboratorio y, mediante el CLI oficial de Colab, como puente de terminal para entrenar modelos ML en la nube. El código fuente y la integración permanecen en el repositorio de Windows; no convertir WSL en ubicación principal de desarrollo. Docker Desktop ejecuta solamente PostgreSQL vía Compose.
 2. El producto prioritario es **AIOps**, no el laboratorio. Se exige un ciclo real detectar → diagnosticar → decidir → recuperar → verificar.
 3. Arquitectura features primero, hexagonal en cada feature backend y `shared` transversal; SOLID/ACID, Flyway, JPA `validate`, OWASP Top 10:2025, `.env` real y `.env.example` sin secretos.
 4. Umbrales iniciales: 100 VUs, p95 ≤500 ms, errores <1%, detección ≤5 s, recuperación verificada ≤30 s, ML F1 macro ≥85%, recall fallos ≥90%, F1 predictivo ≥80%, Sonar cobertura nueva ≥80%, duplicación nueva ≤3%. Todos editables dentro de límites de seguridad y auditados; no maquillar resultados.

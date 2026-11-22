@@ -1,0 +1,226 @@
+{
+  "artifact_kind": "development_only_synthetic",
+  "acceptance_eligible": false,
+  "validation_scope": "episode_grouped_holdout_from_synthetic_generator",
+  "seed": 2026,
+  "episodes_per_class": 8,
+  "window_seconds": 30,
+  "prediction_horizon_seconds": 60,
+  "run_id": "20261115T195118Z",
+  "feature_columns": [
+    "requests_per_second_mean",
+    "http_error_rate_mean",
+    "http_p50_ms_mean",
+    "http_p95_ms_mean",
+    "http_p95_ms_max",
+    "http_p99_ms_mean",
+    "cpu_usage_ratio_mean",
+    "cpu_usage_ratio_max",
+    "memory_usage_ratio_mean",
+    "memory_usage_ratio_max",
+    "jvm_heap_usage_ratio_max",
+    "hikari_active_ratio_max",
+    "dependency_failure_ratio",
+    "container_running_ratio_min"
+  ],
+  "diagnosis_labels": [
+    "healthy",
+    "container_down",
+    "elevated_latency",
+    "http_5xx",
+    "dependency_unavailable",
+    "resource_saturation"
+  ],
+  "train_episode_count": 36,
+  "validation_episode_count": 12,
+  "packages": {
+    "numpy": "2.5.4",
+    "scikit-learn": "1.9.1",
+    "skl2onnx": "1.20.0",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0"
+  },
+  "runtime": {
+    "python": "3.13.18",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "cpu_count_visible": 2,
+    "colab_hardware": "hardware=CPU; shape=Standard; variant=DEFAULT; status=IDLE",
+    "elapsed_seconds": 9.524
+  },
+  "dataset_sha256": "01d9338c479848622c32e081c9ce274ce2deeba1245a8383bda957292dd3d58b",
+  "source_sha256": "aa7e34ddcdd09e14a483d9da94f7a9176d1ac1b229544a688d205e38717d5fc3",
+  "models": {
+    "diagnosis_rf_dev_synthetic.onnx": "613e3a6c587fea6bd7fee099e3e025e84454e051e60549d6fbf7a341b403e347",
+    "prediction_rf_dev_synthetic.onnx": "97d6e9e096eb6104dfb8d2e910d63637f5bac49ae6a8fc2d2ece0bb176e0b553"
+  },
+  "metrics_synthetic_only": {
+    "diagnosis": {
+      "f1_macro": 0.9979333872335392,
+      "classification_report": {
+        "healthy": {
+          "precision": 0.9962602842183994,
+          "recall": 1.0,
+          "f1-score": 0.9981266391907081,
+          "support": 1332.0
+        },
+        "container_down": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 240.0
+        },
+        "elevated_latency": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 240.0
+        },
+        "http_5xx": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 240.0
+        },
+        "dependency_unavailable": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 240.0
+        },
+        "resource_saturation": {
+          "precision": 1.0,
+          "recall": 0.9791666666666666,
+          "f1-score": 0.9894736842105263,
+          "support": 240.0
+        },
+        "accuracy": 0.9980252764612955,
+        "macro avg": {
+          "precision": 0.9993767140363999,
+          "recall": 0.9965277777777778,
+          "f1-score": 0.9979333872335392,
+          "support": 2532.0
+        },
+        "weighted avg": {
+          "precision": 0.9980326613660774,
+          "recall": 0.9980252764612955,
+          "f1-score": 0.998016732864356,
+          "support": 2532.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          1332,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          240,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          240,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          240,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          240,
+          0
+        ],
+        [
+          5,
+          0,
+          0,
+          0,
+          0,
+          235
+        ]
+      ],
+      "validation_episode_count": 12,
+      "validation_window_count": 2532,
+      "failure_recall": 0.9958333333333333,
+      "class_labels": [
+        "healthy",
+        "container_down",
+        "elevated_latency",
+        "http_5xx",
+        "dependency_unavailable",
+        "resource_saturation"
+      ]
+    },
+    "prediction": {
+      "f1_macro": 0.812315636523415,
+      "classification_report": {
+        "no_incident": {
+          "precision": 0.9020100502512562,
+          "recall": 0.9290890269151139,
+          "f1-score": 0.9153493115757266,
+          "support": 1932.0
+        },
+        "incident": {
+          "precision": 0.7472324723247232,
+          "recall": 0.675,
+          "f1-score": 0.7092819614711033,
+          "support": 600.0
+        },
+        "accuracy": 0.8688783570300158,
+        "macro avg": {
+          "precision": 0.8246212612879897,
+          "recall": 0.8020445134575569,
+          "f1-score": 0.812315636523415,
+          "support": 2532.0
+        },
+        "weighted avg": {
+          "precision": 0.8653328990838313,
+          "recall": 0.8688783570300158,
+          "f1-score": 0.8665181859585174,
+          "support": 2532.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          1795,
+          137
+        ],
+        [
+          195,
+          405
+        ]
+      ],
+      "validation_episode_count": 12,
+      "validation_window_count": 2532,
+      "incident_f1": 0.7092819614711033,
+      "incident_recall": 0.675,
+      "class_labels": [
+        "no_incident",
+        "incident"
+      ]
+    }
+  },
+  "limitations": [
+    "Synthetic development data does not establish real-world performance or acceptance thresholds.",
+    "Causal diagnosis requires dependency topology, chronology, and real independent validation.",
+    "The feature schema must be reconciled with observed Prometheus series before production integration."
+  ]
+}
