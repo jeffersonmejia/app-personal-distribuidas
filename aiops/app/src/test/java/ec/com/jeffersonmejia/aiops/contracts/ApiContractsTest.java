@@ -90,6 +90,34 @@ class ApiContractsTest {
         assertEquals("date-time", schema.path("properties").path("occurredAt").path("format").asString());
     }
 
+    @Test
+    void observabilityContractPublishesReadViewsAndShortLivedEventsTicket() throws IOException {
+        var contract = findRepositoryRoot().resolve("aiops/contracts/v1/observability.yaml");
+        Map<String, Object> openApi;
+        try (var input = Files.newInputStream(contract)) {
+            openApi = new Yaml().load(input);
+        }
+
+        assertEquals("3.1.1", openApi.get("openapi"));
+        var paths = (Map<String, Object>) openApi.get("paths");
+        assertThat(paths).containsKeys(
+                "/api/v1/observability/overview", "/api/v1/services", "/api/v1/incidents",
+                "/api/v1/incidents/{incidentId}", "/api/v1/ai/models", "/api/v1/ai/predictions",
+                "/api/v1/notifications", "/api/v1/notifications/{notificationId}/read",
+                "/api/v1/events/tickets");
+        var overview = (Map<String, Object>) ((Map<String, Object>) paths
+                .get("/api/v1/observability/overview")).get("get");
+        assertEquals("getObservabilityOverview", overview.get("operationId"));
+        var schemas = (Map<String, Object>) ((Map<String, Object>) openApi.get("components")).get("schemas");
+        assertThat(schemas).containsKeys("ObservabilityOverview", "ServiceTopology", "IncidentDetail",
+                "ModelMetadata", "PredictionResponse", "NotificationPage", "EventTicket");
+        var ticket = (Map<String, Object>) schemas.get("EventTicket");
+        assertThat((java.util.List<?>) ticket.get("required"))
+                .contains("ticket", "expiresInSeconds", "webSocketPath", "subprotocol");
+        assertEquals(30, ((Map<String, Object>) ticket.get("properties")).get("expiresInSeconds")
+                instanceof Map<?, ?> expiry ? expiry.get("const") : null);
+    }
+
     private static java.util.List<String> arrayStrings(JsonNode array) {
         var values = new ArrayList<String>();
         array.forEach(value -> values.add(value.asString()));

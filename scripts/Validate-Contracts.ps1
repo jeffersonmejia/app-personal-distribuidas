@@ -7,7 +7,7 @@ $contractRoots = @(
     (Join-Path $repositoryRoot 'aiops\contracts'),
     (Join-Path $repositoryRoot 'laboratorio')
 )
-$openApiPaths = @(Get-ChildItem -LiteralPath $contractRoots -Filter 'openapi.yaml' -File -Recurse |
+$openApiPaths = @(Get-ChildItem -LiteralPath $contractRoots -Filter '*.yaml' -File -Recurse |
     Select-Object -ExpandProperty FullName)
 if ($openApiPaths.Count -eq 0) {
     throw 'No OpenAPI contract files were found.'
