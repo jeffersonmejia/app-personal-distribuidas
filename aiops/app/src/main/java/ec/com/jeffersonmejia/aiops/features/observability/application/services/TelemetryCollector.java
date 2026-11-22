@@ -1,6 +1,7 @@
 package ec.com.jeffersonmejia.aiops.features.observability.application.services;
 
 import ec.com.jeffersonmejia.aiops.features.incidents.application.ports.IncidentMetrics;
+import ec.com.jeffersonmejia.aiops.features.incidents.application.services.IncidentMonitor;
 import ec.com.jeffersonmejia.aiops.features.observability.domain.MetricPoint;
 import ec.com.jeffersonmejia.aiops.features.observability.domain.ObservationState;
 import ec.com.jeffersonmejia.aiops.features.observability.domain.ServiceEdge;
@@ -47,11 +48,16 @@ public class TelemetryCollector {
 
     private final PrometheusQueryAdapter prometheus;
     private final IncidentMetrics incidentMetrics;
+    private final IncidentMonitor incidentMonitor;
     private final AtomicReference<Snapshot> latest = new AtomicReference<>(Snapshot.unknown());
 
-    public TelemetryCollector(PrometheusQueryAdapter prometheus, IncidentMetrics incidentMetrics) {
+    public TelemetryCollector(
+            PrometheusQueryAdapter prometheus,
+            IncidentMetrics incidentMetrics,
+            IncidentMonitor incidentMonitor) {
         this.prometheus = prometheus;
         this.incidentMetrics = incidentMetrics;
+        this.incidentMonitor = incidentMonitor;
     }
 
     @Scheduled(fixedDelayString = "${aiops.observability.aggregate-interval-ms:3000}")
@@ -69,7 +75,16 @@ public class TelemetryCollector {
                 "histogram_quantile(0.95, sum by (application,le) "
                         + "(rate(http_server_requests_seconds_bucket{" + appSelector + "}[5m])))",
                 "application");
+        var p50 = prometheus.queryVector(
+                "histogram_quantile(0.50, sum by (application,le) "
+                        + "(rate(http_server_requests_seconds_bucket{" + appSelector + "}[5m])))",
+                "application");
+        var p99 = prometheus.queryVector(
+                "histogram_quantile(0.99, sum by (application,le) "
+                        + "(rate(http_server_requests_seconds_bucket{" + appSelector + "}[5m])))",
+                "application");
         var cpu = prometheus.queryVector("process_cpu_usage{" + appSelector + "}", "application");
+        var memory = prometheus.queryVector("system_memory_usage_ratio{" + appSelector + "}", "application");
         var heapUsed = prometheus.queryVector(
                 "sum by (application) (jvm_memory_used_bytes{" + appSelector + ",area=\"heap\"})",
                 "application");
@@ -79,14 +94,22 @@ public class TelemetryCollector {
         var rpsHistory = prometheus.queryRange(
                 "sum by (application) (rate(http_server_requests_seconds_count{" + appSelector + "}[1m]))",
                 Duration.ofMinutes(30), Duration.ofSeconds(3), RangeMode.SUM);
+        String totalRequestRate = "sum(rate(http_server_requests_seconds_count{" + appSelector + "}[1m]))";
         var errorHistory = prometheus.queryRange(
-                "(sum(rate(http_server_requests_seconds_count{" + appSelector
-                        + ",status=~\"5..\"}[1m])) / clamp_min(sum(rate(http_server_requests_seconds_count{"
-                        + appSelector + "}[1m])), 1e-9)) and on() (sum(rate(http_server_requests_seconds_count{"
-                        + appSelector + "}[1m])) > 0)",
+                "((sum(rate(http_server_requests_seconds_count{" + appSelector
+                        + ",status=~\"5..\"}[1m])) or vector(0)) / clamp_min(" + totalRequestRate
+                        + ", 1e-9)) and on() (" + totalRequestRate + " > 0)",
                 Duration.ofMinutes(30), Duration.ofSeconds(3), RangeMode.SUM);
+        var p50History = prometheus.queryRange(
+                "histogram_quantile(0.50, sum by (application,le) "
+                        + "(rate(http_server_requests_seconds_bucket{" + appSelector + "}[5m])))",
+                Duration.ofMinutes(30), Duration.ofSeconds(3), RangeMode.MAX);
         var latencyHistory = prometheus.queryRange(
                 "histogram_quantile(0.95, sum by (application,le) "
+                        + "(rate(http_server_requests_seconds_bucket{" + appSelector + "}[5m])))",
+                Duration.ofMinutes(30), Duration.ofSeconds(3), RangeMode.MAX);
+        var p99History = prometheus.queryRange(
+                "histogram_quantile(0.99, sum by (application,le) "
                         + "(rate(http_server_requests_seconds_bucket{" + appSelector + "}[5m])))",
                 Duration.ofMinutes(30), Duration.ofSeconds(3), RangeMode.MAX);
 
@@ -96,8 +119,11 @@ public class TelemetryCollector {
             Sample scrape = up.get(definition.id());
             Sample request = requests.get(definition.id());
             Sample failure = errors.get(definition.id());
+            Sample medianLatency = p50.get(definition.id());
             Sample latency = p95.get(definition.id());
+            Sample tailLatency = p99.get(definition.id());
             Sample processCpu = cpu.get(definition.id());
+            Sample systemMemory = memory.get(definition.id());
             Sample used = heapUsed.get(definition.id());
             Sample max = heapMax.get(definition.id());
             Instant observedAt = scrape == null ? null : scrape.observedAt();
@@ -109,8 +135,11 @@ public class TelemetryCollector {
             } else if (request != null && failure != null) {
                 errorRate = 0.0;
             }
+            Double p50Millis = medianLatency == null ? null : Math.max(0.0, medianLatency.value() * 1000.0);
             Double p95Millis = latency == null ? null : Math.max(0.0, latency.value() * 1000.0);
+            Double p99Millis = tailLatency == null ? null : Math.max(0.0, tailLatency.value() * 1000.0);
             Double cpuRatio = processCpu == null ? null : ratio(processCpu.value());
+            Double memoryRatio = systemMemory == null ? null : ratio(systemMemory.value());
             Double heapRatio = used == null || max == null || max.value() <= 0
                     ? null
                     : ratio(used.value() / max.value());
@@ -120,12 +149,12 @@ public class TelemetryCollector {
             }
             nodes.add(new ServiceNode(
                     definition.id(), definition.name(), definition.kind(), state, observedAt,
-                    rps, p95Millis, errorRate, cpuRatio, heapRatio));
+                    rps, p50Millis, p95Millis, p99Millis, errorRate, cpuRatio, memoryRatio, heapRatio));
         }
         for (var database : DATABASES) {
             nodes.add(new ServiceNode(
                     database.id(), database.name(), database.kind(), ObservationState.UNKNOWN,
-                    null, null, null, null, null, null));
+                    null, null, null, null, null, null, null, null, null));
         }
 
         Instant now = Instant.now();
@@ -149,8 +178,11 @@ public class TelemetryCollector {
                 requests.isEmpty() || totalRequestsPerSecond <= 0.0
                         ? null
                         : Math.min(1.0, Math.max(0.0, totalServerErrorsPerSecond / totalRequestsPerSecond)),
+                maxMetric(nodes, ServiceNode::httpP50Milliseconds),
                 maxMetric(nodes, ServiceNode::httpP95Milliseconds),
+                maxMetric(nodes, ServiceNode::httpP99Milliseconds),
                 maxMetric(nodes, ServiceNode::processCpuUsageRatio),
+                maxMetric(nodes, ServiceNode::systemMemoryUsageRatio),
                 maxMetric(nodes, ServiceNode::jvmHeapUsageRatio),
                 activeIncidentCount,
                 resolvedIncidentCount24h,
@@ -158,8 +190,11 @@ public class TelemetryCollector {
                 "NOT_IMPLEMENTED",
                 rpsHistory,
                 errorHistory,
-                latencyHistory.stream().map(point -> new MetricPoint(point.timestamp(), point.value() * 1000.0)).toList());
+                latencyHistory.stream().map(point -> new MetricPoint(point.timestamp(), point.value() * 1000.0)).toList(),
+                p50History.stream().map(point -> new MetricPoint(point.timestamp(), point.value() * 1000.0)).toList(),
+                p99History.stream().map(point -> new MetricPoint(point.timestamp(), point.value() * 1000.0)).toList());
         latest.set(new Snapshot(overview, new ServiceTopology(freshest, List.copyOf(nodes), EDGES)));
+        incidentMonitor.accept(nodes);
     }
 
     public TelemetryOverview overview() {
@@ -210,8 +245,8 @@ public class TelemetryCollector {
     private static Snapshot unknown() {
         return new Snapshot(
                 new TelemetryOverview(ObservationState.UNKNOWN, null, null, null, null, null, null, null,
-                        null, null, null, "NOT_IMPLEMENTED",
-                        List.of(), List.of(), List.of()),
+                        null, null, null, null, null, null, "NOT_IMPLEMENTED",
+                        List.of(), List.of(), List.of(), List.of(), List.of()),
                 new ServiceTopology(null, List.of(), EDGES));
     }
 

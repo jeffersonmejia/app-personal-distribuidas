@@ -9,8 +9,11 @@ public record TelemetryOverview(
         Long metricsAgeSeconds,
         Double requestsPerSecond,
         Double http5xxRate,
+        Double httpP50Milliseconds,
         Double httpP95Milliseconds,
+        Double httpP99Milliseconds,
         Double processCpuUsageRatio,
+        Double systemMemoryUsageRatio,
         Double jvmHeapUsageRatio,
         Integer activeIncidentCount,
         Integer resolvedIncidentCount24h,
@@ -18,5 +21,7 @@ public record TelemetryOverview(
         String recoveryDataStatus,
         List<MetricPoint> requestHistory,
         List<MetricPoint> errorHistory,
-        List<MetricPoint> latencyHistory) {
+        List<MetricPoint> latencyHistory,
+        List<MetricPoint> latencyP50History,
+        List<MetricPoint> latencyP99History) {
 }

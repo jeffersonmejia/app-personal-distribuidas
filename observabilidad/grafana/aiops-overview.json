@@ -1,11 +1,11 @@
 {
   "id": null,
   "uid": "aiops-overview",
-  "title": "AIOps — API overview",
+  "title": "AIOps — observability overview",
   "tags": ["aiops", "local-development"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "3s",
   "time": {
     "from": "now-15m",
@@ -62,7 +62,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(100 * sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",status=~\"5..\"}[1m])) / clamp_min(sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])), 1e-9)) or on(application) (vector(0) and on(application) (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])) > 0))",
+          "expr": "(100 * (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",status=~\"5..\"}[1m])) or (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])) * 0)) / clamp_min(sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])), 1e-9)) and on(application) (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])) > 0)",
           "legendFormat": "{{application}} 5xx",
           "range": true
         }
@@ -77,7 +77,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
       "targets": [
         {
@@ -97,7 +97,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
       "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
       "targets": [
         {
@@ -117,7 +117,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
       "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }, "overrides": [] },
       "targets": [
         {
@@ -137,13 +137,64 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
       "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
           "expr": "hikaricp_connections_active{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
           "legendFormat": "{{application}} {{pool}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "HTTP p50 latency",
+      "description": "Median latency derived from the configured HTTP server request histogram.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "legendFormat": "{{application}} p50",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "HTTP p99 latency",
+      "description": "99th percentile latency derived from the configured HTTP server request histogram.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "legendFormat": "{{application}} p99",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "System RAM usage",
+      "description": "Host physical RAM ratio on Windows; cgroup-limited RAM ratio in rootless lab containers.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "system_memory_usage_ratio{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "legendFormat": "{{application}} RAM",
           "range": true
         }
       ]

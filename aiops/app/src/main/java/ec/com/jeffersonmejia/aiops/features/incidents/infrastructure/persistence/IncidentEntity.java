@@ -75,7 +75,7 @@ public class IncidentEntity {
         entity.correlationId = correlationId;
         entity.serviceId = serviceId;
         entity.severity = severity;
-        entity.status = IncidentStatus.EN_DIAGNOSTICO;
+        entity.status = IncidentStatus.DETECTADO;
         entity.title = title;
         entity.probableCause = probableCause;
         entity.confidence = confidence;

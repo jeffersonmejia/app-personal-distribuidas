@@ -9,8 +9,11 @@ public record ServiceNode(
         ObservationState state,
         Instant observedAt,
         Double requestsPerSecond,
+        Double httpP50Milliseconds,
         Double httpP95Milliseconds,
+        Double httpP99Milliseconds,
         Double http5xxRate,
         Double processCpuUsageRatio,
+        Double systemMemoryUsageRatio,
         Double jvmHeapUsageRatio) {
 }

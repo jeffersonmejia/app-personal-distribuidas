@@ -234,8 +234,11 @@ components:
         metricsAgeSeconds: { type: [integer, 'null'], minimum: 0 }
         requestsPerSecond: { type: [number, 'null'], minimum: 0 }
         http5xxRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        httpP50Milliseconds: { type: [number, 'null'], minimum: 0 }
         httpP95Milliseconds: { type: [number, 'null'], minimum: 0 }
+        httpP99Milliseconds: { type: [number, 'null'], minimum: 0 }
         processCpuUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        systemMemoryUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
         jvmHeapUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
         activeIncidentCount: { type: [integer, 'null'], minimum: 0 }
         resolvedIncidentCount24h: { type: [integer, 'null'], minimum: 0 }
@@ -244,7 +247,9 @@ components:
         requestHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
         errorHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
         latencyHistory: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
-      required: [collectionStatus, observedAt, metricsAgeSeconds, requestsPerSecond, http5xxRate, httpP95Milliseconds, processCpuUsageRatio, jvmHeapUsageRatio, activeIncidentCount, resolvedIncidentCount24h, recoveryCount24h, recoveryDataStatus, requestHistory, errorHistory, latencyHistory]
+        latencyP50History: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+        latencyP99History: { type: array, items: { $ref: '#/components/schemas/MetricPoint' } }
+      required: [collectionStatus, observedAt, metricsAgeSeconds, requestsPerSecond, http5xxRate, httpP50Milliseconds, httpP95Milliseconds, httpP99Milliseconds, processCpuUsageRatio, systemMemoryUsageRatio, jvmHeapUsageRatio, activeIncidentCount, resolvedIncidentCount24h, recoveryCount24h, recoveryDataStatus, requestHistory, errorHistory, latencyHistory, latencyP50History, latencyP99History]
       additionalProperties: false
     ServiceNode:
       type: object
@@ -255,11 +260,14 @@ components:
         state: { $ref: '#/components/schemas/ObservationState' }
         observedAt: { type: [string, 'null'], format: date-time }
         requestsPerSecond: { type: [number, 'null'], minimum: 0 }
+        httpP50Milliseconds: { type: [number, 'null'], minimum: 0 }
         httpP95Milliseconds: { type: [number, 'null'], minimum: 0 }
+        httpP99Milliseconds: { type: [number, 'null'], minimum: 0 }
         http5xxRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
         processCpuUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        systemMemoryUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
         jvmHeapUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
-      required: [id, name, kind, state, observedAt, requestsPerSecond, httpP95Milliseconds, http5xxRate, processCpuUsageRatio, jvmHeapUsageRatio]
+      required: [id, name, kind, state, observedAt, requestsPerSecond, httpP50Milliseconds, httpP95Milliseconds, httpP99Milliseconds, http5xxRate, processCpuUsageRatio, systemMemoryUsageRatio, jvmHeapUsageRatio]
       additionalProperties: false
     ServiceEdge:
       type: object
