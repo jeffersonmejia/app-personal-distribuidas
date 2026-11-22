@@ -1,18 +1,20 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Background, Controls, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
+import { Background, Controls, Handle, Position, ReactFlow, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { getTopology } from '../../shared/api/client'
 import type { ServiceNode } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, ResourceMessage, StatePill } from '../../shared/ui/ResourceMessage'
 import { useAuth } from '../auth/AuthContext'
+import { sourceHandleId, targetHandleId, toFlowEdges } from './topology'
 
 type ServiceNodeData = Record<string, unknown> & { service: ServiceNode }
-type FlowNode = Node<ServiceNodeData, 'serviceNode'>
+export type FlowNode = Node<ServiceNodeData, 'serviceNode'>
 
-function ServiceNodeCard({ data, selected }: NodeProps<FlowNode>) {
+export function ServiceNodeCard({ data, selected }: NodeProps<FlowNode>) {
   const service = data.service
   return <div className={`service-node${selected ? ' service-node-selected' : ''}`}>
+    <Handle id={targetHandleId} type="target" position={Position.Left} className="service-flow-handle" />
     <div className="service-node-title"><span className="kind-dot">{service.kind === 'DATABASE' ? 'DB' : service.kind === 'APPLICATION' ? 'APP' : 'SVC'}</span><strong>{service.name}</strong></div>
     <StatePill state={service.state} />
     <dl className="node-metrics">
@@ -23,6 +25,7 @@ function ServiceNodeCard({ data, selected }: NodeProps<FlowNode>) {
       <div><dt>5xx</dt><dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd></div>
       <div><dt>RAM</dt><dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd></div>
     </dl>
+    <Handle id={sourceHandleId} type="source" position={Position.Right} className="service-flow-handle" />
   </div>
 }
 
@@ -39,13 +42,7 @@ export function ServicesPage() {
     position: { x: (index % 3) * 300, y: Math.floor(index / 3) * 210 },
     data: { service },
   })), [resource])
-  const edges = useMemo<Edge[]>(() => resource.status !== 'ready' ? [] : resource.data.edges.map((edge, index) => ({
-    id: `${edge.source}-${edge.relation}-${edge.target}-${index}`,
-    source: edge.source,
-    target: edge.target,
-    label: edge.relation,
-    animated: false,
-  })), [resource])
+  const edges = useMemo(() => resource.status !== 'ready' ? [] : toFlowEdges(resource.data.edges), [resource])
 
   return <div className="page-stack">
     <div className="page-heading"><div><p className="eyebrow">Mapa de dependencias</p><h2>Servicios</h2><p>Relaciones observadas; este grafo es de solo lectura.</p></div><button className="button button-secondary" type="button" onClick={resource.reload}>Actualizar</button></div>
