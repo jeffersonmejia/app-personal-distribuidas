@@ -19,16 +19,21 @@ export interface ObservabilityOverview {
   metricsAgeSeconds: number | null
   requestsPerSecond: number | null
   http5xxRate: number | null
+  httpP50Milliseconds: number | null
   httpP95Milliseconds: number | null
+  httpP99Milliseconds: number | null
   activeIncidentCount: number | null
   resolvedIncidentCount24h: number | null
   recoveryCount24h: number | null
   recoveryDataStatus: 'AVAILABLE' | 'UNKNOWN' | 'NOT_IMPLEMENTED'
   processCpuUsageRatio: number | null
+  systemMemoryUsageRatio: number | null
   jvmHeapUsageRatio: number | null
   requestHistory: MetricPoint[]
   errorHistory: MetricPoint[]
   latencyHistory: MetricPoint[]
+  latencyP50History: MetricPoint[]
+  latencyP99History: MetricPoint[]
 }
 
 export interface ServiceNode {
@@ -38,9 +43,12 @@ export interface ServiceNode {
   state: ObservationState
   observedAt: string | null
   requestsPerSecond: number | null
+  httpP50Milliseconds: number | null
   httpP95Milliseconds: number | null
+  httpP99Milliseconds: number | null
   http5xxRate: number | null
   processCpuUsageRatio: number | null
+  systemMemoryUsageRatio: number | null
   jvmHeapUsageRatio: number | null
 }
 

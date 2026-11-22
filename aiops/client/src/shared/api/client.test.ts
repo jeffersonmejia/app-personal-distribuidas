@@ -7,10 +7,11 @@ describe('observability API client', () => {
   it('calls only the contracted overview path with a memory bearer token', async () => {
     const response = {
       collectionStatus: 'UNKNOWN', observedAt: null, metricsAgeSeconds: null,
-      requestsPerSecond: null, http5xxRate: null, httpP95Milliseconds: null,
-      processCpuUsageRatio: null, jvmHeapUsageRatio: null, activeIncidentCount: null,
+      requestsPerSecond: null, http5xxRate: null, httpP50Milliseconds: null,
+      httpP95Milliseconds: null, httpP99Milliseconds: null,
+      processCpuUsageRatio: null, systemMemoryUsageRatio: null, jvmHeapUsageRatio: null, activeIncidentCount: null,
       resolvedIncidentCount24h: null, recoveryCount24h: null, recoveryDataStatus: 'NOT_IMPLEMENTED',
-      requestHistory: [], errorHistory: [], latencyHistory: [],
+      requestHistory: [], errorHistory: [], latencyHistory: [], latencyP50History: [], latencyP99History: [],
     }
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

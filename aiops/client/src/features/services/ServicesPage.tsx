@@ -17,8 +17,11 @@ function ServiceNodeCard({ data, selected }: NodeProps<FlowNode>) {
     <StatePill state={service.state} />
     <dl className="node-metrics">
       <div><dt>RPS</dt><dd>{service.requestsPerSecond?.toFixed(2) ?? 'Desconocido'}</dd></div>
+      <div><dt>p50</dt><dd>{service.httpP50Milliseconds === null ? 'Desconocido' : `${service.httpP50Milliseconds.toFixed(1)} ms`}</dd></div>
       <div><dt>p95</dt><dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd></div>
+      <div><dt>p99</dt><dd>{service.httpP99Milliseconds === null ? 'Desconocido' : `${service.httpP99Milliseconds.toFixed(1)} ms`}</dd></div>
       <div><dt>5xx</dt><dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd></div>
+      <div><dt>RAM</dt><dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd></div>
     </dl>
   </div>
 }

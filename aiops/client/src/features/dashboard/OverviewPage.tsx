@@ -31,7 +31,10 @@ export function OverviewPage() {
         <Metric label="Solicitudes por segundo" value={overview.requestsPerSecond} unit=" / s" />
         <Metric label="Respuestas HTTP 5xx" value={overview.http5xxRate === null ? null : overview.http5xxRate * 100} unit="%" />
         <Metric label="Latencia p95" value={overview.httpP95Milliseconds} unit=" ms" />
+        <Metric label="Latencia p50" value={overview.httpP50Milliseconds} unit=" ms" />
+        <Metric label="Latencia p99" value={overview.httpP99Milliseconds} unit=" ms" />
         <Metric label="CPU del proceso" value={overview.processCpuUsageRatio === null ? null : overview.processCpuUsageRatio * 100} unit="%" />
+        <Metric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" />
         <Metric label="Heap JVM" value={overview.jvmHeapUsageRatio === null ? null : overview.jvmHeapUsageRatio * 100} unit="%" />
         <Metric label="Incidentes activos" value={overview.activeIncidentCount} unit="" />
         <Metric label="Incidentes resueltos · 24 h" value={overview.resolvedIncidentCount24h} unit="" />
@@ -41,6 +44,8 @@ export function OverviewPage() {
         <MetricChart title="Solicitudes" points={overview.requestHistory} suffix=" req/s" />
         <MetricChart title="Errores HTTP 5xx" points={overview.errorHistory.map((point) => ({ ...point, value: point.value * 100 }))} suffix="%" />
         <MetricChart title="Latencia p95" points={overview.latencyHistory} suffix=" ms" />
+        <MetricChart title="Latencia p50" points={overview.latencyP50History} suffix=" ms" />
+        <MetricChart title="Latencia p99" points={overview.latencyP99History} suffix=" ms" />
       </section>
       {overview.recoveryDataStatus === 'NOT_IMPLEMENTED' && <p className="data-limit">El conteo de recuperaciones todavía no está implementado. Este valor se muestra como “No implementado”, nunca como cero.</p>}
     </>}</ResourceMessage>
