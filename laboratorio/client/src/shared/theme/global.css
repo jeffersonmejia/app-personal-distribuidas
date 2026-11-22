@@ -1,0 +1,24 @@
+:root {
+  color-scheme: light dark;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html[data-color-scheme='light'] { color-scheme: light; }
+html[data-color-scheme='dark'] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body {
+  min-width: 20rem;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+}
+button, input { font: inherit; }
+button { color: inherit; }
+:focus-visible { outline: 0.1875rem solid var(--md-sys-color-primary); outline-offset: 0.1875rem; }
+::selection { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
