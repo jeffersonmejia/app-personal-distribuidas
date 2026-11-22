@@ -497,6 +497,14 @@
 - Servicios: no se iniciaron para estas pruebas; AIOps, Prometheus, Grafana, PostgreSQL de stage003 y los 3 contenedores rootless de stage003b permanecen detenidos según revalidación posterior.
 - Siguiente acción: probar el cliente con runtime autenticado en una vía permitida y revisar diseño móvil/accesibilidad; resolver diagnóstico híbrido y evaluación ML externa sin activar modelos no elegibles ni modificar umbrales.
 
+## 2026-11-22 14:08:14 -05:00 — contratos revalidados después del merge frontend
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`, merge frontend `7b35548`.
+- Etapa/requerimiento: 003 P0, verificar que la actualización de cliente no introduzca discrepancias con contratos versionados.
+- `scripts/Validate-Contracts.ps1` — PASS, seis contratos OpenAPI (AIOps observabilidad, AIOps base, Auth, Pedidos, Productos evaluación interna, Productos público). `git diff --check` — PASS; árbol limpio antes de esta entrada documental.
+- Sin cambios de contrato ni backend durante la integración frontend. No se iniciaron servicios; el login frontend E2E y la validación visual permanecen pendientes.
+- Siguiente acción: diagnóstico híbrido con topología/cronología y evaluación independiente de ML; no activar modelos mientras no cumplan los umbrales reales.
+
 ## 2026-11-22 14:06:44 -05:00 — ajuste del estado de inferencia ONNX Java
 
 - Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`, rama `feat/etapa-003-observabilidad`.
