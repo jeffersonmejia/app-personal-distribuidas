@@ -396,6 +396,15 @@
 - Brechas identificadas para el contrato: resumen de recuperación real solo estará implementado en etapa 004; `ServiceNode` todavía no comunica nodo de origen probable; no hay medida de memoria de proceso/contenedor en overview/topología. La UI conserva desconocido/no disponible y no inventa esos valores. El frontend todavía no se ha ejecutado contra la API runtime; prueba end-to-end — NO EJECUTADA.
 - Commits: `5a9def0` (`feat: build AIOps observability client`), `7d61a7a` (bitácora), `50b8219` (`chore: remove unused client test dependency`). Verificación final tras la limpieza: 3 archivos/8 pruebas PASS; build y lint PASS. La matriz actual de criterios no tiene fila P0 separada para la UI de etapa 003; propongo agregarla al consolidar la etapa para que el porcentaje incluya este alcance. Siguiente paso: rebase sobre la última revisión/ampliación del contrato backend y entregar para integración revisada; luego probar con el backend real cuando esté disponible.
 
+# 2026-11-22 12:12:37 -05:00 — requisito de cierre añadido a etapa 006
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`.
+- Etapa/requisito: actualización normativa de etapa 006 solicitada por el usuario; verificación integral previa, multi-stage builds e inspección OWASP Top 10:2025 al final.
+- Cambios: etapa 006 ahora exige revisar primero evidencia/criterios y estado integral; solo después, construir imágenes finales mediante multi-stage y ejecutar una revisión OWASP verificable. Si esos cambios afectan verificaciones, deben repetirse. La decisión y el orden quedaron registrados en `DECISIONES.md`.
+- Archivos: `etapas_aiops/006_experiencia_integracion_y_cierre.md`, `docs/avance/DECISIONES.md`, `docs/avance/BITACORA.md`.
+- Validación: revisión documental — PASS; `git diff --check` — PASS; pruebas de software — NO EJECUTADAS (cambio documental). La adición no marca etapa 006 ni criterios de seguridad como verificados.
+- Commit: pendiente. Bloqueos: ninguno para registrar el requisito; su ejecución depende de terminar y verificar las etapas anteriores. Siguiente acción: validar diff y crear commit documental semántico.
+
 ## 2026-11-22 11:40:40 -05:00 — rebase al contrato ampliado y verificación
 
 - Agente: Codex Frontend; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003-frontend`; rama `feat/etapa-003-aiops-client`.

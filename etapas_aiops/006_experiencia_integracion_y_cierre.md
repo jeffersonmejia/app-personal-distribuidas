@@ -21,5 +21,14 @@ Solo: título con nombre de app, un párrafo breve, tabla de tecnologías, tabla
 - **P1:** WebRTC DataChannel en incidente, rollback ONNX y mejora de UX sin alterar núcleo, automatización de respaldo más avanzada, tema oscuro refinado donde no afecte al P0. El **tema claro/oscuro base** y la capacidad de versionar/activar modelos permanecen requisitos definidos; mejoras de calidad de experiencia son P1.
 - La entrega debe incluir evidencia real de todos los P0 y diferencias entre P1 terminado/no terminado. Sin fecha de calendario en las instrucciones de ejecución.
 
+## Verificación final y endurecimiento de imágenes (P0 de cierre)
+Después de completar las etapas 001–005, realizar primero un **paso de verificación integral** contra la matriz `docs/avance/CRITERIOS.md`: confirmar evidencia reproducible, estados de servicios y procesos, pruebas, seguridad y criterios P0 pendientes. Registrar hallazgos y corregir bloqueos antes de construir las imágenes finales; esta verificación no sustituye ni adelanta criterios aún no cumplidos.
+
+Una vez aprobada esa verificación, como trabajo final de cierre:
+- Construir imágenes de aplicación limpias mediante **multi-stage builds**: separar compilación y runtime, incluir solo artefactos y dependencias necesarios, usar una imagen base mínima compatible y no copiar herramientas de build, fuentes innecesarias ni secretos a la imagen final. Validar contenido, usuario no privilegiado, puertos/bindings y ejecución real de cada imagen.
+- Aplicar una revisión verificable de **OWASP Top 10:2025** a backend, frontend, APIs, dependencias, configuración de despliegue e imágenes. Ejecutar comprobaciones y pruebas negativas pertinentes, registrar hallazgos, remediaciones y excepciones justificadas en la evidencia de cierre. No declarar cumplimiento por una lista documental únicamente.
+
+Estos pasos se realizan al final, después de la verificación integral y antes de solicitar el cierre; cualquier cambio que resulte de ellos requiere volver a ejecutar las verificaciones afectadas.
+
 ## Documentación continua
 Por cada etapa registrar avances, decisiones, comandos/outputs de pruebas, commits, bloqueos, próximos pasos en `docs/avance/` y actualizar matriz de criterios. No inventar pruebas ni marcar completado algo que no se validó. El integrador consolida al cerrar cada merge.
