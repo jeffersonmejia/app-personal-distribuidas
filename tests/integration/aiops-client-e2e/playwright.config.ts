@@ -14,5 +14,11 @@ export default defineConfig({
     headless: true,
     trace: 'off',
     screenshot: 'off',
+    ...(process.env.AIOPS_E2E_VIEWPORT_WIDTH && process.env.AIOPS_E2E_VIEWPORT_HEIGHT
+      ? { viewport: {
+          width: Number(process.env.AIOPS_E2E_VIEWPORT_WIDTH),
+          height: Number(process.env.AIOPS_E2E_VIEWPORT_HEIGHT),
+        } }
+      : {}),
   },
 })
