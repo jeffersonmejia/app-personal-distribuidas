@@ -464,3 +464,13 @@
 - Commit anterior de la rama: `5b39f5359f4f355628faf23c2f74fccab509ffce`; los cambios de esta revalidación y README están sin commit todavía. PR #7 ya está fusionado hasta su revisión parcial; los commits finales de etapa 002 son locales y necesitan PR de seguimiento hacia `main`.
 - Servicios usados: detenidos `laboratory-auth`, `laboratory-products`, `laboratory-orders` y `laboratory-auth-verification` en Docker rootless; `wsl --terminate Ubuntu` dejó Ubuntu en estado Stopped y no hay listeners en 5173 ni 18081–18084. PostgreSQL preexistente de Docker Desktop continúa saludable y accesible solo en loopback 55436/55437; no se tocaron contenedores ni volúmenes.
 - Commit documental/README y reporte de esta revalidación: pendiente. Siguiente paso: `git diff --check`, commit semántico, preparar PR de seguimiento con los commits locales de finalización y revisar/fusionar según checks; después actualizar la rama abierta del usuario a `main` para mostrar etapa 002 integrada.
+
+## 2026-11-22 10:54:06 -05:00 — integración final de etapa 002
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage002-consolidation`; rama fuente `feat/etapa-002-laboratory-services` y PR `#8` (`feat/etapa-002-finalization`).
+- Integración: PR #8 fusionado a `main` por merge commit `67bb9c9089d3bd1532e9b590490618d8aa2e29e2`. GitHub reportó `MERGED`, `MERGEABLE`, sin checks requeridos y sin aprobaciones requeridas. El diff cubrió etapa 002, README y su documentación/evidencia.
+- Commit lógico de verificación documental y evidencia: `17b7a96f527abc99b607296fd90deef1a6651c7d`; pruebas y resultados constan en la entrada anterior de esta bitácora.
+- Checkout de trabajo actualizado a `main` en `67bb9c9` por fast-forward; la rama local de etapa 003 se conserva en su worktree. `ml-runs/` aparece como elemento no rastreado preexistente en el checkout y no se incluyó en el PR.
+- Estado: etapa 002 VERIFICADO 100% (6/6 criterios de su alcance) e integrada. Detección `t1`, recuperación automática, umbral temporal global y CORS de origen desplegado siguen pendientes según sus etapas/dependencias; no se atribuyen a esta etapa.
+- Servicios: contenedores de laboratorio detenidos y WSL Ubuntu detenido, según la revalidación previa. PostgreSQL preexistente de Docker Desktop permanece intacto.
+- Siguiente acción: iniciar etapa 003 conforme a `ESTADO.md` y dependencias; revalidar estado de ramas/procesos antes de continuar.
