@@ -12,7 +12,8 @@ export function NotificationCenter() {
   const [page, setPage] = useState(0)
   const [actionError, setActionError] = useState(false)
   const load = useCallback(() => getNotifications(session!.accessToken, page), [session, page])
-  const resource = useResource(load, lastEvent?.incidentId, 15_000)
+  // Refresh on every validated event, including status changes for the same incident.
+  const resource = useResource(load, lastEvent, 15_000)
 
   const markRead = async (id: string) => {
     if (!session || !csrfToken) return
