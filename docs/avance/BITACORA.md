@@ -710,3 +710,22 @@
 - Verificación documental: `git diff --cached --check` PASS antes de cada commit. Cargo sigue no disponible (`cargo` no reconocido en PATH de Windows); la compilación/pruebas Rust quedan NO EJECUTADAS.
 - Estado posterior: tres archivos Rust no rastreados aparecieron después de los commits (`apps/aiops/server/src/features/auth/infrastructure/adapters.rs` y `apps/aiops/server/src/features/incidents/infrastructure/{mod.rs,postgres.rs}`); quedaron fuera de lo publicado y requieren revisión.
 - Próximo paso: revisar esos adaptadores una vez estable el cambio concurrente y compilar cuando Cargo esté disponible. La corrida OpenRCA corregida aún no se ha iniciado; no hay métricas ni ONNX nuevos.
+
+# 2026-11-23 22:46:55 -05:00 — avanzar adaptadores Rust y pausar por solicitud
+
+- Agente: Codex Backend integrador con subagentes auth, incidentes, observabilidad y configuración/migraciones; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`.
+- Objetivo: sustituir AIOps Spring por Rust manteniendo Spring Boot en el laboratorio; `features/agents` permanece feature dentro de AIOps. Sin entrenamiento/evaluación ML ni ejecución de recuperación.
+- Cambios WIP: ports y servicios de incidents pasaron a async; infraestructura auth/incident PostgreSQL, collector Prometheus, presentaciones HTTP de auth/incidents/observability, WebSocket de incidentes, migraciones V1–V4 y runner parcial. `Cargo.toml` recibió dependencias para las capas implementadas. Se persistieron `Path`, `LIB`, `INCLUDE` de Windows a nivel de usuario tras comprobar que las carpetas MSVC/SDK existen.
+- HEAD base `5131edbf179b88a091b2d260b93f1f68f7be8170`; no hay commit nuevo. `cargo fmt` PASS. Primer `cargo test` FAIL por imports de telemetría no reexportados, dependencia directa `serde_json` faltante y `async_trait` ausente en impl TicketStore; se aplicaron correcciones, pero no se verificaron después.
+- Segundo `cargo test` cancelado por instrucción explícita del usuario durante compilación de `aiops-platform` (NO EJECUTADO hasta resultado). No afirmar compilación ni pruebas PASS. Procesos de Cargo detenidos. Subagentes de migraciones y pool interrumpidos y sus cambios parciales requieren revisión.
+- Estado: migración no terminada; `apps/aiops/app`, Maven y el arranque `Start-AIOps.ps1` siguen activos. AIOps 003 conserva su estado/evidencia anterior; no habilitar recuperación ni iniciar entrenamiento ML.
+- Próximo paso: revisar checkpoint y WIP, completar wiring/compilación/pruebas/validación de contratos y runtime antes de reemplazar o borrar AIOps Java. Checkpoint actualizado en `docs/avance/CHECKPOINT.md`.
+
+# 2026-11-23 22:51:12 -05:00 — publicar base de infraestructura AIOps Rust
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`.
+- Commits: `138b67e chore: add Rust service dependencies`; `9724ac7 feat: add Rust AIOps auth persistence`; `373d2d5 feat: add Rust incident and telemetry adapters`.
+- `git push origin HEAD:main` PASS; avance remoto `5131edb..373d2d5`, fast-forward. `HEAD` local y `origin/main` verificados en `373d2d560ba4a980ff3a935134ad31f923ff517f`.
+- Verificación: `git diff --check`, `git diff --cached --check` y `cargo fmt --check` PASS. `cargo test` FAIL antes de ejecutar suites por incompatibilidad de resultados `EncodingKey/DecodingKey::from_secret`, clientes Postgres no mutables para transacciones, macro `async_trait` en fakes y un caso de ticket no async. El usuario pidió no corregir y publicar; errores quedan abiertos y no se presenta el cambio como verificado.
+- Migración no terminada: no hay server router/wiring de entrypoint ni pool integrado; el módulo Java AIOps, Maven y `Start-AIOps.ps1` permanecen. ML entrenamiento/evaluación y recuperación continúan deshabilitados.
+- Próximo paso: corregir errores de compilación, probar de nuevo, completar wiring y validar runtime/contratos antes de retirar Java AIOps. El checkpoint refleja commits, push y estado actual.
