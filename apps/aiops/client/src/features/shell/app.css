@@ -176,27 +176,32 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-frame, .login-card, .login-illustration, .loading-indicator { animation: none; }
+  .app-frame, .login-card, .login-illustration, .loading-indicator, .login-photo { animation: none; }
+  .login-carousel-progress-segment > span.is-current { animation: none; transform: scaleX(1); }
 }
 
 @media (min-width: 64rem) {
   .login-layout { height: 100vh; height: 100dvh; min-height: 0; grid-template-columns: minmax(28rem, 38%) minmax(0, 1fr); align-items: stretch; justify-content: stretch; gap: 0; overflow: hidden; padding: 0; background: #FFFFFF; }
   .login-card { width: min(100%, 30rem); height: 100%; min-height: 0; justify-self: center; align-content: center; padding: clamp(1.5rem, 3vw, 3rem); border-radius: 0; }
-  .login-illustration { display: grid; width: 100%; height: 100%; min-height: 0; padding: clamp(1rem, 4vw, 4rem); place-items: center; border-left: 1px solid #E5E5EA; background: transparent; }
-  .login-info { display: grid; width: min(100%, 50rem); grid-template-columns: minmax(0, 1fr); align-items: center; gap: clamp(1rem, 2vw, 2rem); }
-  .login-info-copy h2 { margin: 0 0 1.25rem; color: #3A3A3C; font-size: clamp(1.35rem, 2.2vw, 2rem); line-height: 1.2; }
-  .login-info-copy > .login-feature-list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
-  .login-feature-list > li { display: flex; align-items: flex-start; gap: 0.6rem; color: #3A3A3C; line-height: 1.4; }
-  .login-feature-list > li::before { display: none; content: none; }
-  .login-feature-list > li > span { display: grid; gap: 0.2rem; }
-  .login-feature-list strong { font-size: 0.9rem; }
-  .login-feature-list ul { display: grid; gap: 0.25rem; margin: 0.25rem 0 0; padding-left: 1rem; list-style: disc; }
-  .login-feature-list ul li { display: list-item; color: var(--md-sys-color-on-surface-variant); font-size: 0.78rem; line-height: 1.45; }
-  .login-feature-list ul li::before { content: none; }
-  .login-photo-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(0.5rem, 1.5vw, 1rem); margin-top: clamp(1.25rem, 3vh, 2rem); }
-  .login-photo-strip img { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 0.75rem; filter: grayscale(1); object-fit: cover; }
-  .login-photo-strip img:nth-child(2) { z-index: 1; transform: translateY(-0.65rem) scale(1.12); }
+  .login-illustration { position: relative; display: grid; width: 100%; height: 100%; min-height: 0; overflow: hidden; padding: clamp(1.25rem, 3vw, 3rem); place-items: center; border-left: 1px solid #E5E5EA; background: transparent; }
+  .login-carousel { position: relative; width: min(100%, 52rem); height: min(78dvh, 50rem); min-height: min(24rem, 65dvh); overflow: hidden; isolation: isolate; border-radius: 1.25rem; background: #20252b; }
+  .login-carousel::after { position: absolute; z-index: 0; inset: 0; background: linear-gradient(180deg, rgb(8 20 30 / 8%) 12%, rgb(8 20 30 / 26%) 38%, rgb(8 20 30 / 88%) 100%); content: ''; pointer-events: none; }
+  .login-photo { position: absolute; z-index: -1; inset: 0; display: block; width: 100%; height: 100%; animation: login-photo-fade 1.2s ease both; object-fit: cover; object-position: center; }
+  .login-info-copy { position: absolute; z-index: 1; right: 0; bottom: 0; left: 0; max-height: 90%; overflow: auto; padding: clamp(1.5rem, 3vw, 3.25rem); color: #FFFFFF; }
+  .login-feature-copy { display: grid; gap: 0.25rem; color: #FFFFFF; }
+  .login-feature-copy > strong { min-height: 1.4em; font-size: 1.1rem; font-weight: 700; }
+  .login-feature-copy > p { min-height: 1.5em; margin: 0.25rem 0 0; color: rgb(255 255 255 / 94%); font-size: 1rem; line-height: 1.5; }
+  .login-carousel-progress { position: absolute; z-index: 2; top: 0; right: clamp(1.25rem, 2.5vw, 2.5rem); left: clamp(1.25rem, 2.5vw, 2.5rem); display: grid; width: auto; height: 2.5rem; align-items: center; padding: 0; appearance: none; border: 0; background: transparent; cursor: pointer; }
+  .login-carousel-progress:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; border-radius: 0.25rem; }
+  .login-carousel-progress-track { display: grid; width: 100%; height: 0.2rem; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.25rem; }
+  .login-carousel-progress-segment { display: block; height: 100%; overflow: hidden; border-radius: 999px; background: rgb(255 255 255 / 48%); }
+  .login-carousel-progress-segment > span { display: block; width: 100%; height: 100%; transform: scaleX(0); transform-origin: left center; background: #FFFFFF; }
+  .login-carousel-progress-segment > span.is-complete { transform: scaleX(1); }
+  .login-carousel-progress-segment > span.is-current { animation: login-carousel-progress 9s linear both; }
 }
+
+@keyframes login-photo-fade { from { opacity: 0.35; transform: scale(1.025); } to { opacity: 1; transform: scale(1); } }
+@keyframes login-carousel-progress { to { transform: scaleX(1); } }
 
 @media (max-width: 52rem) {
   .workspace { display: block; min-height: 0; }

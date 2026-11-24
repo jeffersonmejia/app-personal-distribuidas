@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AuthProvider, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
@@ -11,12 +11,61 @@ const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetai
 const IntelligencePage = lazy(() => import('./features/intelligence/IntelligencePage').then((module) => ({ default: module.IntelligencePage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 
+const resilienceFeatures = [
+  { title: 'Monitorea', description: 'Consulta el estado de tus servicios, sigue sus métricas y explora las dependencias entre aplicaciones.' },
+  { title: 'Diagnostica', description: 'Relaciona señales con incidentes, revisa qué ocurrió y encuentra evidencia del servicio afectado.' },
+  { title: 'Recupera', description: 'Evalúa políticas y evidencia, pide aprobación cuando haga falta y verifica cada respuesta.' },
+]
+
+const loginSlides = [
+  { src: '/images/devops-team.jpg', alt: 'Desarrollador revisando aplicaciones y varios monitores', feature: 0 },
+  { src: '/images/devops-team-collaboration.jpg', alt: 'Equipo de profesionales colaborando para analizar incidentes', feature: 1 },
+  { src: '/images/server-operator.jpg', alt: 'Ingeniera revisando servidores durante una recuperación', feature: 2 },
+  { src: '/images/data-center-servers.jpg', alt: 'Detalle de servidores que mantienen la continuidad operativa', feature: 2 },
+]
+
 function LoginScreen() {
   const { signIn } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [activePhoto, setActivePhoto] = useState(0)
+  const activeFeature = loginSlides[activePhoto]?.feature ?? 0
+  const currentFeature = resilienceFeatures[activeFeature]
+  const featureCopy = currentFeature ? [currentFeature.title, currentFeature.description].join('\n') : ''
+  const [typedLength, setTypedLength] = useState(0)
+
+  useEffect(() => {
+    if (!featureCopy) return
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTypedLength(featureCopy.length)
+      return
+    }
+
+    setTypedLength(0)
+    let character = 0
+    const typing = window.setInterval(() => {
+      character += 1
+      setTypedLength(character)
+      if (character >= featureCopy.length) {
+        window.clearInterval(typing)
+      }
+    }, 28)
+
+    return () => window.clearInterval(typing)
+  }, [activePhoto, featureCopy])
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const rotation = window.setInterval(() => setActivePhoto((current) => (current + 1) % loginSlides.length), 9000)
+    return () => window.clearInterval(rotation)
+  }, [activePhoto])
+
+  const typedLines = featureCopy.split('\n')
+  const visibleTitle = typedLines[0]?.slice(0, typedLength) ?? ''
+  const visibleDescription = typedLines[1]?.slice(0, Math.max(0, typedLength - (typedLines[0]?.length ?? 0) - 1)) ?? ''
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -41,13 +90,19 @@ function LoginScreen() {
       {error && <p className="field-error" role="alert">{error}</p>}
       <button className="button button-primary" disabled={submitting}>{submitting ? 'Validando…' : 'Entrar'}</button>
     </form>
-  </section><aside className="login-illustration" aria-label="Aplicaciones distribuidas y recuperación del sistema"><div className="login-info">
-    <div className="login-info-copy"><h2>Tu sistema resiliente</h2><ul className="login-feature-list">
-      <li><span><strong>Monitorea</strong><ul><li>Consulta el estado de tus servicios.</li><li>Sigue métricas y eventos relacionados.</li><li>Explora las dependencias entre aplicaciones.</li></ul></span></li>
-      <li><span><strong>Diagnostica</strong><ul><li>Relaciona señales con incidentes.</li><li>Revisa la secuencia de eventos.</li><li>Ubica evidencia por servicio afectado.</li></ul></span></li>
-      <li><span><strong>Recupera</strong><ul><li>Evalúa políticas y evidencia antes de actuar.</li><li>Solicita aprobación humana cuando corresponda.</li><li>Verifica el resultado de cada respuesta.</li></ul></span></li>
-    </ul></div>
-    <div className="login-photo-strip" aria-hidden="true"><img src="/images/devops-team.jpg" alt="" /><img src="/images/devops-team.jpg" alt="" /><img src="/images/devops-team.jpg" alt="" /></div>
+  </section><aside className="login-illustration" aria-label="Resiliencia y continuidad operativa"><div className="login-carousel">
+    <img key={loginSlides[activePhoto]?.src} className="login-photo" src={loginSlides[activePhoto]?.src} alt={loginSlides[activePhoto]?.alt} />
+    <div className="login-info-copy">
+      {currentFeature && <div className="login-feature-copy" aria-label={`${currentFeature.title}. ${currentFeature.description}`}>
+        <strong>{visibleTitle}</strong>
+        <p>{visibleDescription}</p>
+      </div>}
+    </div>
+    <button className="login-carousel-progress" type="button" aria-label="Pasar a la siguiente foto" onClick={() => setActivePhoto((current) => (current + 1) % loginSlides.length)}>
+      <span className="login-carousel-progress-track" aria-hidden="true">{loginSlides.map((slide, index) => <span className="login-carousel-progress-segment" key={slide.src}>
+          <span key={`${activePhoto}-${index}`} className={index < activePhoto ? 'is-complete' : index === activePhoto ? 'is-current' : ''} />
+        </span>)}</span>
+    </button>
   </div></aside></main>
 }
 
