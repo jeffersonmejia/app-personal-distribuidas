@@ -16,7 +16,6 @@ from pathlib import Path
 
 import numpy as np
 import onnx
-import onnxruntime as ort
 import pandas as pd
 from huggingface_hub import HfApi, hf_hub_download
 from skl2onnx import convert_sklearn
@@ -178,6 +177,8 @@ def fit_and_evaluate(train: pd.DataFrame, evaluation: pd.DataFrame, output: Path
         "prediction_class_order": [int(value) for value in pred.classes_],
     }
     for name, model in (("diagnosis", diag), ("prediction", pred)):
+        import onnxruntime as ort
+
         onx = convert_sklearn(model, initial_types=[("features", FloatTensorType([None, len(FEATURES)]))], options={id(model): {"zipmap": False}})
         onx.metadata_props.add(key="feature_order", value=json.dumps(FEATURES))
         onx.metadata_props.add(key="task", value=name)
