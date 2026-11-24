@@ -187,88 +187,110 @@ def evaluate_leave_one_system_out(
 
     diagnostic_oof: list[pd.DataFrame] = []
     prediction_oof: list[pd.DataFrame] = []
-    fold_summaries = []
+    fold_summaries: list[dict[str, Any]] = []
     for fold_index, heldout_system in enumerate(systems):
         train_diag = diagnosis.loc[diagnosis["system"] != heldout_system].copy()
         test_diag = diagnosis.loc[diagnosis["system"] == heldout_system].copy()
         train_pred = prediction.loc[prediction["system"] != heldout_system].copy()
         test_pred = prediction.loc[prediction["system"] == heldout_system].copy()
+        train_diag_classes = sorted(train_diag["diagnosis"].astype(str).unique().tolist())
+        test_diag_classes = sorted(test_diag["diagnosis"].astype(str).unique().tolist())
+        train_prediction_classes = sorted(
+            int(value) for value in train_pred["incident_in_next_60s"].unique().tolist()
+        )
+        test_prediction_classes = sorted(
+            int(value) for value in test_pred["incident_in_next_60s"].unique().tolist()
+        )
         fold_report = {
             "heldout_system": heldout_system,
             "train_diagnosis_cases": int(train_diag["case_name"].nunique()),
             "test_diagnosis_cases": int(test_diag["case_name"].nunique()),
             "train_prediction_cases": int(train_pred["case_name"].nunique()),
             "test_prediction_cases": int(test_pred["case_name"].nunique()),
+            "diagnosis_train_rows": int(len(train_diag)),
             "diagnosis_test_rows": int(len(test_diag)),
+            "prediction_train_rows": int(len(train_pred)),
             "prediction_test_rows": int(len(test_pred)),
+            "diagnosis_train_classes": train_diag_classes,
+            "diagnosis_test_classes": test_diag_classes,
+            "prediction_train_classes": train_prediction_classes,
+            "prediction_test_classes": test_prediction_classes,
         }
-        if test_diag.empty or test_pred.empty:
-            fold_report.update({"status": "NOT_EVALUATED_MISSING_TASK_WINDOWS"})
-            fold_summaries.append(fold_report)
-            continue
-        if train_diag["diagnosis"].nunique() < 2 or train_pred["incident_in_next_60s"].nunique() < 2:
-            fold_report.update({"status": "NOT_EVALUATED_INSUFFICIENT_TRAINING_CLASSES"})
-            fold_summaries.append(fold_report)
-            continue
+        abnormal_test = test_diag.loc[test_diag["phase"].eq("abnormal")].copy()
+        if train_diag.empty or abnormal_test.empty:
+            diagnosis_status = "NOT_EVALUATED_MISSING_TASK_WINDOWS"
+        elif len(train_diag_classes) < 2:
+            diagnosis_status = "NOT_EVALUATED_INSUFFICIENT_TRAINING_CLASSES"
+        else:
+            diag_model = _new_forest(3100 + fold_index)
+            diag_model.fit(_matrix(train_diag), train_diag["diagnosis"].astype(str))
+            probabilities = _fixed_probability_rows(diag_model, abnormal_test)
+            probability_columns = [f"probability_{label}" for label in DIAGNOSIS]
+            scored = abnormal_test[["case_name", "system", "service_name", "diagnosis"]].copy()
+            scored[probability_columns] = probabilities
+            final_by_service = scored.groupby(
+                ["case_name", "system", "service_name"], as_index=False,
+            ).agg({"diagnosis": "first", **{column: "mean" for column in probability_columns}})
+            final_by_service["predicted_diagnosis"] = np.array(DIAGNOSIS)[
+                final_by_service[probability_columns].to_numpy().argmax(axis=1)
+            ]
+            diagnostic_oof.append(final_by_service)
+            fold_diag_truth = final_by_service["diagnosis"].astype(str).to_numpy()
+            fold_diag_predicted = final_by_service["predicted_diagnosis"].astype(str).to_numpy()
+            diagnosis_status = "EVALUATED"
+            fold_report.update({
+                "diagnosis_macro_f1_required_classes": float(f1_score(
+                    fold_diag_truth, fold_diag_predicted, labels=DIAGNOSIS, average="macro", zero_division=0,
+                )),
+                "diagnosis_failure_recall": float(recall_score(
+                    fold_diag_truth != "healthy", fold_diag_predicted != "healthy", zero_division=0,
+                )),
+            })
 
-        diag_model = _new_forest(3100 + fold_index)
-        diag_model.fit(_matrix(train_diag), train_diag["diagnosis"].astype(str))
-        probabilities = _fixed_probability_rows(diag_model, test_diag)
-        probability_columns = [f"probability_{label}" for label in DIAGNOSIS]
-        scored = test_diag.loc[test_diag["phase"].eq("abnormal"), [
-            "case_name", "system", "service_name", "diagnosis",
-        ]].copy()
-        scored[probability_columns] = probabilities[test_diag["phase"].eq("abnormal").to_numpy()]
-        final_by_service = scored.groupby(
-            ["case_name", "system", "service_name"], as_index=False,
-        ).agg({"diagnosis": "first", **{column: "mean" for column in probability_columns}})
-        final_by_service["predicted_diagnosis"] = np.array(DIAGNOSIS)[
-            final_by_service[probability_columns].to_numpy().argmax(axis=1)
-        ]
-        diagnostic_oof.append(final_by_service)
-
-        pred_model = _new_forest(4100 + fold_index)
-        pred_model.fit(_matrix(train_pred), train_pred["incident_in_next_60s"].astype(int))
-        test_pred = test_pred.copy()
-        test_pred["predicted_incident_in_next_60s"] = pred_model.predict(_matrix(test_pred))
-        prediction_oof.append(test_pred[[
-            "case_name", "system", "relative_second", "incident_in_next_60s", "predicted_incident_in_next_60s",
-        ]])
-        fold_diag_truth = final_by_service["diagnosis"].astype(str).to_numpy()
-        fold_diag_predicted = final_by_service["predicted_diagnosis"].astype(str).to_numpy()
-        fold_prediction_truth = test_pred["incident_in_next_60s"].astype(int).to_numpy()
-        fold_prediction_output = test_pred["predicted_incident_in_next_60s"].astype(int).to_numpy()
-        fold_report.update({
-            "status": "EVALUATED",
-            "diagnosis_train_classes": sorted(train_diag["diagnosis"].unique().tolist()),
-            "diagnosis_macro_f1_required_classes": float(f1_score(
-                fold_diag_truth, fold_diag_predicted, labels=DIAGNOSIS, average="macro", zero_division=0,
-            )),
-            "diagnosis_failure_recall": float(recall_score(
-                fold_diag_truth != "healthy", fold_diag_predicted != "healthy", zero_division=0,
-            )),
-            "prediction_f1": float(f1_score(
+        if train_pred.empty or test_pred.empty:
+            prediction_status = "NOT_EVALUATED_MISSING_TASK_WINDOWS"
+        elif len(train_prediction_classes) < 2:
+            prediction_status = "NOT_EVALUATED_INSUFFICIENT_TRAINING_CLASSES"
+        else:
+            pred_model = _new_forest(4100 + fold_index)
+            pred_model.fit(_matrix(train_pred), train_pred["incident_in_next_60s"].astype(int))
+            test_pred = test_pred.copy()
+            test_pred["predicted_incident_in_next_60s"] = pred_model.predict(_matrix(test_pred))
+            prediction_oof.append(test_pred[[
+                "case_name", "system", "relative_second", "incident_in_next_60s",
+                "predicted_incident_in_next_60s",
+            ]])
+            fold_prediction_truth = test_pred["incident_in_next_60s"].astype(int).to_numpy()
+            fold_prediction_output = test_pred["predicted_incident_in_next_60s"].astype(int).to_numpy()
+            prediction_status = "EVALUATED"
+            fold_report["prediction_f1"] = float(f1_score(
                 fold_prediction_truth, fold_prediction_output, zero_division=0,
-            )),
-        })
+            ))
+
+        fold_report["diagnosis_status"] = diagnosis_status
+        fold_report["prediction_status"] = prediction_status
+        if diagnosis_status == prediction_status == "EVALUATED":
+            fold_report["status"] = "EVALUATED"
+        elif "NOT_EVALUATED_MISSING_TASK_WINDOWS" in (diagnosis_status, prediction_status):
+            fold_report["status"] = "NOT_EVALUATED_MISSING_TASK_WINDOWS"
+        else:
+            fold_report["status"] = "NOT_EVALUATED_INSUFFICIENT_TRAINING_CLASSES"
         fold_summaries.append(fold_report)
 
-    if not diagnostic_oof or not prediction_oof:
-        raise ValueError("no leave-one-system-out fold had sufficient training/evaluation classes")
-    evaluated_systems = [fold["heldout_system"] for fold in fold_summaries if fold["status"] == "EVALUATED"]
-    unevaluated_systems = [fold["heldout_system"] for fold in fold_summaries if fold["status"] != "EVALUATED"]
-    diagnostic_results = pd.concat(diagnostic_oof, ignore_index=True)
-    prediction_results = pd.concat(prediction_oof, ignore_index=True)
-    diagnosis_truth = diagnostic_results["diagnosis"].astype(str).to_numpy()
-    diagnosis_predicted = diagnostic_results["predicted_diagnosis"].astype(str).to_numpy()
-    prediction_truth = prediction_results["incident_in_next_60s"].astype(int).to_numpy()
-    prediction_output = prediction_results["predicted_incident_in_next_60s"].astype(int).to_numpy()
-    return {
-        "folds": fold_summaries,
-        "evaluated_systems": evaluated_systems,
-        "unevaluated_systems": unevaluated_systems,
-        "complete_system_coverage": not unevaluated_systems and len(evaluated_systems) == len(systems),
-        "diagnosis": {
+    diagnosis_systems = [
+        fold["heldout_system"] for fold in fold_summaries if fold["diagnosis_status"] == "EVALUATED"
+    ]
+    prediction_systems = [
+        fold["heldout_system"] for fold in fold_summaries if fold["prediction_status"] == "EVALUATED"
+    ]
+    evaluated_systems = sorted(set(diagnosis_systems) & set(prediction_systems))
+    unevaluated_systems = sorted(set(systems) - set(evaluated_systems))
+    diagnosis_metrics = None
+    if diagnostic_oof:
+        diagnostic_results = pd.concat(diagnostic_oof, ignore_index=True)
+        diagnosis_truth = diagnostic_results["diagnosis"].astype(str).to_numpy()
+        diagnosis_predicted = diagnostic_results["predicted_diagnosis"].astype(str).to_numpy()
+        diagnosis_metrics = {
             "evaluation_case_service_rows": int(len(diagnostic_results)),
             "macro_f1_required_classes": float(f1_score(
                 diagnosis_truth, diagnosis_predicted, labels=DIAGNOSIS, average="macro", zero_division=0,
@@ -286,8 +308,13 @@ def evaluate_leave_one_system_out(
             "confusion_matrix": confusion_matrix(diagnosis_truth, diagnosis_predicted, labels=DIAGNOSIS).tolist(),
             "evaluated_classes": sorted(set(diagnosis_truth)),
             "unsupported_required_classes": sorted(set(DIAGNOSIS) - set(diagnosis_truth)),
-        },
-        "prediction": {
+        }
+    prediction_metrics = None
+    if prediction_oof:
+        prediction_results = pd.concat(prediction_oof, ignore_index=True)
+        prediction_truth = prediction_results["incident_in_next_60s"].astype(int).to_numpy()
+        prediction_output = prediction_results["predicted_incident_in_next_60s"].astype(int).to_numpy()
+        prediction_metrics = {
             "evaluation_windows": int(len(prediction_results)),
             "positive_prevalence": float(prediction_truth.mean()),
             "f1": float(f1_score(prediction_truth, prediction_output, zero_division=0)),
@@ -295,7 +322,23 @@ def evaluate_leave_one_system_out(
                 prediction_truth, prediction_output, output_dict=True, zero_division=0,
             ),
             "confusion_matrix": confusion_matrix(prediction_truth, prediction_output, labels=[0, 1]).tolist(),
-        },
+        }
+    return {
+        "status": "EVALUATED" if diagnosis_metrics is not None and prediction_metrics is not None else "NO_EVALUABLE_FOLDS",
+        "folds": fold_summaries,
+        "evaluated_systems": evaluated_systems,
+        "unevaluated_systems": unevaluated_systems,
+        "diagnosis_evaluated_systems": diagnosis_systems,
+        "diagnosis_unevaluated_systems": sorted(set(systems) - set(diagnosis_systems)),
+        "diagnosis_complete_system_coverage": set(diagnosis_systems) == set(systems),
+        "prediction_evaluated_systems": prediction_systems,
+        "prediction_unevaluated_systems": sorted(set(systems) - set(prediction_systems)),
+        "prediction_complete_system_coverage": set(prediction_systems) == set(systems),
+        "complete_system_coverage": (
+            set(diagnosis_systems) == set(systems) and set(prediction_systems) == set(systems)
+        ),
+        "diagnosis": diagnosis_metrics,
+        "prediction": prediction_metrics,
     }
 
 
@@ -401,6 +444,77 @@ def main() -> None:
         raise RuntimeError("no usable labeled OpenRCA telemetry windows were produced")
     expected_systems = sorted({str(case["system"]) for case in cases})
     cv = evaluate_leave_one_system_out(diagnosis, prediction, expected_systems=expected_systems)
+    source_files = {
+        filename: sha256(Path(__file__).with_name(filename))
+        for filename in ("evaluate_openrca2.py", "openrca2_features.py", "train_hybrid.py")
+    }
+    source_bundle_hash = hashlib.sha256(
+        json.dumps(source_files, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    if cv["diagnosis"] is None or cv["prediction"] is None:
+        partial_manifest = {
+            "evaluation_status": "NO_EVALUABLE_FOLDS",
+            "dataset": REPO,
+            "dataset_revision": REVISION,
+            "evaluation_protocol": "leave-one-system-out; all cases, windows, and services from a held-out system excluded from training",
+            "systems": expected_systems,
+            "manifest_case_count": len(cases),
+            "processed_case_count": sum(item["status"] == "PROCESSED" for item in case_coverage),
+            "feature_case_count": sum(
+                item["status"] == "PROCESSED" and (item["normal_windows"] or item["abnormal_windows"])
+                for item in case_coverage
+            ),
+            "prediction_case_count": int(prediction["case_name"].nunique()),
+            "diagnosis_case_count": int(diagnosis["case_name"].nunique()),
+            "case_coverage": case_coverage,
+            "system_coverage": {
+                "expected": expected_systems,
+                "diagnosis": {
+                    "evaluated": cv["diagnosis_evaluated_systems"],
+                    "unevaluated": cv["diagnosis_unevaluated_systems"],
+                    "complete": cv["diagnosis_complete_system_coverage"],
+                },
+                "prediction": {
+                    "evaluated": cv["prediction_evaluated_systems"],
+                    "unevaluated": cv["prediction_unevaluated_systems"],
+                    "complete": cv["prediction_complete_system_coverage"],
+                },
+                "complete": cv["complete_system_coverage"],
+            },
+            "skipped_cases": skipped,
+            "diagnosis_excluded_cases": diagnosis_excluded,
+            "mapped_fault_counts": dict(sorted(raw_fault_counts.items())),
+            "features": OPENRCA_FEATURES,
+            "window_seconds": 30,
+            "stride_seconds": 5,
+            "prediction_horizon_seconds": 60,
+            "diagnosis_training_rows": int(len(diagnosis)),
+            "prediction_training_rows": int(len(prediction)),
+            "source_sha256": source_bundle_hash,
+            "source_files_sha256": source_files,
+            "hardware": {
+                "platform": platform.platform(),
+                "python": platform.python_version(),
+                "cuda": False,
+                "colab_reported": os.environ.get("AIOPS_ML_HARDWARE", "unknown"),
+            },
+            "cross_validation": cv,
+            "candidate_onnx_sha256": {},
+            "acceptance_eligible": False,
+            "production_eligible": False,
+            "elapsed_seconds": round(time.time() - started, 3),
+        }
+        partial_path = output / "manifest.json"
+        partial_path.write_text(json.dumps(partial_manifest, indent=2), encoding="utf-8")
+        print(json.dumps({
+            "output": str(output),
+            "manifest": str(partial_path),
+            "evaluation_status": partial_manifest["evaluation_status"],
+            "diagnosis_systems_evaluated": cv["diagnosis_evaluated_systems"],
+            "prediction_systems_evaluated": cv["prediction_evaluated_systems"],
+            "acceptance_eligible": False,
+        }, indent=2))
+        raise SystemExit(2)
 
     final_diagnosis = _new_forest(20261122)
     final_diagnosis.fit(_matrix(diagnosis), diagnosis["diagnosis"].astype(str))
@@ -410,14 +524,8 @@ def main() -> None:
         "diagnosis": export_candidate(final_diagnosis, "diagnosis", output),
         "prediction": export_candidate(final_prediction, "prediction", output),
     }
-    source_files = {
-        filename: sha256(Path(__file__).with_name(filename))
-        for filename in ("evaluate_openrca2.py", "openrca2_features.py", "train_hybrid.py")
-    }
-    source_bundle_hash = hashlib.sha256(
-        json.dumps(source_files, sort_keys=True).encode("utf-8")
-    ).hexdigest()
     manifest = {
+        "evaluation_status": cv["status"],
         "dataset": REPO,
         "dataset_revision": REVISION,
         "license": "Apache-2.0 dataset card; underlying testbeds retain upstream licenses",
@@ -434,6 +542,16 @@ def main() -> None:
         "case_coverage": case_coverage,
         "system_coverage": {
             "expected": expected_systems,
+            "diagnosis": {
+                "evaluated": cv["diagnosis_evaluated_systems"],
+                "unevaluated": cv["diagnosis_unevaluated_systems"],
+                "complete": cv["diagnosis_complete_system_coverage"],
+            },
+            "prediction": {
+                "evaluated": cv["prediction_evaluated_systems"],
+                "unevaluated": cv["prediction_unevaluated_systems"],
+                "complete": cv["prediction_complete_system_coverage"],
+            },
             "evaluated": cv["evaluated_systems"],
             "unevaluated": cv["unevaluated_systems"],
             "complete": cv["complete_system_coverage"],
@@ -476,10 +594,10 @@ def main() -> None:
     print(json.dumps({
         "output": str(output),
         "manifest": str(manifest_path),
-        "diagnosis_macro_f1": cv["diagnosis"]["macro_f1_required_classes"],
-        "diagnosis_failure_recall": cv["diagnosis"]["failure_recall"],
-        "prediction_f1": cv["prediction"]["f1"],
-        "unsupported_classes": cv["diagnosis"]["unsupported_required_classes"],
+        "diagnosis_macro_f1": cv["diagnosis"].get("macro_f1_required_classes"),
+        "diagnosis_failure_recall": cv["diagnosis"].get("failure_recall"),
+        "prediction_f1": cv["prediction"].get("f1"),
+        "unsupported_classes": cv["diagnosis"].get("unsupported_required_classes", []),
         "complete_system_coverage": cv["complete_system_coverage"],
         "skipped_cases": len(skipped),
         "acceptance_eligible": False,
