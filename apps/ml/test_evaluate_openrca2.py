@@ -91,6 +91,40 @@ class OpenRCAEvaluationProtocolTest(unittest.TestCase):
         self.assertTrue(all(fold["status"] == "EVALUATED" for fold in result["folds"]))
         self.assertTrue(all(fold["train_diagnosis_cases"] == 2 for fold in result["folds"]))
         self.assertTrue(all(fold["test_diagnosis_cases"] == 1 for fold in result["folds"]))
+        self.assertEqual(result["evaluated_systems"], ["hs", "otel-demo", "ts"])
+        self.assertEqual(result["unevaluated_systems"], [])
+        self.assertTrue(result["complete_system_coverage"])
+
+    def test_expected_system_without_windows_is_reported_as_unevaluated(self) -> None:
+        diagnosis_rows = []
+        prediction_rows = []
+        for system in ("hs", "otel-demo", "ts"):
+            case = f"case-{system}"
+            for phase, label in (("normal", "healthy"), ("abnormal", "http_5xx")):
+                for service, truth, feature in (("api", label, 0.8), ("db", "healthy", 0.1)):
+                    row = {
+                        "case_name": case, "system": system, "phase": phase,
+                        "service_name": service, "diagnosis": truth,
+                    }
+                    row.update({name: feature for name in OPENRCA_FEATURES})
+                    diagnosis_rows.append(row)
+            for second, target in ((60, 0), (240, 1)):
+                row = {
+                    "case_name": case, "system": system, "relative_second": second,
+                    "incident_in_next_60s": target,
+                }
+                row.update({name: 0.8 if target else 0.1 for name in OPENRCA_FEATURES})
+                prediction_rows.append(row)
+
+        result = evaluate_leave_one_system_out(
+            pd.DataFrame(diagnosis_rows), pd.DataFrame(prediction_rows),
+            expected_systems=["hs", "otel-demo", "ts", "missing-system"],
+        )
+
+        missing_fold = next(fold for fold in result["folds"] if fold["heldout_system"] == "missing-system")
+        self.assertEqual(missing_fold["status"], "NOT_EVALUATED_MISSING_TASK_WINDOWS")
+        self.assertEqual(result["unevaluated_systems"], ["missing-system"])
+        self.assertFalse(result["complete_system_coverage"])
 
 
 if __name__ == "__main__":

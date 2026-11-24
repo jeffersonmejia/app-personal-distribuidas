@@ -18,7 +18,6 @@ from typing import Any
 
 import numpy as np
 import onnx
-import onnxruntime as ort
 import pandas as pd
 from huggingface_hub import hf_hub_download
 from skl2onnx import convert_sklearn
@@ -180,24 +179,39 @@ def _fixed_probability_rows(model: RandomForestClassifier, features: pd.DataFram
 def evaluate_leave_one_system_out(
     diagnosis: pd.DataFrame,
     prediction: pd.DataFrame,
+    expected_systems: list[str] | None = None,
 ) -> dict[str, Any]:
-    systems = sorted(set(diagnosis["system"]) & set(prediction["system"]))
+    systems = sorted(set(expected_systems or []) | set(diagnosis["system"]) | set(prediction["system"]))
     if len(systems) < 2:
         raise ValueError("at least two systems are required for a system-held-out evaluation")
 
     diagnostic_oof: list[pd.DataFrame] = []
     prediction_oof: list[pd.DataFrame] = []
     fold_summaries = []
-    for fold, heldout_system in enumerate(systems):
+    for fold_index, heldout_system in enumerate(systems):
         train_diag = diagnosis.loc[diagnosis["system"] != heldout_system].copy()
         test_diag = diagnosis.loc[diagnosis["system"] == heldout_system].copy()
         train_pred = prediction.loc[prediction["system"] != heldout_system].copy()
         test_pred = prediction.loc[prediction["system"] == heldout_system].copy()
-        if test_diag.empty or test_pred.empty or train_diag["diagnosis"].nunique() < 2 or train_pred["incident_in_next_60s"].nunique() < 2:
-            fold_summaries.append({"heldout_system": heldout_system, "status": "NOT_EVALUATED_INSUFFICIENT_CLASSES"})
+        fold_report = {
+            "heldout_system": heldout_system,
+            "train_diagnosis_cases": int(train_diag["case_name"].nunique()),
+            "test_diagnosis_cases": int(test_diag["case_name"].nunique()),
+            "train_prediction_cases": int(train_pred["case_name"].nunique()),
+            "test_prediction_cases": int(test_pred["case_name"].nunique()),
+            "diagnosis_test_rows": int(len(test_diag)),
+            "prediction_test_rows": int(len(test_pred)),
+        }
+        if test_diag.empty or test_pred.empty:
+            fold_report.update({"status": "NOT_EVALUATED_MISSING_TASK_WINDOWS"})
+            fold_summaries.append(fold_report)
+            continue
+        if train_diag["diagnosis"].nunique() < 2 or train_pred["incident_in_next_60s"].nunique() < 2:
+            fold_report.update({"status": "NOT_EVALUATED_INSUFFICIENT_TRAINING_CLASSES"})
+            fold_summaries.append(fold_report)
             continue
 
-        diag_model = _new_forest(3100 + fold)
+        diag_model = _new_forest(3100 + fold_index)
         diag_model.fit(_matrix(train_diag), train_diag["diagnosis"].astype(str))
         probabilities = _fixed_probability_rows(diag_model, test_diag)
         probability_columns = [f"probability_{label}" for label in DIAGNOSIS]
@@ -213,25 +227,36 @@ def evaluate_leave_one_system_out(
         ]
         diagnostic_oof.append(final_by_service)
 
-        pred_model = _new_forest(4100 + fold)
+        pred_model = _new_forest(4100 + fold_index)
         pred_model.fit(_matrix(train_pred), train_pred["incident_in_next_60s"].astype(int))
         test_pred = test_pred.copy()
         test_pred["predicted_incident_in_next_60s"] = pred_model.predict(_matrix(test_pred))
         prediction_oof.append(test_pred[[
             "case_name", "system", "relative_second", "incident_in_next_60s", "predicted_incident_in_next_60s",
         ]])
-        fold_summaries.append({
-            "heldout_system": heldout_system,
+        fold_diag_truth = final_by_service["diagnosis"].astype(str).to_numpy()
+        fold_diag_predicted = final_by_service["predicted_diagnosis"].astype(str).to_numpy()
+        fold_prediction_truth = test_pred["incident_in_next_60s"].astype(int).to_numpy()
+        fold_prediction_output = test_pred["predicted_incident_in_next_60s"].astype(int).to_numpy()
+        fold_report.update({
             "status": "EVALUATED",
-            "train_diagnosis_cases": int(train_diag["case_name"].nunique()),
-            "test_diagnosis_cases": int(test_diag["case_name"].nunique()),
-            "train_prediction_cases": int(train_pred["case_name"].nunique()),
-            "test_prediction_cases": int(test_pred["case_name"].nunique()),
             "diagnosis_train_classes": sorted(train_diag["diagnosis"].unique().tolist()),
+            "diagnosis_macro_f1_required_classes": float(f1_score(
+                fold_diag_truth, fold_diag_predicted, labels=DIAGNOSIS, average="macro", zero_division=0,
+            )),
+            "diagnosis_failure_recall": float(recall_score(
+                fold_diag_truth != "healthy", fold_diag_predicted != "healthy", zero_division=0,
+            )),
+            "prediction_f1": float(f1_score(
+                fold_prediction_truth, fold_prediction_output, zero_division=0,
+            )),
         })
+        fold_summaries.append(fold_report)
 
     if not diagnostic_oof or not prediction_oof:
         raise ValueError("no leave-one-system-out fold had sufficient training/evaluation classes")
+    evaluated_systems = [fold["heldout_system"] for fold in fold_summaries if fold["status"] == "EVALUATED"]
+    unevaluated_systems = [fold["heldout_system"] for fold in fold_summaries if fold["status"] != "EVALUATED"]
     diagnostic_results = pd.concat(diagnostic_oof, ignore_index=True)
     prediction_results = pd.concat(prediction_oof, ignore_index=True)
     diagnosis_truth = diagnostic_results["diagnosis"].astype(str).to_numpy()
@@ -240,6 +265,9 @@ def evaluate_leave_one_system_out(
     prediction_output = prediction_results["predicted_incident_in_next_60s"].astype(int).to_numpy()
     return {
         "folds": fold_summaries,
+        "evaluated_systems": evaluated_systems,
+        "unevaluated_systems": unevaluated_systems,
+        "complete_system_coverage": not unevaluated_systems and len(evaluated_systems) == len(systems),
         "diagnosis": {
             "evaluation_case_service_rows": int(len(diagnostic_results)),
             "macro_f1_required_classes": float(f1_score(
@@ -272,6 +300,8 @@ def evaluate_leave_one_system_out(
 
 
 def export_candidate(model: RandomForestClassifier, task: str, output: Path) -> str:
+    import onnxruntime as ort
+
     model_path = output / f"{task}_rf_openrca2.onnx"
     onnx_model = convert_sklearn(
         model,
@@ -308,6 +338,7 @@ def main() -> None:
     prediction_parts: list[pd.DataFrame] = []
     skipped: list[dict[str, str]] = []
     diagnosis_excluded: list[dict[str, str]] = []
+    case_coverage: list[dict[str, Any]] = []
     raw_fault_counts: Counter[str] = Counter()
     diagnosis_row_count = 0
     prediction_row_count = 0
@@ -317,6 +348,12 @@ def main() -> None:
             normal, abnormal, detail = download_case_features(case)
         except (ValueError, KeyError, OSError) as error:
             skipped.append({"case": str(case.get("name", "unknown")), "reason": str(error)[:240]})
+            case_coverage.append({
+                "case": str(case.get("name", "unknown")),
+                "system": str(case.get("system", "unknown")),
+                "status": "SKIPPED",
+                "reason": str(error)[:240],
+            })
             continue
         for fault in detail["faults"].values():
             raw_fault_counts[str(fault)] += 1
@@ -327,11 +364,31 @@ def main() -> None:
         elif detail["process_applicable"]:
             diagnosis_parts.extend([normal, abnormal])
             diagnosis_row_count += len(normal) + len(abnormal)
+        case_coverage.append({
+            "case": str(case["name"]),
+            "system": str(case["system"]),
+            "status": "PROCESSED",
+            "normal_windows": int(len(normal)),
+            "abnormal_windows": int(len(abnormal)),
+            "prediction_eligible": bool(len(normal)),
+            "diagnosis_eligible": bool(
+                detail["process_applicable"]
+                and not detail["diagnosis_exclusion"]
+                and len(normal) + len(abnormal) > 0
+            ),
+            "diagnosis_exclusion": detail["diagnosis_exclusion"],
+        })
         if index % 25 == 0 or index == len(cases):
+            processed = [item for item in case_coverage if item["status"] == "PROCESSED"]
             print(json.dumps({
                 "progress_cases": index,
                 "total_cases": len(cases),
-                "feature_cases": len(prediction_parts),
+                "processed_cases": len(processed),
+                "feature_cases_with_windows": sum(
+                    bool(item["normal_windows"] or item["abnormal_windows"]) for item in processed
+                ),
+                "prediction_cases_with_windows": sum(item["prediction_eligible"] for item in processed),
+                "diagnosis_cases_with_windows": sum(item["diagnosis_eligible"] for item in processed),
                 "diagnosis_rows": diagnosis_row_count,
                 "prediction_rows": prediction_row_count,
                 "skipped_cases": len(skipped),
@@ -342,7 +399,8 @@ def main() -> None:
     prediction = pd.concat(prediction_parts, ignore_index=True)
     if diagnosis.empty or prediction.empty:
         raise RuntimeError("no usable labeled OpenRCA telemetry windows were produced")
-    cv = evaluate_leave_one_system_out(diagnosis, prediction)
+    expected_systems = sorted({str(case["system"]) for case in cases})
+    cv = evaluate_leave_one_system_out(diagnosis, prediction, expected_systems=expected_systems)
 
     final_diagnosis = _new_forest(20261122)
     final_diagnosis.fit(_matrix(diagnosis), diagnosis["diagnosis"].astype(str))
@@ -364,10 +422,22 @@ def main() -> None:
         "dataset_revision": REVISION,
         "license": "Apache-2.0 dataset card; underlying testbeds retain upstream licenses",
         "evaluation_protocol": "leave-one-system-out; all cases, windows, and services from a held-out system excluded from training",
-        "systems": sorted(set(diagnosis["system"]) & set(prediction["system"])),
+        "systems": expected_systems,
         "manifest_case_count": len(cases),
-        "feature_case_count": len(prediction["case_name"].unique()),
+        "processed_case_count": sum(item["status"] == "PROCESSED" for item in case_coverage),
+        "feature_case_count": sum(
+            item["status"] == "PROCESSED" and (item["normal_windows"] or item["abnormal_windows"])
+            for item in case_coverage
+        ),
+        "prediction_case_count": int(prediction["case_name"].nunique()),
         "diagnosis_case_count": len(diagnosis["case_name"].unique()),
+        "case_coverage": case_coverage,
+        "system_coverage": {
+            "expected": expected_systems,
+            "evaluated": cv["evaluated_systems"],
+            "unevaluated": cv["unevaluated_systems"],
+            "complete": cv["complete_system_coverage"],
+        },
         "skipped_cases": skipped,
         "diagnosis_excluded_cases": diagnosis_excluded,
         "fault_bucket_mapping": FAULT_BUCKETS,
@@ -410,6 +480,7 @@ def main() -> None:
         "diagnosis_failure_recall": cv["diagnosis"]["failure_recall"],
         "prediction_f1": cv["prediction"]["f1"],
         "unsupported_classes": cv["diagnosis"]["unsupported_required_classes"],
+        "complete_system_coverage": cv["complete_system_coverage"],
         "skipped_cases": len(skipped),
         "acceptance_eligible": False,
     }, indent=2))
