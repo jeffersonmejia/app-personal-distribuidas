@@ -60,7 +60,7 @@ impl InitialAdministratorRepository for PostgresAuthRepository {
         administrator: NewAdministrator,
         correlation_id: Uuid,
     ) -> Result<(), AuthError> {
-        let client = self.client().await?;
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
         let guard = tx
             .query_opt(
@@ -131,7 +131,7 @@ impl RefreshTokenRepository for PostgresAuthRepository {
         expires_at_unix_ms: u64,
         correlation_id: Uuid,
     ) -> Result<(), AuthError> {
-        let client = self.client().await?;
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
         let user = tx
             .query_opt(
@@ -170,7 +170,7 @@ impl RefreshTokenRepository for PostgresAuthRepository {
         replacement_expires_at_unix_ms: u64,
         correlation_id: Uuid,
     ) -> Result<RefreshRotation, AuthError> {
-        let client = self.client().await?;
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
         let hint = tx
             .query_opt(
@@ -258,7 +258,7 @@ impl RefreshTokenRepository for PostgresAuthRepository {
         revoked_at_unix_ms: u64,
         correlation_id: Uuid,
     ) -> Result<(), AuthError> {
-        let client = self.client().await?;
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
         let row = tx
             .query_opt(
@@ -293,6 +293,18 @@ impl RefreshTokenRepository for PostgresAuthRepository {
 
 #[async_trait]
 impl AioPsUserAdministration for PostgresAuthRepository {
+    async fn is_user_active(&self, user_id: Uuid) -> Result<bool, AuthError> {
+        let client = self.client().await?;
+        let row = client
+            .query_opt(
+                "SELECT active FROM aiops.aiops_users WHERE id=$1",
+                &[&user_id],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+        Ok(row.is_some_and(|row| row.get(0)))
+    }
+
     async fn create_user(
         &self,
         user_id: Uuid,
@@ -304,7 +316,7 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         correlation_id: Uuid,
         now_unix_ms: u64,
     ) -> Result<ManagedAioPsUser, AuthError> {
-        let client = self.client().await?;
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
         tx.query_opt(
             "SELECT id FROM aiops.user_admin_mutation_guard WHERE id=1 FOR UPDATE",
@@ -353,7 +365,7 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         correlation_id: Uuid,
         now_unix_ms: u64,
     ) -> Result<ManagedAioPsUser, AuthError> {
-        let client = self.client().await?;
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
         tx.query_opt(
             "SELECT id FROM aiops.user_admin_mutation_guard WHERE id=1 FOR UPDATE",

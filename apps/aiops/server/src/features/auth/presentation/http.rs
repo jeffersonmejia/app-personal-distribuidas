@@ -45,6 +45,8 @@ const CORRELATION_HEADER: &str = "x-correlation-id";
 /// infrastructure ports; handlers never reach into PostgreSQL directly.
 #[async_trait]
 pub trait AuthHttpApi: Send + Sync {
+    async fn is_user_active(&self, user_id: Uuid) -> Result<bool, AuthError>;
+
     async fn bootstrap(
         &self,
         username: &str,
@@ -112,6 +114,10 @@ impl AuthApplicationHttpAdapter {
 
 #[async_trait]
 impl AuthHttpApi for AuthApplicationHttpAdapter {
+    async fn is_user_active(&self, user_id: Uuid) -> Result<bool, AuthError> {
+        self.dependencies.users.is_user_active(user_id).await
+    }
+
     async fn bootstrap(
         &self,
         username: &str,
@@ -218,6 +224,14 @@ pub struct Hs256TokenVerifier {
 }
 
 impl Hs256TokenVerifier {
+    pub fn from_env() -> Result<Self, AuthError> {
+        let path = std::env::var_os("AIOPS_JWT_SIGNING_KEY_FILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(".secrets/aiops-jwt-signing-key"));
+        let issuer = std::env::var("AIOPS_JWT_ISSUER").unwrap_or_else(|_| "aiops".to_owned());
+        Self::from_local_key_file(path, issuer)
+    }
+
     pub fn from_local_key_file(
         path: impl Into<PathBuf>,
         issuer: impl Into<String>,
@@ -238,7 +252,7 @@ impl Hs256TokenVerifier {
             return Err(AuthError::BootstrapUnavailable);
         }
         Ok(Self {
-            key: DecodingKey::from_secret(&key),
+            key: DecodingKey::from_secret(&key).map_err(|_| AuthError::Token)?,
             issuer: issuer.into(),
         })
     }
@@ -639,26 +653,21 @@ pub async fn require_authenticated(
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
-    let user = request
+    let correlation_id = correlation_from_request(&request);
+    let token = request
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .and_then(|token| state.verifier.verify(token).ok());
-    match user {
-        Some(user) => {
-            request.extensions_mut().insert(user);
-            next.run(request).await
-        }
-        None => ApiError::unauthorized(
-            request
-                .headers()
-                .get(CORRELATION_HEADER)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| Uuid::parse_str(value).ok())
-                .unwrap_or_else(Uuid::new_v4),
-        )
-        .into_response(),
+        .and_then(|value| value.strip_prefix("Bearer "));
+    match token {
+        Some(token) => match active_user(&state, token).await {
+            Ok(user) => {
+                request.extensions_mut().insert(user);
+                next.run(request).await
+            }
+            Err(error) => ApiError::from_auth(error, correlation_id).into_response(),
+        },
+        None => ApiError::unauthorized(correlation_id).into_response(),
     }
 }
 
@@ -667,20 +676,31 @@ pub async fn require_admin(
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
-    let user = request
+    let correlation_id = correlation_from_request(&request);
+    let token = request
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .and_then(|token| state.verifier.verify(token).ok());
-    match user {
-        Some(user) if user.role == AioPsRole::Admin => {
-            request.extensions_mut().insert(user);
-            next.run(request).await
-        }
-        Some(_) => ApiError::forbidden(correlation_from_request(&request)).into_response(),
-        None => ApiError::unauthorized(correlation_from_request(&request)).into_response(),
+        .and_then(|value| value.strip_prefix("Bearer "));
+    match token {
+        Some(token) => match active_user(&state, token).await {
+            Ok(user) if user.role == AioPsRole::Admin => {
+                request.extensions_mut().insert(user);
+                next.run(request).await
+            }
+            Ok(_) => ApiError::forbidden(correlation_id).into_response(),
+            Err(error) => ApiError::from_auth(error, correlation_id).into_response(),
+        },
+        None => ApiError::unauthorized(correlation_id).into_response(),
     }
+}
+
+async fn active_user(state: &AuthHttpState, token: &str) -> Result<AuthenticatedUser, AuthError> {
+    let user = state.verifier.verify(token)?;
+    if !state.api.is_user_active(user.id).await? {
+        return Err(AuthError::InvalidCredentials);
+    }
+    Ok(user)
 }
 
 async fn route_not_found() -> Response {

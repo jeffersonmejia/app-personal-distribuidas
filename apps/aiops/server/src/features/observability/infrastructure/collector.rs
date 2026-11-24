@@ -11,9 +11,9 @@ use tokio::{sync::Semaphore, task::JoinHandle, time::MissedTickBehavior};
 use crate::features::observability::{
     application::ports::{TelemetryReadError, TelemetrySnapshotSource},
     domain::{
-        MetricPoint, ObservationState, ServiceNode, TelemetryOverview, TelemetrySnapshot,
-        TelemetryValueError, collection_state, default_service_nodes, default_topology_edges,
-        error_rate, heap_usage_ratio, latency_milliseconds, max_metric, service_state,
+        MetricPoint, ObservationState, TelemetryOverview, TelemetrySnapshot, collection_state,
+        default_service_nodes, default_topology_edges, error_rate, heap_usage_ratio,
+        latency_milliseconds, max_metric, service_state,
     },
 };
 
@@ -573,8 +573,8 @@ fn aggregate_history(series: Vec<RangeSeries>, aggregation: RangeAggregation) ->
 #[cfg(test)]
 mod tests {
     use super::{
-        MetricSample, PrometheusHttpError, RangeSeries, aggregate_history, build_snapshot,
-        parse_range_response, parse_vector_response,
+        MetricSample, PrometheusHttpError, aggregate_history, build_snapshot, parse_range_response,
+        parse_vector_response,
     };
     use crate::features::observability::domain::{
         MetricPoint, ObservationState, default_service_nodes,

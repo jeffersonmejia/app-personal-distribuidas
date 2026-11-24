@@ -1,4 +1,3 @@
-use async_trait::async_trait;
 use uuid::Uuid;
 
 use crate::features::auth::{
@@ -207,6 +206,7 @@ mod tests {
     use crate::features::auth::application::ports::{
         BootstrapSecretVerifier, Clock, InitialAdministratorRepository, PasswordHasher,
     };
+    use async_trait::async_trait;
 
     struct FixedClock(u64);
     impl Clock for FixedClock {

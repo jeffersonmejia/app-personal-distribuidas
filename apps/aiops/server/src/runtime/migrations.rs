@@ -124,7 +124,7 @@ async fn apply_locked(client: &mut Object) -> Result<(), MigrationError> {
             continue;
         }
 
-        let mut transaction = client
+        let transaction = client
             .transaction()
             .await
             .map_err(|_| MigrationError::Storage)?;

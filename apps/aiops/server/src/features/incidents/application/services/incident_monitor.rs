@@ -1,5 +1,3 @@
-use async_trait::async_trait;
-
 use crate::features::incidents::{
     application::ports::{IncidentEventPublisher, IncidentObservationStore},
     domain::{ObservationState, ServiceObservation},
@@ -71,6 +69,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
     use std::sync::{Arc, Mutex};
 
     use uuid::Uuid;

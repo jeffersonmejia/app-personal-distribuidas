@@ -78,6 +78,8 @@ pub trait RefreshTokenValueGenerator: Send + Sync {
 
 #[async_trait]
 pub trait AioPsUserAdministration: Send + Sync {
+    async fn is_user_active(&self, user_id: Uuid) -> Result<bool, AuthError>;
+
     async fn create_user(
         &self,
         user_id: Uuid,

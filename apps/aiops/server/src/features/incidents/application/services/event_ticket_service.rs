@@ -51,6 +51,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
     use std::sync::{Arc, Mutex};
 
     use uuid::Uuid;
@@ -124,15 +125,19 @@ mod tests {
         );
     }
 
-    #[test]
-    fn expired_ticket_is_rejected() {
+    #[tokio::test]
+    async fn expired_ticket_is_rejected() {
         let grants = FakeGrants::default();
         let service = EventTicketService::new(grants, FakeTokens);
         let ticket = service
             .issue(Uuid::from_u128(8), 10_000)
+            .await
             .expect("issue ticket");
         assert_eq!(
-            service.consume(&ticket.ticket, 40_000).expect("consume"),
+            service
+                .consume(&ticket.ticket, 40_000)
+                .await
+                .expect("consume"),
             None
         );
     }

@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use bcrypt::{DEFAULT_COST, hash, verify};
+use bcrypt::{hash, verify};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -109,7 +109,7 @@ impl Hs256AccessTokenIssuer {
             return Err(AuthError::Token);
         }
         Ok(Self {
-            key: EncodingKey::from_secret(key),
+            key: EncodingKey::from_secret(key).map_err(|_| AuthError::Token)?,
             issuer,
         })
     }
@@ -234,10 +234,12 @@ mod tests {
             role: AioPsRole::Admin,
         };
         let token = issuer.issue(&user, 1_700_000_000_000, 900).unwrap();
+        let mut validation = jsonwebtoken::Validation::new(Algorithm::HS256);
+        validation.validate_exp = false;
         let decoded = jsonwebtoken::decode::<DecodedClaims>(
             &token.value,
-            &jsonwebtoken::DecodingKey::from_secret(&[b'a'; 32]),
-            &jsonwebtoken::Validation::new(Algorithm::HS256),
+            &jsonwebtoken::DecodingKey::from_secret(&[b'a'; 32]).unwrap(),
+            &validation,
         )
         .unwrap();
         assert_eq!(decoded.claims.iss, "aiops");
