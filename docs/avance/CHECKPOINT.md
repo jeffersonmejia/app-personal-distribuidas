@@ -2,16 +2,16 @@
 
 Leer al iniciar una sesión después de `requerimientos.md` y todas las etapas 001–006. Revalidar rama, archivos y procesos; este checkpoint orienta y no sustituye evidencia actual.
 
-## Revalidación vigente — 2026-11-23 22:30 -05:00
+## Revalidación vigente — 2026-11-23 22:31 -05:00
 
 Este bloque prevalece sobre los apuntes históricos de sesiones anteriores que aparecen más abajo.
 
-- Worktree principal: `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `dfbcf42` antes de guardar los cambios actuales. Hay cinco commits locales de ML/layout más cambios de trabajo pendientes. La respuesta general de protección no lista `required_pull_request_reviews`, pero la consulta directa del subendpoint aún devuelve `required_approving_review_count: 1`; por tanto el push directo está sujeto a rechazo. Protección activa mantiene force-push y borrado deshabilitados.
+- Worktree principal: `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `19c9db3`. Los siete commits de esta rama ya están publicados en `origin/main`; el push fast-forward `4904b4e..19c9db3` fue aceptado. Tres archivos nuevos de adaptadores Rust aparecieron después de los commits y quedan sin commit para revisar cuando el cambio concurrente esté completo.
 - Etapa 003 sigue EN_PROGRESO 44% (4/9 P0). Métricas RCAEval vigentes siguen bajo metas; ninguna evidencia permite activar modelos.
 - Primer intento integral OpenRCA CPU Standard procesó 455/455 casos en aproximadamente 25 minutos: 274 casos con ventanas, 273 para predicción, 238 para diagnóstico, 201843 filas diagnóstico, 182966 predicción, 0 omitidos y 30 exclusiones diagnósticas. Falló antes de métricas/ONNX con `no leave-one-system-out fold had sufficient training/evaluation classes`; logs locales ignorados en `apps/ml/runs/colab/openrca2-581eba39-run2/attempt1.ipynb`. No es una evaluación válida ni cumple aceptación.
 - `apps/ml/evaluate_openrca2.py` ahora evalúa folds de diagnóstico/predicción de forma independiente, reporta conteos/clases por sistema y guarda manifiesto de cobertura si no hay folds válidos. Regresiones: 14/14 PASS; el validador OpenRCA compila, pero aún no se ejecutó con un manifiesto ONNX real.
 - La sesión Colab `ml` usa CPU Standard y quedó IDLE después de subir el evaluador corregido; la siguiente corrida `openrca2-581eba39-run3` aún no se ha iniciado. No hay métricas OpenRCA finales ni artefactos nuevos descargados.
-- Siguiente acción: guardar cambios vigentes en commits semánticos y probar `git push origin HEAD:main`; si la protección aún exige review, dejar el push rechazado y solicitar que se retire esa regla efectivamente. Después retomar la evaluación OpenRCA cuando corresponda, validar artefactos y mantener umbrales/modelos inelegibles.
+- Siguiente acción: revisar los tres archivos Rust aún no comprometidos y verificar con Cargo cuando esté disponible. La próxima evaluación OpenRCA sigue sin iniciarse; mantener umbrales/modelos inelegibles y no afirmar métricas nuevas.
 
 ## Estado actual
 

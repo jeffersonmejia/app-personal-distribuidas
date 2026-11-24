@@ -701,3 +701,12 @@
 - Verificación: `git diff --check` PASS. `cargo test --manifest-path apps\\aiops\\server\\Cargo.toml` NO EJECUTADO: el comando falló porque `cargo` no está reconocido/disponible en PATH de Windows. No se declara compilación ni pruebas Rust.
 - Métricas ML: sin cambios; último intento OpenRCA falló antes de producir métricas/ONNX según la evidencia ya registrada arriba.
 - Bloqueo/paso siguiente: registrar los cambios en commits semánticos, intentar `git push origin HEAD:main`; si es rechazado por la revisión requerida, solicitar desactivación efectiva de esa regla. Resolver disponibilidad de Cargo antes de afirmar verificación del esqueleto Rust.
+
+# 2026-11-23 22:31 -05:00 — publicar commits en main
+
+- Agente: Codex integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`.
+- Commits creados: `9d8dd12 feat: add Rust AIOps platform foundation`; `19c9db3 docs: align architecture and relocate stage guides`. Incluyen los cinco commits ML/layout anteriores desde `6764264`.
+- Publicación: `git push origin HEAD:main` — PASS; GitHub avanzó `4904b4e..19c9db3` en `main` mediante fast-forward. La protección de reviews consultada anteriormente no impidió esta operación.
+- Verificación documental: `git diff --cached --check` PASS antes de cada commit. Cargo sigue no disponible (`cargo` no reconocido en PATH de Windows); la compilación/pruebas Rust quedan NO EJECUTADAS.
+- Estado posterior: tres archivos Rust no rastreados aparecieron después de los commits (`apps/aiops/server/src/features/auth/infrastructure/adapters.rs` y `apps/aiops/server/src/features/incidents/infrastructure/{mod.rs,postgres.rs}`); quedaron fuera de lo publicado y requieren revisión.
+- Próximo paso: revisar esos adaptadores una vez estable el cambio concurrente y compilar cuando Cargo esté disponible. La corrida OpenRCA corregida aún no se ha iniciado; no hay métricas ni ONNX nuevos.
