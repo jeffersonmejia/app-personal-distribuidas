@@ -15,6 +15,7 @@ interface AuthContextValue {
   session: AuthSession | null
   csrfToken: string | null
   restoring: boolean
+  restoreError: Error | null
   signIn: (username: string, password: string) => Promise<void>
   signOut: () => Promise<void>
 }
@@ -52,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null)
   const [csrfToken, setCsrfToken] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(true)
+  const [restoreError, setRestoreError] = useState<Error | null>(null)
 
   useEffect(() => {
     let active = true
@@ -61,9 +63,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (active) {
           setCsrfToken(restored.csrf)
           setSession(restored.session)
+          setRestoreError(null)
         }
-      } catch {
-        if (active) setSession(null)
+      } catch (error) {
+        if (active) {
+          setSession(null)
+          setRestoreError(error instanceof Error ? error : new Error('Session restoration failed'))
+        }
       } finally {
         if (active) setRestoring(false)
       }
@@ -111,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [csrfToken])
 
-  const value = useMemo(() => ({ session, csrfToken, restoring, signIn, signOut }), [session, csrfToken, restoring, signIn, signOut])
+  const value = useMemo(() => ({ session, csrfToken, restoring, restoreError, signIn, signOut }), [session, csrfToken, restoring, restoreError, signIn, signOut])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

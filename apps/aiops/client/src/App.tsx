@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
 import { AuthProvider, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
+import { getApiErrorMessage } from './shared/ui/ResourceMessage'
 
 const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then((module) => ({ default: module.OverviewPage })))
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
@@ -25,7 +26,7 @@ const loginSlides = [
 ]
 
 function LoginScreen() {
-  const { signIn } = useAuth()
+  const { signIn, restoreError } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -74,8 +75,8 @@ function LoginScreen() {
     try {
       await signIn(username.trim(), password)
       setPassword('')
-    } catch {
-      setError('No se pudo iniciar sesión. Verifica tus credenciales y vuelve a intentar.')
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'login'))
     } finally {
       setSubmitting(false)
     }
@@ -87,7 +88,7 @@ function LoginScreen() {
     <form className="login-form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="username">Usuario</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg><input className="login-input" id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={64} /></span>
       <label htmlFor="password">Contraseña</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2.5" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg><input className="login-input" id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} /></span>
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {(error || restoreError) && <p className="field-error" role="alert">{error || getApiErrorMessage(restoreError)}</p>}
       <button className="button button-primary" disabled={submitting}>{submitting ? 'Validando…' : 'Entrar'}</button>
     </form>
   </section><aside className="login-illustration" aria-label="Resiliencia y continuidad operativa"><div className="login-carousel">
