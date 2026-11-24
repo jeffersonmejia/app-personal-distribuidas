@@ -1,0 +1,105 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use crate::features::auth::domain::{
+    AuthError, AuthenticatedUser, IssuedAccessToken, ManagedAioPsUser, NewAdministrator,
+    RefreshRotation,
+};
+
+pub trait BootstrapSecretVerifier: Send + Sync {
+    fn matches(&self, presented_secret: &str) -> bool;
+}
+
+pub trait PasswordHasher: Send + Sync {
+    fn hash(&self, raw_password: &str) -> Result<String, AuthError>;
+}
+
+#[async_trait]
+pub trait InitialAdministratorRepository: Send + Sync {
+    /// Must atomically reject a second bootstrap, even across concurrent requests.
+    async fn create_if_not_initialized(
+        &self,
+        administrator: NewAdministrator,
+        correlation_id: Uuid,
+    ) -> Result<(), AuthError>;
+}
+
+#[async_trait]
+pub trait UserAuthenticator: Send + Sync {
+    async fn authenticate(
+        &self,
+        username: &str,
+        raw_password: &str,
+    ) -> Result<Option<AuthenticatedUser>, AuthError>;
+}
+
+pub trait AccessTokenIssuer: Send + Sync {
+    fn issue(
+        &self,
+        user: &AuthenticatedUser,
+        issued_at_unix_ms: u64,
+        lifetime_seconds: u64,
+    ) -> Result<IssuedAccessToken, AuthError>;
+}
+
+#[async_trait]
+pub trait RefreshTokenRepository: Send + Sync {
+    async fn create_family(
+        &self,
+        user_id: Uuid,
+        token_hash: &str,
+        issued_at_unix_ms: u64,
+        expires_at_unix_ms: u64,
+        correlation_id: Uuid,
+    ) -> Result<(), AuthError>;
+
+    /// Rotation, replay detection and family revocation must be one atomic storage operation.
+    async fn rotate(
+        &self,
+        current_token_hash: &str,
+        replacement_token_hash: &str,
+        issued_at_unix_ms: u64,
+        replacement_expires_at_unix_ms: u64,
+        correlation_id: Uuid,
+    ) -> Result<RefreshRotation, AuthError>;
+
+    async fn revoke_family(
+        &self,
+        token_hash: &str,
+        revoked_at_unix_ms: u64,
+        correlation_id: Uuid,
+    ) -> Result<(), AuthError>;
+}
+
+pub trait RefreshTokenValueGenerator: Send + Sync {
+    fn generate(&self) -> Result<String, AuthError>;
+    fn hash(&self, raw_token: &str) -> Result<String, AuthError>;
+}
+
+#[async_trait]
+pub trait AioPsUserAdministration: Send + Sync {
+    async fn create_user(
+        &self,
+        user_id: Uuid,
+        username: &str,
+        normalized_username: &str,
+        password_hash: &str,
+        role: crate::features::auth::domain::AioPsRole,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError>;
+
+    /// This operation must lock concurrent mutations and preserve the last active ADMIN atomically.
+    async fn deactivate_user(
+        &self,
+        user_id: Uuid,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError>;
+}
+
+pub trait Clock: Send + Sync {
+    fn now_unix_ms(&self) -> Result<u64, AuthError>;
+}

@@ -1,0 +1,182 @@
+syntax = "proto3";
+
+package aiops.agent.v1;
+
+// Agent connections are outbound, bidirectional streams authenticated by mTLS.
+// The certificate identity must be bound to the registered agent_id by Spring.
+service ControlPlane {
+  rpc Connect(stream AgentMessage) returns (stream ControllerMessage);
+}
+
+message AgentMessage {
+  uint32 protocol_version = 1;
+  string message_id = 2;       // UUID
+  string correlation_id = 3;   // UUID
+  int64 sent_at_unix_ms = 4;
+  oneof body {
+    RegisterRequest register = 10;
+    Heartbeat heartbeat = 11;
+    TelemetryBatch telemetry = 12;
+    CommandAcknowledgement command_acknowledgement = 13;
+    CommandResult command_result = 14;
+    PolicySyncRequest policy_sync_request = 15;
+  }
+}
+
+message ControllerMessage {
+  uint32 protocol_version = 1;
+  string message_id = 2;       // UUID
+  string correlation_id = 3;   // UUID
+  int64 sent_at_unix_ms = 4;
+  oneof body {
+    RegisterResponse register_response = 10;
+    HeartbeatAcknowledgement heartbeat_acknowledgement = 11;
+    SignedCommand signed_command = 12;
+    PolicySnapshot policy_snapshot = 13;
+    ControllerAcknowledgement acknowledgement = 14;
+  }
+}
+
+message RegisterRequest {
+  string agent_id = 1;          // UUID; must match the verified mTLS identity
+  string agent_version = 2;
+  repeated AgentCapability capabilities = 3;
+  string local_policy_digest = 4; // lowercase hex SHA-256, empty if no policy
+}
+
+message RegisterResponse {
+  bool accepted = 1;
+  string reason_code = 2;       // stable code only; never a stack trace
+  uint32 heartbeat_interval_seconds = 3;
+}
+
+message Heartbeat {
+  string agent_id = 1;
+  uint64 uptime_seconds = 2;
+  uint64 durable_queue_depth = 3;
+  uint64 process_rss_bytes = 4;
+  string agent_version = 5;
+}
+
+message HeartbeatAcknowledgement {
+  uint32 heartbeat_interval_seconds = 1;
+}
+
+message TelemetryBatch {
+  string agent_id = 1;
+  repeated TelemetryPoint points = 2;
+}
+
+message TelemetryPoint {
+  string target_id = 1; // stable allowlisted UUID, not a caller-provided name
+  AgentMetric metric = 2;
+  double value = 3;
+  int64 observed_at_unix_ms = 4;
+}
+
+message SignedCommand {
+  uint32 protocol_version = 1;
+  string command_id = 2;
+  string agent_id = 3;
+  string target_id = 4;
+  RecoveryAction action = 5;
+  string incident_id = 6;
+  string correlation_id = 7;
+  int64 issued_at_unix_ms = 8;
+  int64 expires_at_unix_ms = 9;
+  uint64 policy_version = 10;
+  bytes policy_sha256 = 11; // exactly 32 bytes
+  string key_id = 12;
+  bytes signature = 13;     // Ed25519, exactly 64 bytes
+}
+
+// Signature bytes do not cover Protobuf wire encoding. They use the v1
+// fixed-width canonical layout implemented in apps/aiops/server/src/features/agents/commands/domain/command.rs:
+// domain `AIOPS_COMMAND\0`, u16 BE version, UUID bytes for command/agent/target,
+// u8 action, UUID bytes for incident/correlation, three u64 BE timestamps/version,
+// 32-byte policy digest, then u16 BE key-id byte length and ASCII key-id bytes.
+message CommandAcknowledgement {
+  string agent_id = 1;
+  string command_id = 2;
+  CommandState state = 3; // ACCEPTED or REJECTED only
+  string reason_code = 4;
+  int64 changed_at_unix_ms = 5;
+}
+
+message CommandResult {
+  string agent_id = 1;
+  string command_id = 2;
+  string target_id = 3;
+  string incident_id = 4;
+  string correlation_id = 5;
+  CommandState state = 6;
+  string reason_code = 7; // sanitized stable code; no free-form shell/error text
+  int64 started_at_unix_ms = 8;
+  int64 finished_at_unix_ms = 9;
+}
+
+message PolicySyncRequest {
+  string agent_id = 1;
+  uint64 current_policy_version = 2;
+  bytes current_policy_sha256 = 3;
+}
+
+// The policy digest is SHA-256 over canonical policy v1 bytes. Canonical bytes
+// are `AIOPS_POLICY\0`, u16 BE protocol version, u64 BE policy version, u64 BE
+// valid-from and expiry times, u16 BE key-id byte length + ASCII key-id, u32 BE
+// target count, then targets sorted by raw 16-byte UUID; each target is its
+// 16-byte UUID, u16 BE action count, and sorted u8 action codes. The Ed25519
+// signature covers these canonical bytes, never the Protobuf wire encoding.
+message PolicySnapshot {
+  uint32 protocol_version = 1;
+  uint64 version = 2;
+  int64 valid_from_unix_ms = 3;
+  int64 expires_at_unix_ms = 4;
+  repeated ApprovedTarget approved_targets = 5;
+  string key_id = 6;
+  bytes signature = 7;
+  bytes policy_sha256 = 8; // exactly 32 bytes
+}
+
+message ApprovedTarget {
+  string target_id = 1;
+  repeated RecoveryAction actions = 2;
+}
+
+message ControllerAcknowledgement {
+  string message_id = 1;
+  string reason_code = 2;
+}
+
+enum RecoveryAction {
+  RECOVERY_ACTION_UNSPECIFIED = 0;
+  RECOVERY_ACTION_INSPECT = 1;
+  RECOVERY_ACTION_HEALTH_CHECK = 2;
+  RECOVERY_ACTION_RESTART_APPROVED_CONTAINER = 3;
+}
+
+enum CommandState {
+  COMMAND_STATE_UNSPECIFIED = 0;
+  COMMAND_STATE_RECEIVED = 1;
+  COMMAND_STATE_REJECTED = 2;
+  COMMAND_STATE_ACCEPTED = 3;
+  COMMAND_STATE_RUNNING = 4;
+  COMMAND_STATE_SUCCEEDED = 5;
+  COMMAND_STATE_FAILED = 6;
+  COMMAND_STATE_UNKNOWN = 7;
+}
+
+enum AgentCapability {
+  AGENT_CAPABILITY_UNSPECIFIED = 0;
+  AGENT_CAPABILITY_INSPECT = 1;
+  AGENT_CAPABILITY_HEALTH_CHECK = 2;
+  AGENT_CAPABILITY_RESTART_APPROVED_CONTAINER = 3;
+}
+
+enum AgentMetric {
+  AGENT_METRIC_UNSPECIFIED = 0;
+  AGENT_METRIC_CPU_USAGE_RATIO = 1;
+  AGENT_METRIC_MEMORY_USAGE_BYTES = 2;
+  AGENT_METRIC_CONTAINER_UP = 3;
+  AGENT_METRIC_HEALTHY = 4;
+}

@@ -1,0 +1,7 @@
+# Replace with a unique UUID generated during secure agent enrollment.
+agent_id = "00000000-0000-0000-0000-000000000000"
+state_database = "./state/agent.sqlite3"
+max_pending_commands = 256
+max_concurrent_commands = 1
+max_command_ttl_seconds = 60
+max_clock_skew_seconds = 30
