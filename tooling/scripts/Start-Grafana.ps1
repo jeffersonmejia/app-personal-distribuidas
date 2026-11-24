@@ -20,7 +20,8 @@ if (-not (Test-Path -LiteralPath $GrafanaExecutable -PathType Leaf)) {
 $executable = (Resolve-Path -LiteralPath $GrafanaExecutable).Path
 $binDirectory = Split-Path -Parent $executable
 $grafanaHome = Split-Path -Parent $binDirectory
-$dashboardFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'observabilidad\grafana\aiops-overview.json'
+$repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+$dashboardFile = Join-Path $repositoryRoot 'infra\observabilidad\grafana\aiops-overview.json'
 if (-not (Test-Path -LiteralPath $dashboardFile -PathType Leaf)) {
     throw "Grafana dashboard not found: $dashboardFile"
 }

@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $secretDir = Join-Path $root '.secrets'
 $required = @('auth-db-password', 'laboratory-auth-bootstrap-key', 'laboratory-auth-private-key.pem', 'laboratory-auth-public-key.pem')
 foreach ($name in $required) {

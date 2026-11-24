@@ -17,4 +17,4 @@ test-results/
 *.log
 __pycache__/
 AGENTS.md
-ml-runs/
+/apps/ml/runs/

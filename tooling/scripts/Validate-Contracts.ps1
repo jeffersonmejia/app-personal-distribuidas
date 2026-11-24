@@ -2,10 +2,10 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $contractRoots = @(
-    (Join-Path $repositoryRoot 'aiops\contracts'),
-    (Join-Path $repositoryRoot 'laboratorio')
+    (Join-Path $repositoryRoot 'apps\aiops\contracts'),
+    (Join-Path $repositoryRoot 'apps\laboratorio')
 )
 $openApiPaths = @(Get-ChildItem -LiteralPath $contractRoots -Filter '*.yaml' -File -Recurse |
     Select-Object -ExpandProperty FullName)

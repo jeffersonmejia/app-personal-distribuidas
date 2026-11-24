@@ -4,24 +4,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $environmentFile = Join-Path $repositoryRoot '.env'
 $secretDirectory = Join-Path $repositoryRoot '.secrets'
-$requiredSecrets = @(
-    'aiops-bootstrap-password',
-    'aiops-app-password',
-    'laboratory-bootstrap-password',
-    'auth-db-password',
-    'products-db-password',
-    'orders-db-password',
-    'laboratory-auth-public-key.pem'
-)
-if (-not (Test-Path -LiteralPath $environmentFile)) {
-    throw 'Missing .env. Run scripts/Initialize-LocalSecrets.ps1 first.'
-}
-foreach ($secretName in $requiredSecrets) {
-    if (-not (Test-Path -LiteralPath (Join-Path $secretDirectory $secretName))) {
-        throw "Missing local secret file '$secretName'. Run scripts/Initialize-LocalSecrets.ps1 first."
+foreach ($requiredPath in @($environmentFile,
+        (Join-Path $secretDirectory 'orders-db-password'),
+        (Join-Path $secretDirectory 'laboratory-auth-public-key.pem'))) {
+    if (-not (Test-Path -LiteralPath $requiredPath)) {
+        throw "Missing required local configuration '$requiredPath'. Run tooling/scripts/Initialize-LocalSecrets.ps1 first."
     }
 }
 
@@ -48,14 +38,14 @@ if ($PostgresPort -lt 1024 -or $PostgresPort -gt 65535) {
     throw 'PostgresPort must be between 1024 and 65535.'
 }
 $env:LAB_POSTGRES_PORT = "$PostgresPort"
-$env:LAB_PRODUCTS_SERVER_ADDRESS = if ([string]::IsNullOrWhiteSpace($env:LAB_PRODUCTS_SERVER_ADDRESS)) {
+$env:LAB_ORDERS_SERVER_ADDRESS = if ([string]::IsNullOrWhiteSpace($env:LAB_ORDERS_SERVER_ADDRESS)) {
     '127.0.0.1'
-} else { $env:LAB_PRODUCTS_SERVER_ADDRESS }
-$env:LAB_PRODUCTS_DB_URL = "jdbc:postgresql://127.0.0.1:$PostgresPort/products_db?connectTimeout=3&socketTimeout=5"
-$env:LAB_PRODUCTS_DB_USERNAME = 'products_service'
-$env:LAB_PRODUCTS_DB_PASSWORD = [System.IO.File]::ReadAllText(
-    (Join-Path $secretDirectory 'products-db-password')).Trim()
-$env:LAB_PRODUCTS_JWT_PUBLIC_KEY_FILE = Join-Path $secretDirectory 'laboratory-auth-public-key.pem'
+} else { $env:LAB_ORDERS_SERVER_ADDRESS }
+$env:LAB_ORDERS_DB_URL = "jdbc:postgresql://127.0.0.1:$PostgresPort/orders_db?connectTimeout=3&socketTimeout=5"
+$env:LAB_ORDERS_DB_USERNAME = 'orders_service'
+$env:LAB_ORDERS_DB_PASSWORD = [System.IO.File]::ReadAllText(
+    (Join-Path $secretDirectory 'orders-db-password')).Trim()
+$env:LAB_ORDERS_JWT_PUBLIC_KEY_FILE = Join-Path $secretDirectory 'laboratory-auth-public-key.pem'
 
 Push-Location $repositoryRoot
 try {
@@ -63,8 +53,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose configuration is invalid.' }
     docker compose --env-file $environmentFile --file compose.yaml up -d --wait laboratory-postgres
     if ($LASTEXITCODE -ne 0) { throw 'Laboratory PostgreSQL did not become healthy.' }
-    .\mvnw.cmd -pl laboratorio\productos spring-boot:run
-    if ($LASTEXITCODE -ne 0) { throw 'Laboratory Products failed to start.' }
+    .\mvnw.cmd -pl apps\laboratorio\pedidos spring-boot:run
+    if ($LASTEXITCODE -ne 0) { throw 'Laboratory Orders failed to start.' }
 }
 finally {
     Pop-Location

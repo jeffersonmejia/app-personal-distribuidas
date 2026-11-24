@@ -2,7 +2,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $environmentFile = Join-Path $repositoryRoot '.env'
 if ([string]::IsNullOrWhiteSpace($env:COMPOSE_PROJECT_NAME)) {
     $worktreeProjectName = (Split-Path -Leaf $repositoryRoot).ToLowerInvariant() -replace '[^a-z0-9_-]+', '-'
@@ -28,7 +28,7 @@ if (-not (Test-Path -LiteralPath $environmentFile) -or
     -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-bootstrap-password')) -or
     -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-jwt-signing-key')) -or
     -not (Test-Path -LiteralPath (Join-Path $repositoryRoot '.secrets\aiops-app-password'))) {
-    throw 'Missing .env. Run scripts/Initialize-LocalSecrets.ps1 first.'
+    throw 'Missing .env. Run tooling/scripts/Initialize-LocalSecrets.ps1 first.'
 }
 
 foreach ($line in Get-Content -LiteralPath $environmentFile) {
@@ -56,7 +56,7 @@ try {
     docker compose --env-file $environmentFile --file compose.yaml up -d --wait aiops-postgres laboratory-postgres
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not become healthy.' }
 
-    .\mvnw.cmd -pl aiops\app spring-boot:run
+    .\mvnw.cmd -pl apps\aiops\app spring-boot:run
     if ($LASTEXITCODE -ne 0) { throw 'AIOps failed to start.' }
 }
 finally {

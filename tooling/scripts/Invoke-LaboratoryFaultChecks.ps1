@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $secretDir = Join-Path $root '.secrets'
 $passwordPath = Join-Path $secretDir 'laboratory-bootstrap-password'
 $evaluationKeyPath = Join-Path $secretDir 'products-evaluation-key'

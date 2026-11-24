@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $secretDir = Join-Path $root '.secrets'
 $secrets = @(
     'auth-db-password', 'products-db-password', 'orders-db-password',
@@ -39,7 +39,7 @@ if ($LASTEXITCODE -ne 0 -or $security -notmatch 'rootless') {
 }
 $repositoryPath = (& wsl.exe -d $WslDistribution -- wslpath -a $root.Replace('\', '/')).Trim()
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($repositoryPath)) { throw 'Could not map repository into WSL.' }
-$scriptPath = "$repositoryPath/scripts/deploy-laboratory-rootless.sh"
+$scriptPath = "$repositoryPath/tooling/scripts/deploy-laboratory-rootless.sh"
 $bash = @'
 set -euo pipefail
 secret_dir="$1/.secrets"
@@ -107,7 +107,7 @@ done
 docker ps --filter name=laboratory- --format 'table {{.Names}}\t{{.Status}}'
 '@
 $bash = $bash.Replace('127.0.0.1:55436', "127.0.0.1:$PostgresPort")
-$bashPath = "$repositoryPath/scripts/deploy-laboratory-rootless.sh"
+$bashPath = "$repositoryPath/tooling/scripts/deploy-laboratory-rootless.sh"
 $temporaryBash = Join-Path $env:TEMP 'deploy-laboratory-rootless.sh'
 [System.IO.File]::WriteAllText(
     $temporaryBash,

@@ -2,7 +2,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $secretDirectory = Join-Path $repositoryRoot '.secrets'
 $environmentFile = Join-Path $repositoryRoot '.env'
 

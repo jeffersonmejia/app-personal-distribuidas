@@ -2,7 +2,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $environmentFile = Join-Path $repositoryRoot '.env'
 $secretDirectory = Join-Path $repositoryRoot '.secrets'
 $requiredSecrets = @(
@@ -15,11 +15,11 @@ $requiredSecrets = @(
     'laboratory-auth-public-key.pem'
 )
 if (-not (Test-Path -LiteralPath $environmentFile)) {
-    throw 'Missing .env. Run scripts/Initialize-LocalSecrets.ps1 first.'
+    throw 'Missing .env. Run tooling/scripts/Initialize-LocalSecrets.ps1 first.'
 }
 foreach ($secretName in $requiredSecrets) {
     if (-not (Test-Path -LiteralPath (Join-Path $secretDirectory $secretName))) {
-        throw "Missing local secret file '$secretName'. Run scripts/Initialize-LocalSecrets.ps1 first."
+        throw "Missing local secret file '$secretName'. Run tooling/scripts/Initialize-LocalSecrets.ps1 first."
     }
 }
 
@@ -44,7 +44,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose configuration is invalid.' }
     docker compose --env-file $environmentFile --file compose.yaml up -d --wait laboratory-postgres
     if ($LASTEXITCODE -ne 0) { throw 'Laboratory PostgreSQL did not become healthy.' }
-    .\mvnw.cmd -pl laboratorio\auth spring-boot:run
+    .\mvnw.cmd -pl apps\laboratorio\auth spring-boot:run
     if ($LASTEXITCODE -ne 0) { throw 'Laboratory Auth failed to start.' }
 }
 finally {

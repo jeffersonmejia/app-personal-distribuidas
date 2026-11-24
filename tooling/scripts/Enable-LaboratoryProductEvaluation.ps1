@@ -2,7 +2,7 @@
 param([string]$WslDistribution = 'Ubuntu')
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $secretDir = Join-Path $root '.secrets'
 $required = @('products-db-password', 'laboratory-auth-public-key.pem')
 foreach ($name in $required) {

@@ -4,7 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $imageSpecs = @(
     @{ Module = 'auth'; Image = 'app-personal-distribuidas/laboratory-auth:local' },
     @{ Module = 'productos'; Image = 'app-personal-distribuidas/laboratory-products:local' },
@@ -17,18 +17,18 @@ if ($LASTEXITCODE -ne 0 -or ($rootlessOptions -join "`n") -notmatch 'rootless') 
 }
 
 foreach ($spec in $imageSpecs) {
-    $servicePath = Join-Path $repositoryRoot "laboratorio\$($spec.Module)"
+    $servicePath = Join-Path $repositoryRoot "apps\laboratorio\$($spec.Module)"
     $jar = Get-ChildItem -LiteralPath (Join-Path $servicePath 'target') -Filter '*.jar' |
         Where-Object { $_.Name -notlike '*.jar.original' } |
         Select-Object -First 1
     if (-not $jar) {
-        throw "Missing packaged JAR for laboratorio/$($spec.Module). Run .\mvnw.cmd -q -pl laboratorio\$($spec.Module) -am package first."
+        throw "Missing packaged JAR for apps/laboratorio/$($spec.Module). Run .\mvnw.cmd -q -pl apps\laboratorio\$($spec.Module) -am package first."
     }
 
     $wslpathInput = $servicePath.Replace('\', '/')
     $linuxServicePath = (& wsl.exe -d $WslDistribution -- wslpath -a $wslpathInput | Select-Object -Last 1).Trim()
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($linuxServicePath)) {
-        throw "Could not map the laboratorio/$($spec.Module) build context into WSL."
+        throw "Could not map the apps/laboratorio/$($spec.Module) build context into WSL."
     }
 
     & wsl.exe -d $WslDistribution -- docker build `

@@ -26,9 +26,9 @@
     </properties>
 
     <modules>
-        <module>aiops/app</module>
-        <module>laboratorio/auth</module>
-        <module>laboratorio/productos</module>
-        <module>laboratorio/pedidos</module>
+        <module>apps/aiops/app</module>
+        <module>apps/laboratorio/auth</module>
+        <module>apps/laboratorio/productos</module>
+        <module>apps/laboratorio/pedidos</module>
     </modules>
 </project>
