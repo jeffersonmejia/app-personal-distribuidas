@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
 import { AuthProvider, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
@@ -113,8 +113,23 @@ function LoadingScreen({ label }: { label: string }) {
   </main>
 }
 
+function NotFoundScreen() {
+  return <main className="not-found-screen">
+    <section className="not-found-content" aria-labelledby="not-found-title">
+      <p className="not-found-code">404</p>
+      <h1 id="not-found-title">Página no encontrada</h1>
+      <p>La dirección que abriste no corresponde a una página de SRAP.</p>
+      <Link className="button button-primary" to="/">Volver al inicio</Link>
+    </section>
+  </main>
+}
+
 function AuthenticatedRoutes() {
   const { session, restoring } = useAuth()
+  const { pathname } = useLocation()
+  const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  const knownPath = ['/', '/services', '/incidents', '/ai', '/settings'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  if (!knownPath) return <NotFoundScreen />
   if (restoring) return <LoadingScreen label="Verificando sesión…" />
   if (!session) return <LoginScreen />
   return <LiveEventsProvider><Suspense fallback={<LoadingScreen label="Cargando sección…" />}><Routes>
@@ -125,7 +140,7 @@ function AuthenticatedRoutes() {
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
       <Route path="ai" element={<IntelligencePage />} />
       <Route path="settings" element={<SettingsPage />} />
-      <Route path="*" element={<section className="empty-state"><h2>Página no encontrada</h2><Navigate to="/" replace /></section>} />
+      <Route path="*" element={<NotFoundScreen />} />
     </Route>
   </Routes></Suspense></LiveEventsProvider>
 }

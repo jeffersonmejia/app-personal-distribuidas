@@ -49,6 +49,12 @@
 .chart-empty { min-height: 7rem; display: grid; align-items: center; color: var(--md-sys-color-on-surface-variant); font-size: 0.82rem; }
 .data-limit { margin: 0; padding: 0.8rem 1rem; border-left: 0.2rem solid var(--md-sys-color-secondary); border-radius: 0 0.75rem 0.75rem 0; background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface-variant); font-size: 0.82rem; line-height: 1.5; }
 .notice, .empty-state { display: grid; gap: 0.75rem; padding: 1.2rem; border: 1px dashed var(--md-sys-color-outline); border-radius: 1rem; color: var(--md-sys-color-on-surface-variant); }
+.not-found-screen { display: grid; min-height: 100vh; min-height: 100dvh; place-items: center; padding: 2rem; background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); }
+.not-found-content { display: grid; justify-items: center; width: min(100%, 30rem); gap: 0.8rem; text-align: center; }
+.not-found-code { margin: 0; color: var(--md-sys-color-primary); font-size: clamp(4rem, 14vw, 7rem); font-weight: 700; letter-spacing: -0.06em; line-height: 1; }
+.not-found-content h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2rem); }
+.not-found-content > p:not(.not-found-code) { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: 1rem; line-height: 1.5; }
+.not-found-content .button { width: fit-content; margin-top: 0.4rem; text-decoration: none; }
 .notice-error { border-style: solid; border-color: color-mix(in srgb, var(--md-sys-color-error) 45%, var(--md-sys-color-outline-variant)); }
 .notice p { margin: 0; overflow-wrap: anywhere; }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: 0.55rem 0.95rem; border: 0; border-radius: 999px; cursor: pointer; font-weight: 700; text-decoration: none; }
