@@ -2,7 +2,19 @@
 
 Leer al iniciar una sesión después de `requerimientos.md` y todas las etapas 001–006. Revalidar rama, archivos y procesos; este checkpoint orienta y no sustituye evidencia actual.
 
-## Revalidación vigente — 2026-11-23 22:31 -05:00
+## Revalidación vigente — 2026-11-24 09:39:34 -05:00
+
+Este bloque prevalece sobre los apuntes históricos de sesiones anteriores que aparecen más abajo.
+
+- Worktree principal `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`. El runtime Rust se guardó en `c3d45f5abbda5637aa944b629fa84f68b3fb3bce`; el registro documental en `203c914`. `origin/main` sigue en `9cd392a7955ab2e6d940d08921b229f6395aa56d`; ninguno se publicó. El cambio concurrente en `README.md` se dejó intacto.
+- El usuario pidió continuar la migración Rust y dejar el entrenamiento de IA para otro chat. No se inició entrenamiento ni evaluación, no se actualizaron métricas ML y no se habilitó recuperación. Etapa 003 sigue EN_PROGRESO 44% (4/9); ese porcentaje no mide la migración Rust. No existe un porcentaje de migración calculado.
+- Revisión Cargo: `cargo fmt --manifest-path apps/aiops/server/Cargo.toml --check` PASS; `cargo test --manifest-path apps/aiops/server/Cargo.toml` PASS (72/72 pruebas, 0 fallidas); `tooling/scripts/Validate-Contracts.ps1` PASS (6 contratos); `git diff --check` PASS. Cargo advierte dependencias sin uso `prost`, `tonic` y `tower-http`; revisar su necesidad antes de ampliar el runtime. Las incompatibilidades previas de `jsonwebtoken`, transacciones async y fakes async quedaron corregidas. Durante la integración, una compilación intermedia falló por usar el campo inexistente `Config.pg`; se cambió a `Config.options` y la corrida final pasó.
+- El runtime Rust quedó en el commit local `c3d45f5abbda5637aa944b629fa84f68b3fb3bce`: binario `aiops-server`, composición HTTP, pool PostgreSQL, migraciones V1–V4 y rutas existentes para auth, observabilidad, inteligencia (modelos inactivos/UNKNOWN), incidentes y WebSocket; incluye `Start-AIOps-Rust.ps1` y ajustes al bootstrap local. Auth consulta estado activo por solicitud protegida y falla cerrado ante error DB; el pool parametriza timeouts SQL y valida host/puerto/usuario/base. El script deriva proyecto Compose por worktree/rama. Commit local, aún sin publicar; falta validar el runtime real.
+- Revalidación del entorno: no hay listener en 55432/55440/8080/9090. `docker ps` falló porque Docker Desktop Engine no estaba disponible (`dockerDesktopLinuxEngine` no encontrado); tampoco está instalado/activo el servicio local de Docker Desktop observado. Variables AIOps no estaban cargadas en la sesión actual; el script de arranque debe cargar `.env`. Por esta causa no se inició la API Rust, no se aplicaron migraciones y no se verificaron rutas/contratos en runtime real.
+- Sin procesos Cargo activos al revisar. No se tocaron servicios ni contenedores. AIOps Java permanece sin retirar; el estado de etapa 003/004 no cambia.
+- Próxima acción: iniciar Docker Desktop, arrancar PostgreSQL aislado y ejecutar `tooling/scripts/Start-AIOps-Rust.ps1`; validar migraciones, REST/WS y auth/revocación con pruebas de integración. Revisar/justificar dependencias sin uso. Mantener modelos inelegibles y no ejecutar entrenamiento en esta conversación. El porcentaje de etapa 003 sigue en 44%; el porcentaje de migración Rust no está definido.
+
+## Revalidación histórica — 2026-11-23 22:31 -05:00
 
 Este bloque prevalece sobre los apuntes históricos de sesiones anteriores que aparecen más abajo.
 
