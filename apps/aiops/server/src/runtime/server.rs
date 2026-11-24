@@ -62,6 +62,7 @@ use crate::features::{
         domain::ObservationState,
         infrastructure::{
             collector::{PrometheusHttpAdapter, PrometheusHttpConfig},
+            exporter::{PrometheusMetrics, observe_request, router as prometheus_exporter_router},
             prometheus::PrometheusEndpoint,
         },
         presentation::router as observability_router,
@@ -167,6 +168,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     .map_err(|_| "AIOps Prometheus collector configuration is invalid")?;
     let telemetry_source = Arc::new(collector.clone());
     let _collector_task = collector.start_polling();
+    let runtime_metrics = Arc::new(
+        PrometheusMetrics::new()
+            .map_err(|_| "AIOps Prometheus exporter configuration is invalid")?,
+    );
+    runtime_metrics.start_system_metrics();
 
     let ticket_grants = InMemoryEventTicketGrantStore::default();
     let tickets = Arc::new(EventTicketService::new(
@@ -209,6 +215,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let app =
         Router::new()
+            .merge(prometheus_exporter_router(runtime_metrics.clone()))
             .nest("/api/v1/auth", auth_router(auth_state.clone()))
             .merge(protected_incidents)
             .merge(protected_intelligence)
@@ -223,6 +230,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .layer(middleware::from_fn_with_state(
                 Arc::new(origins.into_iter().collect::<HashSet<_>>()),
                 cors,
+            ))
+            .layer(middleware::from_fn_with_state(
+                runtime_metrics,
+                observe_request,
             ))
             .layer(middleware::from_fn(security_headers));
 
