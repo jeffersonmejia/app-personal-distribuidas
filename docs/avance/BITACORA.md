@@ -763,3 +763,12 @@
 - Límites observados: el colector produjo `Prometheus snapshot collection failed` porque Prometheus no se inició; el backend siguió disponible. `cargo fmt`, 72 pruebas y validación de seis contratos estaban PASS en la revalidación previa; no se repitieron en esta sesión. `git diff --check` PASS.
 - Recursos: permanece activo el proceso de `Start-AIOps-Rust.ps1` en 8080 y el Compose aislado del worktree en 55440; no se modificaron/pararon contenedores de otros proyectos. README concurrente queda intacto y sin stage.
 - Estado: etapa 003 EN_PROGRESO 44% (4/9 P0); migración Rust sin porcentaje definido, AIOps Java sigue presente. Siguiente acción: iniciar Prometheus, verificar scrape del colector, resolver/justificar dependencias no usadas y seguir la comparación de contratos/paridad. Commit documental `26936f3 docs: record Rust runtime verification`.
+
+# 2026-11-24 10:07:05 -05:00 — verificar scrape Prometheus contra Rust
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`.
+- Etapa/requerimiento: 003 P0 observabilidad y seguimiento de paridad de AIOps Java→Rust.
+- Comando: `tooling/scripts/Start-Prometheus.ps1 -PrometheusExecutable <Prometheus 3.16.0 local> -AioPsPort 8080` — PASS, Prometheus escucha en `127.0.0.1:9090`; API Rust y PostgreSQL del worktree se mantienen en `127.0.0.1:8080` y `127.0.0.1:55440`.
+- Resultado: `/api/v1/targets` marca `aiops-app` DOWN; `lastError=server returned HTTP status code 404 Not Found` para `http://127.0.0.1:8080/actuator/prometheus`; PromQL `up{job="aiops-app"}` devuelve 0. Rust no expone todavía un endpoint de métricas Prometheus. Esto prueba una diferencia funcional frente al AIOps Java/Actuator.
+- Decisión operativa: conservar el módulo Java de AIOps hasta implementar y verificar exposición Prometheus compatible y la paridad restante de contratos/capacidades. Stage 003 permanece EN_PROGRESO 44% (4/9); no se calcula porcentaje de migración Rust. No se inició ML ni recuperación.
+- Estado: API Rust, PostgreSQL aislado y Prometheus permanecen activos. `README.md` concurrente sigue intacto y sin stage. `git diff --check` PASS. Registro guardado en commit `214f154 docs: record Rust Prometheus scrape gap`. Siguiente acción: diseñar e implementar métricas de runtime/exporter en Rust sin reemplazar datos ausentes por valores saludables; probar `aiops-app` UP y actualizar evidencia.
