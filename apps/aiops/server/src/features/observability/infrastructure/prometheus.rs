@@ -3,7 +3,8 @@ use std::fmt;
 const DEFAULT_PROMETHEUS_URL: &str = "http://127.0.0.1:9090";
 const APPLICATION_SELECTOR: &str =
     "application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"";
-const JOB_SELECTOR: &str = "job=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"";
+const JOB_SELECTOR: &str =
+    "job=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PrometheusConfigError {
@@ -17,7 +18,9 @@ impl fmt::Display for PrometheusConfigError {
             Self::EndpointNotAllowlisted => {
                 f.write_str("Prometheus endpoint must be local at 127.0.0.1:9090")
             }
-            Self::InvalidRange => f.write_str("Prometheus range and step must be positive and ordered"),
+            Self::InvalidRange => {
+                f.write_str("Prometheus range and step must be positive and ordered")
+            }
         }
     }
 }
@@ -129,8 +132,9 @@ pub enum RangeMetric {
 impl RangeMetric {
     pub fn expression(self) -> String {
         match self {
-            Self::RequestsPerSecondByApplication => InstantMetric::RequestsPerSecondByApplication
-                .expression(),
+            Self::RequestsPerSecondByApplication => {
+                InstantMetric::RequestsPerSecondByApplication.expression()
+            }
             Self::ServerErrorRate => {
                 let total = format!(
                     "sum(rate(http_server_requests_seconds_count{{{APPLICATION_SELECTOR}}}[1m]))"
@@ -138,11 +142,11 @@ impl RangeMetric {
                 let errors = format!(
                     "sum(rate(http_server_requests_seconds_count{{{APPLICATION_SELECTOR},status=~\"5..\"}}[1m]))"
                 );
-                format!("(({errors} or vector(0)) / clamp_min({total}, 1e-9)) and on() ({total} > 0)")
+                format!(
+                    "(({errors} or vector(0)) / clamp_min({total}, 1e-9)) and on() ({total} > 0)"
+                )
             }
-            Self::Latency(quantile) => {
-                InstantMetric::LatencyByApplication(quantile).expression()
-            }
+            Self::Latency(quantile) => InstantMetric::LatencyByApplication(quantile).expression(),
         }
     }
 
@@ -174,10 +178,7 @@ impl RangeWindow {
         end_unix_seconds: i64,
         step_seconds: u64,
     ) -> Result<Self, PrometheusConfigError> {
-        if start_unix_seconds < 0
-            || end_unix_seconds <= start_unix_seconds
-            || step_seconds == 0
-        {
+        if start_unix_seconds < 0 || end_unix_seconds <= start_unix_seconds || step_seconds == 0 {
             return Err(PrometheusConfigError::InvalidRange);
         }
         Ok(Self {
@@ -198,7 +199,10 @@ impl PrometheusOperation {
     pub fn path_and_query(self) -> String {
         match self {
             Self::Instant(metric) => {
-                format!("/api/v1/query?query={}", percent_encode(&metric.expression()))
+                format!(
+                    "/api/v1/query?query={}",
+                    percent_encode(&metric.expression())
+                )
             }
             Self::Range(metric, window) => format!(
                 "/api/v1/query_range?query={}&start={}&end={}&step={}s",
@@ -234,7 +238,9 @@ mod tests {
     #[test]
     fn only_accepts_the_existing_local_prometheus_allowlist() {
         assert_eq!(
-            PrometheusEndpoint::new("http://127.0.0.1:9090").unwrap().as_str(),
+            PrometheusEndpoint::new("http://127.0.0.1:9090")
+                .unwrap()
+                .as_str(),
             "http://127.0.0.1:9090"
         );
         assert!(PrometheusEndpoint::new("http://127.0.0.1:9090/").is_ok());
@@ -266,22 +272,25 @@ mod tests {
             InstantMetric::LatencyByApplication(LatencyQuantile::P95).label_name(),
             "application"
         );
-        assert!(InstantMetric::HeapUsedBytesByApplication
-            .expression()
-            .contains("area=\"heap\""));
+        assert!(
+            InstantMetric::HeapUsedBytesByApplication
+                .expression()
+                .contains("area=\"heap\"")
+        );
     }
 
     #[test]
     fn range_queries_keep_existing_paths_aggregations_and_parameter_encoding() {
         let window = RangeWindow::new(1_700_000_000, 1_700_001_800, 3).unwrap();
-        let operation = PrometheusOperation::Range(
-            RangeMetric::Latency(LatencyQuantile::P99),
-            window,
-        );
+        let operation =
+            PrometheusOperation::Range(RangeMetric::Latency(LatencyQuantile::P99), window);
         let path = operation.path_and_query();
         assert!(path.starts_with("/api/v1/query_range?query=histogram_quantile%280.99"));
         assert!(path.contains("&start=1700000000&end=1700001800&step=3s"));
-        assert_eq!(RangeMetric::Latency(LatencyQuantile::P99).aggregation(), super::RangeAggregation::Max);
+        assert_eq!(
+            RangeMetric::Latency(LatencyQuantile::P99).aggregation(),
+            super::RangeAggregation::Max
+        );
         assert_eq!(
             PrometheusEndpoint::default_local().url_for(&operation),
             format!("http://127.0.0.1:9090{path}")

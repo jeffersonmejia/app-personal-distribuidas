@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use uuid::Uuid;
 
 use crate::features::incidents::{
@@ -22,20 +23,29 @@ where
     }
 }
 
+#[async_trait]
 impl<S, G> TicketStore for EventTicketService<S, G>
 where
     S: EventTicketGrantStore,
     G: SecureTicketTokenGenerator,
 {
-    fn issue(&self, user_id: Uuid, now_unix_ms: u64) -> Result<EventTicket, TicketStoreError> {
+    async fn issue(
+        &self,
+        user_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<EventTicket, TicketStoreError> {
         let ticket = self.tokens.generate()?;
         let expires_at = now_unix_ms.saturating_add(u64::from(EventTicket::TTL_SECONDS) * 1_000);
-        self.grants.grant(&ticket, user_id, expires_at)?;
+        self.grants.grant(&ticket, user_id, expires_at).await?;
         Ok(EventTicket::issued(ticket))
     }
 
-    fn consume(&self, ticket: &str, now_unix_ms: u64) -> Result<Option<Uuid>, TicketStoreError> {
-        self.grants.consume(ticket, now_unix_ms)
+    async fn consume(
+        &self,
+        ticket: &str,
+        now_unix_ms: u64,
+    ) -> Result<Option<Uuid>, TicketStoreError> {
+        self.grants.consume(ticket, now_unix_ms).await
     }
 }
 
@@ -53,8 +63,9 @@ mod tests {
     #[derive(Clone, Default)]
     struct FakeGrants(Arc<Mutex<Vec<(String, Uuid, u64)>>>);
 
+    #[async_trait]
     impl EventTicketGrantStore for FakeGrants {
-        fn grant(
+        async fn grant(
             &self,
             ticket: &str,
             user_id: Uuid,
@@ -67,7 +78,7 @@ mod tests {
             Ok(())
         }
 
-        fn consume(
+        async fn consume(
             &self,
             ticket: &str,
             now_unix_ms: u64,
@@ -89,20 +100,26 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ticket_is_bound_to_user_and_expires_after_30_seconds() {
+    #[tokio::test]
+    async fn ticket_is_bound_to_user_and_expires_after_30_seconds() {
         let grants = FakeGrants::default();
         let service = EventTicketService::new(grants.clone(), FakeTokens);
         let user_id = Uuid::from_u128(7);
-        let ticket = service.issue(user_id, 10_000).expect("issue ticket");
+        let ticket = service.issue(user_id, 10_000).await.expect("issue ticket");
         assert_eq!(ticket.expires_in_seconds, 30);
         assert_eq!(grants.0.lock().unwrap()[0].2, 40_000);
         assert_eq!(
-            service.consume(&ticket.ticket, 39_999).expect("consume"),
+            service
+                .consume(&ticket.ticket, 39_999)
+                .await
+                .expect("consume"),
             Some(user_id)
         );
         assert_eq!(
-            service.consume(&ticket.ticket, 39_999).expect("one time"),
+            service
+                .consume(&ticket.ticket, 39_999)
+                .await
+                .expect("one time"),
             None
         );
     }

@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::super::domain::{
@@ -11,13 +12,14 @@ pub struct IncidentStoreError;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IncidentPublishError;
 
+#[async_trait]
 pub trait IncidentObservationStore: Send + Sync {
-    fn observe(
+    async fn observe(
         &self,
         observation: &IncidentObservation,
     ) -> Result<Option<IncidentStatusEvent>, IncidentStoreError>;
 
-    fn resolve(
+    async fn resolve(
         &self,
         service_id: &str,
         observed_at: &str,
@@ -28,30 +30,37 @@ pub trait IncidentEventPublisher: Send + Sync {
     fn publish(&self, event: &IncidentStatusEvent) -> Result<(), IncidentPublishError>;
 }
 
+#[async_trait]
 pub trait IncidentReader: Send + Sync {
-    fn find(
+    async fn find(
         &self,
         page: u32,
         size: u32,
         status: Option<IncidentStatus>,
     ) -> Result<IncidentPage, IncidentReadError>;
 
-    fn find_by_id(&self, id: Uuid) -> Result<Option<IncidentDetail>, IncidentReadError>;
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<IncidentDetail>, IncidentReadError>;
 }
 
+#[async_trait]
 pub trait NotificationReader: Send + Sync {
-    fn find_for_user(
+    async fn find_for_user(
         &self,
         user_id: Uuid,
         page: u32,
         size: u32,
     ) -> Result<IncidentNotificationPage, IncidentReadError>;
 
-    fn mark_read(&self, user_id: Uuid, notification_id: Uuid) -> Result<bool, IncidentReadError>;
+    async fn mark_read(
+        &self,
+        user_id: Uuid,
+        notification_id: Uuid,
+    ) -> Result<bool, IncidentReadError>;
 }
 
+#[async_trait]
 pub trait EventTicketGrantStore: Send + Sync {
-    fn grant(
+    async fn grant(
         &self,
         ticket: &str,
         user_id: Uuid,
@@ -59,17 +68,27 @@ pub trait EventTicketGrantStore: Send + Sync {
     ) -> Result<(), TicketStoreError>;
 
     /// Atomically removes and returns an unexpired ticket grant.
-    fn consume(&self, ticket: &str, now_unix_ms: u64) -> Result<Option<Uuid>, TicketStoreError>;
+    async fn consume(
+        &self,
+        ticket: &str,
+        now_unix_ms: u64,
+    ) -> Result<Option<Uuid>, TicketStoreError>;
 }
 
 pub trait SecureTicketTokenGenerator: Send + Sync {
     fn generate(&self) -> Result<String, TicketStoreError>;
 }
 
+#[async_trait]
 pub trait TicketStore: Send + Sync {
-    fn issue(&self, user_id: Uuid, now_unix_ms: u64) -> Result<EventTicket, TicketStoreError>;
+    async fn issue(&self, user_id: Uuid, now_unix_ms: u64)
+    -> Result<EventTicket, TicketStoreError>;
 
-    fn consume(&self, ticket: &str, now_unix_ms: u64) -> Result<Option<Uuid>, TicketStoreError>;
+    async fn consume(
+        &self,
+        ticket: &str,
+        now_unix_ms: u64,
+    ) -> Result<Option<Uuid>, TicketStoreError>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

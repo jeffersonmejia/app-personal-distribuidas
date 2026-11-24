@@ -1,3 +1,5 @@
+use async_trait::async_trait;
+
 use crate::features::incidents::{
     application::ports::{IncidentEventPublisher, IncidentObservationStore},
     domain::{ObservationState, ServiceObservation},
@@ -19,7 +21,7 @@ where
 
     /// Processes one telemetry snapshot. Persistence and publish failures do not
     /// stop observation of the other services in the snapshot.
-    pub fn accept(&self, services: &[ServiceObservation]) {
+    pub async fn accept(&self, services: &[ServiceObservation]) {
         for service in services {
             if !service.is_incident_candidate() {
                 continue;
@@ -28,7 +30,7 @@ where
             let result = match service.state {
                 ObservationState::Down | ObservationState::Degraded => {
                     match service.clone().into_incident_observation() {
-                        Some(observation) => match self.store.observe(&observation) {
+                        Some(observation) => match self.store.observe(&observation).await {
                             Ok(event) => event,
                             Err(_) => {
                                 tracing::warn!(service_id = %service.service_id, "Could not persist incident observation; telemetry remains available.");
@@ -42,7 +44,11 @@ where
                     let Some(observed_at) = service.observed_at.as_deref() else {
                         continue;
                     };
-                    match self.store.resolve(service.service_id.as_str(), observed_at) {
+                    match self
+                        .store
+                        .resolve(service.service_id.as_str(), observed_at)
+                        .await
+                    {
                         Ok(event) => event,
                         Err(_) => {
                             tracing::warn!(service_id = %service.service_id, "Could not resolve incident observation; telemetry remains available.");
@@ -87,8 +93,9 @@ mod tests {
         resolved: Arc<Mutex<Vec<String>>>,
     }
 
+    #[async_trait]
     impl IncidentObservationStore for FakeStore {
-        fn observe(
+        async fn observe(
             &self,
             observation: &IncidentObservation,
         ) -> Result<Option<IncidentStatusEvent>, IncidentStoreError> {
@@ -101,7 +108,7 @@ mod tests {
             )))
         }
 
-        fn resolve(
+        async fn resolve(
             &self,
             service_id: &str,
             _observed_at: &str,
@@ -136,40 +143,44 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ignores_database_unknown_and_untimestamped_services() {
+    #[tokio::test]
+    async fn ignores_database_unknown_and_untimestamped_services() {
         let store = FakeStore::default();
         let publisher = FakePublisher::default();
         let monitor = IncidentMonitor::new(store.clone(), publisher.clone());
-        monitor.accept(&[
-            service(
-                "DATABASE",
-                ObservationState::Down,
-                Some("2026-11-23T10:00:00Z"),
-            ),
-            service(
-                "SERVICE",
-                ObservationState::Unknown,
-                Some("2026-11-23T10:00:00Z"),
-            ),
-            service("SERVICE", ObservationState::Up, None),
-        ]);
+        monitor
+            .accept(&[
+                service(
+                    "DATABASE",
+                    ObservationState::Down,
+                    Some("2026-11-23T10:00:00Z"),
+                ),
+                service(
+                    "SERVICE",
+                    ObservationState::Unknown,
+                    Some("2026-11-23T10:00:00Z"),
+                ),
+                service("SERVICE", ObservationState::Up, None),
+            ])
+            .await;
         assert!(store.observations.lock().unwrap().is_empty());
         assert!(store.resolved.lock().unwrap().is_empty());
         assert!(publisher.published.lock().unwrap().is_empty());
     }
 
-    #[test]
-    fn records_down_and_degraded_and_resolves_up() {
+    #[tokio::test]
+    async fn records_down_and_degraded_and_resolves_up() {
         let store = FakeStore::default();
         let publisher = FakePublisher::default();
         let monitor = IncidentMonitor::new(store.clone(), publisher.clone());
         let at = "2026-11-23T10:00:00Z";
-        monitor.accept(&[
-            service("SERVICE", ObservationState::Down, Some(at)),
-            service("SERVICE", ObservationState::Degraded, Some(at)),
-            service("SERVICE", ObservationState::Up, Some(at)),
-        ]);
+        monitor
+            .accept(&[
+                service("SERVICE", ObservationState::Down, Some(at)),
+                service("SERVICE", ObservationState::Degraded, Some(at)),
+                service("SERVICE", ObservationState::Up, Some(at)),
+            ])
+            .await;
         let observations = store.observations.lock().unwrap();
         assert_eq!(observations.len(), 2);
         assert_eq!(observations[0].state, ObservationState::Down);
