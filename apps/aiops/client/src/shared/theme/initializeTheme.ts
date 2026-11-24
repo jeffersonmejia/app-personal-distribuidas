@@ -1,11 +1,12 @@
 import { applyTheme, argbFromHex, themeFromSourceColor } from '@material/material-color-utilities'
 
-// Provisional seed from the project requirements; it is not a certified brand token.
-const provisionalSeed = '#A80058'
+// iOS system blue for the light interface accent.
+const provisionalSeed = '#007AFF'
 const theme = themeFromSourceColor(argbFromHex(provisionalSeed))
 
 export function initializeTheme(): void {
-  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  document.documentElement.dataset.colorScheme = dark ? 'dark' : 'light'
-  applyTheme(theme, { target: document.documentElement, dark })
+  document.documentElement.dataset.colorScheme = 'light'
+  applyTheme(theme, { target: document.documentElement, dark: false })
+  document.documentElement.style.setProperty('--md-sys-color-primary', '#0870A2')
+  document.documentElement.style.setProperty('--md-sys-color-on-primary', '#FFFFFF')
 }

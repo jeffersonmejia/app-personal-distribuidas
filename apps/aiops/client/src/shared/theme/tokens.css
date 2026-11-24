@@ -1,6 +1,6 @@
 :root {
-  color-scheme: light dark;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -9,8 +9,4 @@
 
 html[data-color-scheme='light'] {
   color-scheme: light;
-}
-
-html[data-color-scheme='dark'] {
-  color-scheme: dark;
 }

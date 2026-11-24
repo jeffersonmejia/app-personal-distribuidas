@@ -10,6 +10,10 @@ body {
   color: var(--md-sys-color-on-surface);
 }
 
+label {
+  color: var(--md-sys-color-on-surface);
+}
+
 button,
 input,
 select,
@@ -17,7 +21,18 @@ textarea {
   font: inherit;
 }
 
+input:not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not(.login-input),
+select,
+textarea {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 48%, var(--md-sys-color-surface));
+  border-radius: 0.75rem;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+}
+
 :focus-visible {
-  outline: 0.1875rem solid var(--md-sys-color-primary);
-  outline-offset: 0.1875rem;
+  outline: 2px solid #0870A2;
+  outline-offset: 2px;
 }
