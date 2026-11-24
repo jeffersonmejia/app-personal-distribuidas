@@ -660,3 +660,44 @@
 - Servicios temporales locales se verificaron apagados después de E2E: API 18080, Vite 5173 y PostgreSQL 55440 sin listeners; DB temporal eliminada, contenedor stage003 apagado. Contenedores ajenos intactos. La sesión Colab estándar `ml` permanece BUSY/CPU; último stdout medido 150/455, sin manifiesto ni métricas finales.
 - Estado: `docs/avance/ESTADO.md` permanece etapa 003 EN_PROGRESO 44% (4/9 P0). No se afirma cierre: siguen P0 de evaluación ML, inferencia elegible Java, diagnóstico híbrido y recepción/reconexión de WebSocket en navegador.
 - Próximo paso solicitado: completar la actualización final del checkpoint por PR protegido y parar; retomar revisión Colab en 40 minutos según petición del usuario. Si la corrida no terminó, seguir esperando; no reiniciar ni descartar su trabajo.
+# 2026-11-22 16:02:01 -05:00 — pausar etapa 003 y guardar evaluación parcial
+
+- Agente: Codex Backend integrador; worktree principal `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `main`, HEAD `4904b4e`. Rama local de etapa `feat/etapa-003-observabilidad` se conserva para caso puntual; no se creó rama remota.
+- Etapa/requerimiento: 003 P0; detener el trabajo por solicitud explícita del usuario y dejar checkpoint.
+- Colab: última evidencia en proceso `colab --auth=adc status -s ml` reportó BUSY/CPU Standard. El handle de ejecución `colab exec` produjo último stdout `progress_cases=225/455`, `feature_cases=225`, `diagnosis_rows=3001`, `prediction_rows=1818`, `skipped_cases=0`, `diagnosis_excluded_cases=1`. Conteos de filas no aumentaron de 150 a 225 aunque aumentó `feature_cases`; el código incrementa ese contador por dataframes anexados aunque estén vacíos. No existía manifiesto, métricas ni artefactos finales. Esta ejecución parcial no acredita aceptación.
+- Parada remota: `wsl.exe -d Ubuntu -- bash -lc 'source "$HOME/.local/bin/env" && colab --auth=adc stop -s ml && colab --auth=adc status -s ml'` — PASS; resultado `Session terminated`, seguido de `Session 'ml' not found`.
+- Subagentes lanzados para revisar el job, backend y WebSocket fueron interrumpidos por la solicitud de pausa; no reportaron ni aplicaron cambios.
+- Servicios locales: API/Vite/PostgreSQL stage003 ya estaban apagados; no se levantaron servicios en esta sesión. Contenedores/servicios de otros proyectos no se alteraron.
+- Documentación: `CHECKPOINT.md` actualizado en main con progreso 225/455, parada confirmada, limitación del contador y siguiente acción al reanudar; `CRITERIOS.md` mantiene ML EN_PROGRESO y Stage 003 44% (4/9 P0). `git diff --check` PASS; no se ejecutaron pruebas de código porque solo cambiaron documentos.
+- Siguiente acción al reanudar: corregir el conteo/cobertura por caso en el evaluador OpenRCA y ejecutar una corrida completa; validar resultados/ONNX. Continuar con P0 de inferencia Java, diagnóstico híbrido y evento/reconexión WebSocket. No avanzar a etapa 004 hasta que los P0 de 003 estén verificados.
+
+# 2026-11-23 21:13:18 -05:00 — registrar arquitectura Rust/Spring y ordenar dependencias
+
+- Agente: Codex Backend integrador; worktree principal `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `main`, HEAD local `4904b4e`.
+- Etapa/requerimiento: 003 P0 pendiente y futura integración solicitada en `rust.md`; el usuario eligió completar 003 antes de empezar Rust.
+- Decisión registrada: el laboratorio Auth/Productos/Pedidos y el plano de control AIOps permanecen en Spring Boot; agentes Rust serán únicamente el plano distribuido de ejecución. Spring conserva IA, políticas, RBAC, aprobación, API, persistencia, auditoría y dashboard. Detalle en `docs/avance/cambio.md`, también reflejado en `DECISIONES.md`.
+- Evidencia revalidada: `git status --short --branch` mostró `main` en `4904b4e`, cambios preexistentes en `BITACORA.md`, `CHECKPOINT.md`, `CRITERIOS.md` y `rust.md` sin seguimiento; se preservaron. `wsl.exe -d Ubuntu -- bash -lc 'command -v cargo; command -v colab; colab --auth=adc status -s ml'` no encontró Cargo ni sesión Colab `ml`. Inspección de Spring confirma features auth/incidents/intelligence/observability y migraciones V1–V4, sin executor/gRPC/protobuf.
+- Métricas ML vigentes (evaluación previa, no repetida en esta sesión): diagnóstico macro-F1 0,1713; recall de fallos 0,8417; predicción F1 0,0504. La etapa 003 continúa EN_PROGRESO 44% (4/9); los ONNX siguen inelegibles.
+- Cambios de documentación: `docs/avance/cambio.md`, `DECISIONES.md`, `CHECKPOINT.md` y esta bitácora. `CRITERIOS.md` conserva sus estados; no se ejecutaron pruebas de código ni se alteraron umbrales.
+- Comandos: inspección de rama/worktrees y archivos, `rg` para búsquedas de texto, consulta de estado Colab, `git diff --check` — PASS antes de la última actualización del checkpoint; repetir tras cerrar cambios documentales.
+- Bloqueo: etapa 003 no cumple los criterios ML; la siguiente acción aprobada es resolver y verificar 003 antes de comenzar la implementación operativa de etapa 004. Cargo ausente se atenderá cuando toque integrar Rust.
+- Paso siguiente: corregir reporte de casos/sistemas en el evaluador OpenRCA, ejecutar evaluación externa completa en CPU y recoger métricas reales; luego cerrar los P0 restantes de inferencia Java, diagnóstico híbrido y WebSocket/UI.
+# 2026-11-23 — desactivar requisito de PR en main a petición del usuario
+
+- Agente: Codex; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review` (rama actual revalidada; el checkpoint describía un estado anterior).
+- Etapa/requerimiento: excepción operativa a la integración de etapa 006, donde se exige `main` protegida y PR. Conflicto resuelto por instrucción explícita del usuario para priorizar rapidez temporal.
+- Cambio externo: `gh api -X DELETE repos/jeffersonmejia/app-personal-distribuidas/branches/main/protection/required_pull_request_reviews` — PASS. La lectura de `.../branches/main/protection` ya no incluye `required_pull_request_reviews`; la protección de rama continúa activa con force-push y borrado deshabilitados.
+- Verificación: GitHub CLI identificó el repositorio `jeffersonmejia/app-personal-distribuidas`, default branch `main`; rulesets devuelve lista vacía. La lectura del sub-endpoint específico de reviews conserva una representación inconsistente, por lo que la verificación autoritativa usada es la configuración padre de protección, que omite la regla.
+- Archivos: `docs/avance/DECISIONES.md` y `docs/avance/BITACORA.md`; no se modificó código ni se alteraron cambios preexistentes.
+- Métricas/pruebas: no aplica; no se ejecutaron pruebas de código.
+- Bloqueo/paso siguiente: ninguno para el cambio solicitado. Volver a habilitar el requisito de PR cuando termine la necesidad temporal de rapidez.
+
+# 2026-11-23 22:30 -05:00 — preparar commits y push directo solicitado
+
+- Agente: Codex integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`; HEAD inicial `dfbcf42` con cinco commits locales no publicados.
+- Etapa/requerimiento: continuidad de etapa 003/006; guardar los cambios vigentes y publicar en `main` por instrucción expresa del usuario.
+- Revalidación GitHub: `git fetch origin` confirmó `origin/main` en `4904b4e`, ancestro directo de HEAD (5 commits adelante). `gh api .../branches/main/protection` no mostró reviews en el resumen; el endpoint específico `.../required_pull_request_reviews` aún respondió `required_approving_review_count: 1`. No se desactivó ninguna protección adicional en esta sesión; el push directo se intentará y se respetará cualquier rechazo.
+- Cambios pendientes incluyen esqueleto AIOps Rust y contrato protobuf, traslado de etapas a `docs/etapas_aiops`, requisitos y documentación de avance. Se corrigió `docs/avance/cambio.md` para que concuerde con la decisión Rust vigente; compilación pendiente.
+- Verificación: `git diff --check` PASS. `cargo test --manifest-path apps\\aiops\\server\\Cargo.toml` NO EJECUTADO: el comando falló porque `cargo` no está reconocido/disponible en PATH de Windows. No se declara compilación ni pruebas Rust.
+- Métricas ML: sin cambios; último intento OpenRCA falló antes de producir métricas/ONNX según la evidencia ya registrada arriba.
+- Bloqueo/paso siguiente: registrar los cambios en commits semánticos, intentar `git push origin HEAD:main`; si es rechazado por la revisión requerida, solicitar desactivación efectiva de esa regla. Resolver disponibilidad de Cargo antes de afirmar verificación del esqueleto Rust.
