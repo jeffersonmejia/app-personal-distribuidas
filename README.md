@@ -40,32 +40,34 @@ Monorepo para la plataforma AIOps y su laboratorio real de Auth, Productos y Ped
 
 ## Entrenamiento OpenRCA con Colab
 
-Desde la raíz del repositorio en WSL2, el orquestador reutilizable `apps/ml/tools/colab_openrca2.py` ejecuta una corrida identificada automáticamente en la sesión `ml`, que debe estar en estado `IDLE`:
+El código ML está agrupado en `apps/ml/src/`, las pruebas en `apps/ml/tests/` y la interfaz shell heredada en `apps/ml/scripts/`; sus manifiestos y guía permanecen en `apps/ml/`. El orquestador reutilizable está separado en `tooling/scripts/ml/colab_openrca2.py`; los temporales generales van a `apps/ml/runs/temp/`, y cada corrida guarda su propia evidencia en `apps/ml/runs/colab-orchestrator/<run_id>/`.
+
+Desde la raíz del repositorio en WSL2, el orquestador ejecuta una corrida identificada automáticamente en la sesión `ml`, que debe estar en estado `IDLE`:
 
 ```bash
-python3 apps/ml/tools/colab_openrca2.py run --session ml
+python3 tooling/scripts/ml/colab_openrca2.py run --session ml
 ```
 
 Si la sesión no existe, crearla con CPU por defecto:
 
 ```bash
-python3 apps/ml/tools/colab_openrca2.py run --session ml --create-session
+python3 tooling/scripts/ml/colab_openrca2.py run --session ml --create-session
 ```
 
 Comprobar ADC antes de ejecutar; si falta, `auth --login` inicia desde WSL2 `gcloud auth application-default login` con los scopes `openid`, `https://www.googleapis.com/auth/cloud-platform`, `https://www.googleapis.com/auth/userinfo.email` y `https://www.googleapis.com/auth/colaboratory`. Después, el orquestador verifica acceso a la API de Colab:
 
 ```bash
-python3 apps/ml/tools/colab_openrca2.py auth
-python3 apps/ml/tools/colab_openrca2.py auth --login
+python3 tooling/scripts/ml/colab_openrca2.py auth
+python3 tooling/scripts/ml/colab_openrca2.py auth --login
 ```
 
-Una GPU se solicita explícitamente solo al crear una sesión nueva, por ejemplo `python3 apps/ml/tools/colab_openrca2.py run --session ml-t4 --create-session --gpu T4`.
+Una GPU se solicita explícitamente solo al crear una sesión nueva, por ejemplo `python3 tooling/scripts/ml/colab_openrca2.py run --session ml-t4 --create-session --gpu T4`.
 
 Consultar o recuperar una corrida sin volver a ejecutar entrenamiento:
 
 ```bash
-python3 apps/ml/tools/colab_openrca2.py status --run-id <run_id>
-python3 apps/ml/tools/colab_openrca2.py resume --run-id <run_id>
+python3 tooling/scripts/ml/colab_openrca2.py status --run-id <run_id>
+python3 tooling/scripts/ml/colab_openrca2.py resume --run-id <run_id>
 ```
 
 El estado persistente, bitácora de eventos, metadatos del runtime, notebook, descargas, validación y archivos temporales se guardan en `apps/ml/runs/colab-orchestrator/<run_id>/` (ignorado por Git); `state.json` registra el estado de Colab, la sonda del runtime y hashes SHA-256 del código y requisitos. El resumen registra solo métricas/estados emitidos por el evaluador. ONNX se valida con `uv` solo si están todos los artefactos y coinciden los hashes; de lo contrario se guarda el motivo `NOT_RUN`. Los resultados temporales remotos se escriben bajo `/content/ml-runs/<run_id>/`.

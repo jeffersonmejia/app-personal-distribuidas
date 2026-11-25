@@ -4,9 +4,9 @@
 
 La plataforma AIOps completa migra a Rust. La administración de agentes y la coordinación de runtimes remotos son features de AIOps; los agentes no reemplazan ni representan por sí solos a la plataforma. El laboratorio de Auth, Productos y Pedidos permanece en Java/Spring Boot. El dashboard permanece en React/TypeScript y los contratos publicados son la frontera entre ambos.
 
-La ruta objetivo del backend es `apps/aiops/server/`, con arquitectura por features (`features/<feature>/{domain,application/{ports,services},infrastructure/{adapters,persistence},presentation}`) y `shared` transversal. Agentes viven dentro de `features/agents`; un runtime desplegable por host, si se requiere, será un binario/target interno de la misma workspace Rust de AIOps, no una aplicación hermana que sustituya el backend. El cliente sigue en `apps/aiops/client/`. Los contratos compartidos y versionados permanecen bajo `contracts/`.
+La ruta objetivo del backend es `apps/aiops/server/`, con arquitectura por features (`features/<feature>/{domain,application/{ports,services},infrastructure/{adapters,persistence},presentation}`) y `shared` transversal. Agentes viven dentro de `features/agents`; un runtime desplegable por host, si se requiere, será un binario/target interno de la misma workspace Rust de AIOps, no una aplicación hermana que sustituya el backend. El cliente sigue en `apps/aiops/client/`. Los contratos que publica AIOps se versionan dentro de `apps/aiops/contracts/`.
 
-**Conflicto documental pendiente:** las etapas normativas existentes aún describen backend AIOps Spring y ONNX Runtime Java. Por la instrucción vigente de no modificar `docs/`, esas etapas no se alteran aquí. Esta especificación fija el destino Rust solicitado, pero antes de declarar la migración implementada o P0 conforme, se debe armonizar y aprobar el conflicto en la documentación normativa sin omitir sus criterios funcionales ni de seguridad.
+**Conflicto documental pendiente:** las etapas normativas existentes aún describen backend AIOps Spring y ONNX Runtime Java. El usuario autorizó ubicar esta especificación y el índice normativo dentro de `docs/`, pero no pidió armonizar las etapas ni reanudar la migración. Antes de declarar la migración implementada o P0 conforme, se debe aprobar y armonizar ese conflicto sin omitir criterios funcionales ni de seguridad.
 
 Migrar el backend Spring AIOps existente con paridad funcional y contratos compatibles, por etapas y sin dos planos de control autoritativos. No borrar ni desactivar el backend actual hasta que las rutas Rust sustitutas pasen criterios de aceptación, migración de datos y rollback. El sistema AIOps tiene prioridad sobre el laboratorio.
 
@@ -15,7 +15,7 @@ Migrar el backend Spring AIOps existente con paridad funcional y contratos compa
 - Cumplir primero los P0 de etapa 003. La recuperación de etapa 004 y cualquier actuador permanecen deshabilitados hasta que 003 esté verificada y exista aprobación explícita de activación.
 - No iniciar, reanudar ni modificar entrenamiento o evaluación de modelos en este trabajo; esa actividad corresponde al otro chat y queda para el final. No cambiar umbrales, datasets, artefactos, inferencias ni criterios de elegibilidad. La futura plataforma consumirá únicamente modelos y esquemas validados; los modelos actualmente no elegibles no autorizan acciones.
 - Se permite desarrollar cimientos Rust en paralelo si son inocuos: contratos, configuración, persistencia de comandos y features sin acceso a actuadores. La base inicial debe iniciar con transporte administrativo y ejecución de recuperación apagados por defecto.
-- Leer `requerimientos.md` y todas las etapas `docs/etapas_aiops/001_...` a `006_...`; seguir sus P0 estrictos y P1 condicionados. Registrar y resolver incompatibilidades antes de implementarlas.
+- Leer `docs/requerimientos.md` y todas las etapas `docs/etapas_aiops/001_...` a `006_...`; seguir sus P0 estrictos y P1 condicionados. Registrar y resolver incompatibilidades antes de implementarlas.
 
 ## 3. Arquitectura objetivo
 
@@ -41,7 +41,7 @@ Mantener los contratos REST/OpenAPI y WebSocket consumidos por `apps/aiops/clien
 
 - Workspace de la plataforma en `apps/aiops/server/`; organizar los bounded contexts como features: `identity`, `telemetry`, `incidents`, `diagnosis`, `policies`, `audit`, `agents` y `recovery`.
 - En `features/agents`, separar dominio, casos de uso y puertos de registro, estado, capacidades, identidad y política de agentes. Adaptadores gRPC/Protobuf, persistencia y runtimes permanecen fuera del dominio.
-- Un proceso remoto por host puede ser un binario de la workspace AIOps si la topología lo necesita. Compartir contratos versionados en `contracts/agent/v1/`; no duplicar modelos de mensajes ni acoplar el dominio a Tonic, Prost o Bollard.
+- Un proceso remoto por host puede ser un binario de la workspace AIOps si la topología lo necesita. Compartir contratos versionados en `apps/aiops/contracts/agent/v1/`; no duplicar modelos de mensajes ni acoplar el dominio a Tonic, Prost o Bollard.
 - Rust estable, Cargo y Tokio para concurrencia asíncrona acotada; Tonic/Prost y TLS validado para gRPC; adaptador de PostgreSQL con SQL parametrizado, migraciones versionadas y transacciones ACID locales. Seleccionar librerías con mantenimiento, licencia y auditoría de dependencias comprobables.
 - Documentar límites entre features y dependencias dirigidas hacia el dominio. Evitar abstracciones genéricas, crates separados o patrones que no reduzcan acoplamiento real.
 

@@ -9,14 +9,14 @@ La plataforma AIOps —incluidos su plano de control, gestión de agentes, polí
 
 | Etapa | Archivo | Propósito |
 |---|---|---|
-| 001 | [Fundamentos y contratos](docs/etapas_aiops/001_fundamentos_y_contratos.md) | Arquitectura, Windows/WSL/Docker, seguridad base, OpenAPI |
-| 002 | [Laboratorio y seguridad](docs/etapas_aiops/002_laboratorio_y_seguridad.md) | Auth, Productos, Pedidos, JWT y cinco fallos |
-| 003 | [Observabilidad y diagnóstico](docs/etapas_aiops/003_observabilidad_y_diagnostico.md) | Grafana/Prometheus, dashboard, ONNX y predicción |
-| 004 | [Recuperación y resiliencia](docs/etapas_aiops/004_recuperacion_y_resiliencia.md) | Docker executor, autonomía y auditoría |
-| 005 | [Pruebas y calidad](docs/etapas_aiops/005_pruebas_calidad_evaluacion.md) | k6, integral, SonarQube y criterios medidos |
-| 006 | [Experiencia, integración y cierre](docs/etapas_aiops/006_experiencia_integracion_y_cierre.md) | Frontends, visual, commits, README y cierre |
+| 001 | [Fundamentos y contratos](etapas_aiops/001_fundamentos_y_contratos.md) | Arquitectura, Windows/WSL/Docker, seguridad base, OpenAPI |
+| 002 | [Laboratorio y seguridad](etapas_aiops/002_laboratorio_y_seguridad.md) | Auth, Productos, Pedidos, JWT y cinco fallos |
+| 003 | [Observabilidad y diagnóstico](etapas_aiops/003_observabilidad_y_diagnostico.md) | Grafana/Prometheus, dashboard, ONNX y predicción |
+| 004 | [Recuperación y resiliencia](etapas_aiops/004_recuperacion_y_resiliencia.md) | Docker executor, autonomía y auditoría |
+| 005 | [Pruebas y calidad](etapas_aiops/005_pruebas_calidad_evaluacion.md) | k6, integral, SonarQube y criterios medidos |
+| 006 | [Experiencia, integración y cierre](etapas_aiops/006_experiencia_integracion_y_cierre.md) | Frontends, visual, commits, README y cierre |
 
-La estructura modular vigente del monorepo está descrita en [`docs/arquitectura/estructura.md`](docs/arquitectura/estructura.md).
+La estructura modular vigente del monorepo está descrita en [`arquitectura/estructura.md`](arquitectura/estructura.md).
 
 ## Invariantes
 1. El entorno principal de desarrollo y ejecución es **Windows 11** para Rust, Cargo, Spring Boot del laboratorio, React, Codex y Git. WSL2 se usa para Docker rootless del laboratorio y como puente de terminal al CLI oficial de Colab cuando corresponda. El código fuente y la integración permanecen en el repositorio de Windows; no convertir WSL en ubicación principal de desarrollo. Docker Desktop ejecuta solamente PostgreSQL vía Compose.
