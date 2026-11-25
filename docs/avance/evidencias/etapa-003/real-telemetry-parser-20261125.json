@@ -1,0 +1,48 @@
+{
+  "checkedAt": "2026-11-24T21:56:08.5344608-05:00",
+  "sourceRun": "stage003-signals-20261125023602-84f9007e",
+  "sourceVerdict": "FAIL",
+  "method": "Read-only inspection of retained TSDB dump; no Rust execution",
+  "fixture": {
+    "path": "apps/aiops/server/tests/fixtures/stage003-orders-real-matrix.json",
+    "sha256": "96f20e1b23847e6352cbbe3c4fdd0421217333ee3e490cb363734b33b50ac7fa",
+    "series": 81,
+    "families": 11,
+    "samplesPerSeries": [
+      5
+    ],
+    "targets": [
+      "laboratory-orders|127.0.0.1:18083"
+    ]
+  },
+  "observer": {
+    "finiteSamples": 127,
+    "nonfiniteSamples": 1,
+    "distinctObservedUtcSeconds": 106,
+    "longestConsecutiveObservedUtcSeconds": 32,
+    "gapSizesSeconds": [
+      5,
+      2,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      2,
+      2,
+      2
+    ],
+    "interpretation": "Observer scrapes include gaps. A 32-second consecutive segment exists, but does not prove runtime assembled a 30-sample inference window."
+  },
+  "regression": "Written, NO EJECUTADO: user prohibits compilation",
+  "mlAcceptance": "Not established",
+  "stage003": "EN_PROGRESO 56% (5/9 P0), microtasks 5/11"
+}

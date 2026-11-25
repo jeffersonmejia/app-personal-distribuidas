@@ -59,3 +59,7 @@
 ## 2026-11-24 — AIOps Spring conservado como legacy
 
 Por instrucción explícita del usuario, `apps/aiops/app` se renombra a `apps/aiops/legacy`, preservando fuentes, recursos y pruebas. `apps/aiops/server` mantiene el reemplazo Rust; el laboratorio permanece Java. Maven y el lanzador Spring apuntan a `legacy`; el lanzador Rust continúa siendo `tooling/scripts/Start-AIOps-Rust.ps1`. Este cambio de nombre no certifica paridad integral ni habilita recuperación.
+
+## 2026-11-24 21:58 -05:00 — prioridad de implementación: etapa 004
+
+El usuario exige pasar a la etapa siguiente mientras prohíbe compilar. Se inicia código de 004 y se conserva 003 en EN_PROGRESO 56% (5/11 microtareas). Esta instrucción cambia el orden de trabajo; no aprueba criterios pendientes ni habilita recuperación. Se reutilizan políticas/comandos firmados existentes y se añaden puerto de executor y verificación sostenida de salud y negocio. Transporte autenticado, auditoría, exclusión e integración real siguen pendientes. Sin compilaciones, pruebas, entrenamiento ni evaluación ML en este tramo.

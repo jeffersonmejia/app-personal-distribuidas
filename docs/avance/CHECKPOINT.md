@@ -1,5 +1,55 @@
 # Checkpoint de continuidad
 
+## Pausa — 2026-11-24 23:10 -05:00 — etapa 004, microtarea 3
+
+- Implementada la ruta de reintentos acotados solo para fallos transitorios confirmados antes del envío. Base y máximo son explícitos en configuración; cada intento se persiste y audita antes de esperar. Las decisiones de política denegadas también se registran; migración V8 añade el esquema correspondiente.
+- `rustfmt` PASS y `git diff --check` PASS. Compilación, pruebas y aplicación de migraciones NO EJECUTADAS por instrucción del usuario. La microtarea queda implementada en código pero pendiente de validación de ejecución; no afirmar aceptación de etapa.
+- Commits de código de esta sesión: `67c60c8` (recuperación), `061c74b` (diagnóstico/telemetría), `e691b53` (métricas laboratorio), `a7d3dd2` (herramientas). Rama `codex/monorepo-layout-review`; push pendiente al guardar este checkpoint. Siguiente: confirmar push y continuar secuencialmente con la microtarea siguiente de etapa 004.
+
+## Continuación — 2026-11-24 22:13 -05:00 — aprobación y reconciliación 004
+
+- Nuevos `RecoveryApprovalService`, puerto `RecoveryApprovalStore` y `PostgresRecoveryApprovalStore`: grant/revoke auditado, ADMIN actual en DB, scope allowlisted en aplicación, TTL configurable en constructor, consumo/revocación serializados. V7 auditoría distingue sujetos approval/command; schema check incluye approval_id. Sin rutas/servicios ni migración ejecutada.
+- Corregido fallo parcial PG-verificado/journal-pendiente: `reconcile_verified_recovery` confirma resultado terminal del mismo permiso y repara solo journal (RUNNING/UNKNOWN→SUCCEEDED). Idempotente si ya Succeeded, sin executor ni liberar dispatch desconocido. `record_verified_recovery` invoca esa reconciliación antes de pedir evidencia nueva.
+- Formato/diff PASS. NO compilación/pruebas/SQL/acciones/ML; HEAD `fcf7b82`, sin commit/push. 004 sigue EN_PROGRESO 0% verificado, 003 56% 5/11. Seguir foco004 ordenado por el usuario, sin compilar. Próximos: transporte mTLS, wiring/config/contratos de aprobación y fuentes reales; faltantes en índice004.
+
+## Continuación — 2026-11-24 22:09 -05:00 — verificación persistida 004
+
+- Último código: evidencia opaca `VerifiedRecovery` y método de store `complete_verified_recovery`, con comprobación target/inicio contra acuse real, frescura DB tras locks y antes del commit, evidencia JSONB y auditoría atómicas. Solo RESTART_ACKNOWLEDGED puede pasar a RECOVERY_VERIFIED/liberar reserva; UNKNOWN sigue bloqueado. Journal se actualiza después; fallo parcial requiere reconciliación.
+- V7 fuente ampliada y schema check actualizado; NO APLICADA. Proto v1 amplía CommandResult con oneof de inspección/salud/acuse y timestamp, conservando campos anteriores y mTLS. No codec ni transporte aún. No se cambió el monitor de cierre de incidentes.
+- Formato/diff PASS; compilación/pruebas/servicios/acciones/ML NO EJECUTADOS. HEAD `fcf7b82`, sin commit/push. Mantener instrucción NO COMPILAR. 004 EN_PROGRESO 0% verificado, 003 56% (5/11 microtareas). Siguiente: transporte autenticado y origen real de señales; ver pendientes en índice004.
+
+## Continuación — 2026-11-24 22:06 -05:00 — persistencia y dispatcher 004
+
+- Añadidos `RecoveryDispatchStore`, `RecoveryCommandDispatcher`, `PostgresRecoveryDispatchStore` y V7 (aprobaciones, reservas y auditoría de recuperación). Dispatcher conecta validador/journal existentes a reserva/auditoría previa y puerto executor; no hay transporte ni ruta de ejecución operativa. V7 registrada/validada en código, NO APLICADA.
+- Reserva transaccional con exclusión por target entre procesos, actor activo, aprobación ADMIN persistida con consumo único, política, límites y reloj DB después de locks/auditoría. Ack/unknown retienen reserva. Rechazo definitivo libera aceptación local; timeout posenvío produce incertidumbre. El resultado normalizado/persistido gobierna la respuesta del dispatcher.
+- Formato/diff PASS; no compilación, pruebas, servicios, acciones ni ML. HEAD `fcf7b82`; cambios sin commit/push. Mantener prohibición de compilar y foco 004. Aceptación permanece 004 0% verificado, 003 56% y 5/11 microtareas.
+- Siguiente: transporte autenticado aislado y ciclo persistido de aprobación/reconciliación; falta auditoría completa de rechazos/modelo/retención. Leer pendientes explícitos en `docs/avance/004/README.md` antes de habilitar cualquier ruta. No dar por completado el P0 por estos módulos sin ejecución.
+
+## Continuación — 2026-11-24 22:00 -05:00 — código 004 sin compilación
+
+- Se mantiene el foco 004 pedido por el usuario y la prohibición de compilar. Añadidos `RetrySchedule` (máximo tres según política, backoff con jitter), clasificación segura de errores de executor y validación de identidad/acción/frescura de respuestas. `RecoveryVerification::check_at` caduca señales sin recibir muestras nuevas.
+- Archivos: `features/agents/commands/domain/{retry_schedule,recovery_verification,mod}.rs` y `application/ports/recovery_executor.rs`. `rustfmt` y `git diff --check` PASS; compilación/pruebas NO EJECUTADAS. HEAD permanece `fcf7b82`, sin commit/push ni servicios nuevos.
+- Falta implementar auditoría/reserva durable y su integración con el dispatcher antes de cualquier acción; canal autenticado y adapter también pendientes. No cerrar criterios: 004 EN_PROGRESO 0% verificado; 003 conserva 56% y 5/11 microtareas. Índice 004 actualizado. No entrenamiento/evaluación ML.
+
+## Continuación — 2026-11-24 21:58 -05:00 — paso solicitado a 004
+
+- El usuario exige pasar a etapa 004 y prohíbe compilar. Se cambia el foco a código de recuperación/resiliencia; 003 conserva 56% (5/9 P0), 5/11 microtareas, sin cierre ficticio. No ejecutar cargo check/test/run, Maven, builds frontend ni runners que reconstruyen.
+- Rama `codex/monorepo-layout-review`, HEAD `fcf7b82`, cambios previos preservados. Último signals `stage003-signals-20261125023602-84f9007e`: FAIL, resultado local fechado 21:41:33 -05. No se completó la ventana de inferencia antes del límite; no se demostró diagnóstico híbrido real ni recuperación.
+- Inspección de TSDB guardada detectó rechazo indebido de etiquetas Prometheus `job`/`instance`. Corregido parser conservando identidad del target; fixture real de 81 series, 11 familias y cinco muestras por serie, regresión Rust escrita NO EJECUTADA. Evidencia: `docs/avance/evidencias/etapa-003/real-telemetry-parser-20261125.json`. Nuevos logs distinguen errores de fuente/ensamblado en vez de descartarlos silenciosamente. Solo rustfmt y revisión estática; ninguna compilación.
+- Observador guardado: 106 segundos distintos, segmento máximo de 32 consecutivos y huecos reales. Esto no prueba una ventana integrada válida; no se imputaron muestras ni relajaron tiempos. Fuentes/worker/híbrido escritos siguen pendientes de validación conjunta.
+- 004: añadido dominio `recovery_verification.rs` para healthcheck + prueba de negocio, continuidad, frescura, target, orden temporal y plazo explícitos. Puerto `RecoveryExecutor` añadido y exportado, basado en comandos firmados existentes; errores tipados y resultado incierto sin repetición ciega. Formato y diff revisados; compilación y pruebas NO EJECUTADAS. Sin canal operativo ni acciones habilitadas; 004 EN_PROGRESO, 0% verificado. Siguiente: conectar orquestación con auditoría persistida, exclusión por servicio y executor autenticado, conservando denegación por defecto.
+- No procesos cargo/rustc/AIOps/Java encontrados en la revisión de 21:55. No se arrancaron servicios en este tramo. Inventario WSL actual no comprobado. Sin entrenamiento/evaluación ML ni push. `/status` Codex no disponible.
+
+## Continuación — 2026-11-24 20:20 -05:00
+
+- Meta activa: terminar 11/11 microtareas en `docs/avance/003/README.md`. Verificado 5/11 (001–005); etapa003 56% (5/9 P0). 006 y 008 EN_PROGRESO; no entrenamiento/evaluación ML. El usuario prepara ML de forma independiente cuando sea necesario.
+- Rama `codex/monorepo-layout-review`. Commits nuevos: `da046c0` contador real Orders→Products (Maven12 PASS), `558b978` observador Rust rootless (7 pruebas PASS), `dc864da` motor de ventanas y ambos ONNX CPU (suite inteligencia24 PASS tras corregir entorno único y precisión de medias). Sin push de este tramo.
+- Ensamblador de muestras y tipos de aplicación nuevos: tests dirigidos6 PASS. Rechaza rolling60/300, ausencia de numerador5xx, fuentes incompatibles, huecos y timestamps no alineados. Fuentes actuales no se convierten automáticamente en entradas1s del modelo. Solo Orders tiene dependencia instrumentada; AIOps Rust no tiene JVM/Hikari.
+- Integración real anterior `stage003-signals-20261125010606-bc8a49af` FAIL por acceso Windows al loopback interno rootless. Contenedores estaban healthy internamente; se limpiaron propios recursos. Implementado helper de reenvío local por Unix API RootlessKit con IDs de propiedad y cleanup explícito. Nuevo runner signals activo: comprobar su proceso/resultado vivo antes de repetir. No declarar PASS por arranque interno.
+- Pendientes de integrar/validar: cambios del cliente AIOps (skip-link, Escape/foco, tema y spec accesibilidad), queries/cache de dependencia/contenedor, prueba Rust real, runner/helper de red y secretos faltantes. Los archivos nuevos de secretos están ignorados y no se imprimieron; no incluirlos en commits.
+- Próximo paso: terminar corrida signals y corregir defectos reales; ejecutar browser con `-IncludeAccessibility` desktop/móvil; conectar fuente temporal y workerCPU, después diagnóstico híbrido009 y aceptación externa010. No confundir prueba ONNX de desarrollo con aceptación ML. Recursos de cada runner deben limpiarse, preservando contenedores previos.
+- `/status` Codex no disponible; no se inventa uso. Este checkpoint registra continuidad, no solicitud de pausa ni cierre de meta.
+
 ## Continuación — 2026-11-24 18:49:55 -05:00
 
 - El usuario autorizó programar y ejecutar pruebas de integración; confirmó que deben ser en Rust y Java se trata solo como legacy.

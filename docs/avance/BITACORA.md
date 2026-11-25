@@ -1,5 +1,48 @@
 # Bitácora de avance
 
+## 2026-11-24 22:22 -05:00 — microtarea: evitar overflow del timeout
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `fcf7b82`, etapa 004. Único cambio de código: `dispatch_recovery_command.rs` calcula el plazo con `Instant::checked_add` y usa `timeout_at`; si no es representable, rechaza la acción antes de invocar el executor. Conserva la auditoría de rechazo y el tratamiento de timeout real como resultado incierto.
+- `rustfmt` y revisión estática del bloque — PASS; `git diff --check` — PASS. Compilación y pruebas NO EJECUTADAS por instrucción del usuario. Sin servicios, acciones, commit ni push. Microtarea de código terminada; no modifica el porcentaje de aceptación de la etapa.
+
+## 2026-11-24 22:13 -05:00 — aprobaciones ADMIN y reparación del journal 004
+
+- Codex integrador, subagentes `stage004_executor_ports` y `stage004_dispatch_review`, rama `codex/monorepo-layout-review`, HEAD `fcf7b82`. Añadidos puerto/servicio/adapter PostgreSQL para grant/revoke de aprobación: actor desde identidad autenticada, allowlist en aplicación, ADMIN vigente revalidado en DB, incidente/correlación y TTL limitado por configuración del constructor. Locks serializan revocación y consumo; audit y grant/revoke son atómicos. Revocación consumida no promete cancelación; repetida no duplica audit.
+- V7 fuente modifica auditoría para aceptar sujeto de aprobación o comando con restricción exclusiva por tipo; índices y schema check actualizados. NO se aplicó migración ni se añadieron rutas HTTP.
+- Revisión detectó commit PG exitoso + fallo posterior del journal como recuperación incompleta sin camino de reparación. Añadidos `has_verified_recovery`, lectura del journal y `reconcile_verified_recovery`: solo repara bookkeeping desde verificación terminal del mismo permiso, es idempotente, nunca reenvía al executor ni libera UNKNOWN. El registro de verificación usa este camino antes de pedir nueva evidencia.
+- `rustfmt` y `git diff --check` PASS; revisión de código de restricciones, parámetros SQL y secuencias de journal. Compilación, pruebas, SQL, acciones y ML NO EJECUTADOS. Sin dependencias nuevas, servicios, commit ni push. 004 0% verificado; 003 conserva 56%, 5/11.
+- Siguiente: contrato/rutas/configuración de aprobación y transporte mTLS acordado en agent.proto. Se localizaron crates tonic/prost ya cacheadas; no se añadieron dependencias ni se generó código. Permanecen pendientes fuentes reales, incertidumbre de dispatch, audit completo, retención y backups.
+
+## 2026-11-24 22:09 -05:00 — evidencia de recuperación y resultado tipado 004
+
+- Codex integrador y subagente `stage004_executor_ports`, rama `codex/monorepo-layout-review`, HEAD `fcf7b82`. Añadida evidencia `VerifiedRecovery` con campos privados, serializable sin Deserialize y solo creada por verificación de salud/negocio. Adapter PostgreSQL implementa cierre auditado de reserva únicamente para reinicio reconocido con target/inicio coincidentes y evidencia fresca; UNKNOWN conserva bloqueo. V7 fuente incorpora acuse/evidencia y restricciones; validador de esquema actualizado. No se aplicó migración.
+- Dispatcher persiste verificación y después actualiza journal; fallo parcial exige reconciliación, sin nuevo envío. No modifica/cierra incidentes ni cablea lectores de señales reales o rutas operativas.
+- Contrato protobuf existente mantiene mTLS y añade resultados tipados con campos nuevos 10–13, sin renumerar campos previos. Comentario de identidad del controlador corregido a AIOps Rust. Codec/transporte aún pendientes; no se ejecutó generación/compilación de protocolo.
+- `rustfmt` y `git diff --check` de fuentes/contrato — PASS. Compilación, pruebas, migraciones, acciones, entrenamiento y evaluación — NO EJECUTADO. Sin servicios nuevos, commit ni push. 004 continúa 0% verificado; 003 conserva 56%, 5/11. Próximo paso: codec/transporte mTLS y fuente autenticada de verificación; aprobación/reconciliación operativa pendiente.
+
+## 2026-11-24 22:06 -05:00 — dispatcher y reserva PostgreSQL 004
+
+- Codex integrador, subagentes `stage004_executor_ports` (adapter/SQL) y `stage004_dispatch_review` (lectura), worktree principal, rama `codex/monorepo-layout-review`, HEAD `fcf7b82`. Añadidos puerto `RecoveryDispatchStore`, caso de uso `RecoveryCommandDispatcher`, adapter `PostgresRecoveryDispatchStore` y migración V7; registro de migración y columnas/tipos en validación del arranque.
+- Antes de enviar: firma y allowlist local, aceptación durable, transacción de actor/aprobación ADMIN/política/límites/reserva/auditoría y journal RUNNING. Advisory lock e índice único parcial mantienen exclusión entre procesos. Aprobaciones persistidas consumibles una sola vez; TTL usa reloj DB tras locks y audit. Reinicio reconocido o resultado incierto conserva reserva; no cierra incidente.
+- Revisión identificó aceptación abandonada en rechazo definitivo y espera ilimitada del executor; corregidos mediante FAILED frente a UNKNOWN según certeza y timeout configurable. TTL revalidado después del journal. Integrador corrigió diferencia entre resultado recibido y resultado normalizado por almacenamiento: el dispatcher usa el resultado persistido, evitando reportar éxito si la evidencia se convirtió en incertidumbre.
+- `rustfmt --edition 2024 --config skip_children=true` y `git diff --check` sobre fuentes afectadas — PASS. Compilación, pruebas, migraciones y ejecución de acciones — NO EJECUTADO por instrucción del usuario y ausencia de conexión runtime. Sin dependencias nuevas, entrenamiento/evaluación, commit ni push.
+- 004 permanece EN_PROGRESO 0% verificado. Pendientes detallados en `docs/avance/004/README.md`: transporte autenticado, ciclo de aprobación/reconciliación, auditoría completa de rechazos/modelo, retención y prueba real; después backups/restauración. No se habilitó recuperación.
+
+## 2026-11-24 22:00 -05:00 — límites de respuestas, reintentos y verificación 004
+
+- Codex integrador y subagente `stage004_executor_ports`, worktree principal, rama `codex/monorepo-layout-review`, HEAD `fcf7b82`. `ExecutorObservation::validate_for` vincula respuesta al comando/target/acción y valida timestamps/frescura; respuesta inválida o incierta no permite reintento ciego.
+- Nuevo `domain/retry_schedule.rs`: usa `PolicyLimits`, máximo tres reintentos, backoff exponencial con saturación/tope y jitter explícito validado. Solo indisponibilidad confirmada antes del envío es reintentable; errores de autorización, journal, límites o rechazo detienen; incertidumbre exige reconciliación. No hay sleeps ni dependencias nuevas.
+- `RecoveryVerification::check_at` permite caducar salud/negocio y marcar timeout aun sin nuevas observaciones. No se mantiene éxito por silencio de la fuente. Exportados tipos del dominio.
+- `rustfmt --edition 2024 --config skip_children=true` sobre los cuatro archivos afectados — PASS; `git diff --check -- apps/aiops/server/src/features/agents` — PASS. Compilación y pruebas: NO EJECUTADO por instrucción expresa. Estas comprobaciones no prueban tipos, runtime ni integración. Sin nuevos servicios, entrenamiento, evaluación, commit ni push.
+- Etapa 004 EN_PROGRESO, 0% verificado: faltan auditoría persistida antes del envío, exclusión durable por servicio, transporte autenticado/adapter y evidencia operativa. Próxima acción: integrar esos puertos con la política existente; no habilitar acciones mientras falten.
+
+## 2026-11-24 21:58 -05:00 — instrucción de avanzar a 004 sin compilar
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `fcf7b82`. Usuario ordena pasar a 004; 003 queda EN_PROGRESO 56%, 5/11 microtareas. Regla explícita de no compilar registrada en `AGENTS.md` §7; tampoco ejecutar compilación implícita.
+- 003-006/008: lectura de TSDB real del run FAIL `stage003-signals-20261125023602-84f9007e` confirmó etiquetas `job`/`instance` incompatibles con el validador anterior. Corrección escrita sin mezclar targets; fixture real y regresión permanente añadidos. Documento de extracción/hash/cadencia: `docs/avance/evidencias/etapa-003/real-telemetry-parser-20261125.json`. Regresión NO EJECUTADA. Runtime añade motivos tipados cuando falla la fuente/ensamblado. No inferir PASS del run ni aceptación ML.
+- 004: comienza código de verificación sostenida de salud y negocio, frescura y huecos explícitos; reiniciar no equivale a recuperar. Subagente con alcance exclusivo en puerto tipado del executor. Ningún executor ni acción activados. Compilación/pruebas: NO EJECUTADO por instrucción expresa; rustfmt y git diff --check: PASS antes del nuevo tramo 004, revisión final pendiente. Sin nuevo commit/push en esta entrada.
+- Próximo paso: integrar puertos de executor y auditoría con política existente, exclusión por servicio y transporte autenticado. Mantener pendientes integración real, métricas, backups/restauración y calidad. No entrenamiento ni evaluación ML.
+
 ## 2026-11-24 18:49:55 -05:00 — integración PostgreSQL → REST/WebSocket Rust
 
 - Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Se añadió `apps/aiops/server/tests/incident_event_flow.rs`: levanta routers Rust en TCP efímero, crea tickets por REST, ejecuta `IncidentMonitor` sobre `PostgresIncidentObservationStore` real, recibe evento tipado WebSocket, desconecta, confirma el estado perdido por REST, solicita ticket nuevo, reconecta y recibe un ciclo recurrente persistido nuevo. La identidad HTTP y estado activo de cuenta son dobles de prueba; no simula la persistencia de incidentes ni el transporte WebSocket.
@@ -1089,3 +1132,12 @@
 - Suite Cargo con feature fixture PASS: 95 lib + 6 fixture, 0 FAIL, dos pruebas DB explícitas omitidas; doctests PASS0. cargo fmt --check PASS; PowerShell AST PASS; Playwright --list PASS2. Se corrigió lifetime de helper pool y prueba de expiración de cache vacía antes de suite final.
 - Runner retiró procesos/contendedores/volúmenes/red propios. Comprobación final sin listeners en 8080/9090/5173/55441 ni contenedores stage003-e2e. No alteró servicios previos ni laboratorio Java. Evidencia depurada en docs/avance/evidencias/etapa-003/rust-browser-events-20261125.json; logs locales ignorados por run_id.
 - Criterio notificaciones WS VERIFICADO; 003 5/9 P0 (56%); microtareas 001–005 VERIFICADAS, 5/11. Próxima acción 006: instrumentación real de dependencia/contenedor, Prometheus real y contratos temporales, después 008/009. Mantener modelo de desarrollo inelegible; avisar al usuario si hace falta schema/modelo nuevo. No push en este tramo; meta activa.
+
+## 2026-11-24 20:12 -05:00 — 003-006 productores implementados, integración real pendiente
+
+- Rama codex/monorepo-layout-review, integrador + tres subagentes con archivos exclusivos. Meta 11/11 activa; confirmado 5/11 y etapa003 56%. Trabajo en código de productores Rust/Java, sin entrenamiento/evaluación ML.
+- Pedidos instrumenta intentos HTTP reales a Products con success/failure y etiquetas fijas. Maven verify PASS12; imágenes de los tres servicios construidas PASS. AIOps legacy no se modifica.
+- Observador Rust separado, inventario fijo, Docker WSL rootless validado, solo inspección de estado; métricas running y observed_at por servicio, loopback9091, scrape1s. Collector conserva procedencia, frescura y ausencia explícita. Cargo all-features PASS106 lib+6fixture, 3 ignoradas; cambios posteriores requieren comprobación final. Promtool configuración PASS.
+- Primera ejecución de integración real encontró claves locales laboratorio ausentes. Helper crea exclusivamente archivos faltantes con CreateNew, preservando valores existentes y .env. Secretos ignorados, no registrados ni añadidos a Git.
+- Run stage003-signals-20261125010606-bc8a49af FAIL: contenedores healthy dentro rootless, request Windows→Auth18081 no llegó. Se investiga acceso loopback entre namespaces; no se altera umbral ni se sustituye con fixture. Runner limpió únicamente sus tres contenedores y dos BDD/volúmenes/red temporales.
+- Siguiente: corregir acceso reproducible y ejecutar integración; en paralelo preparar accesibilidad007 y ensamblado temporal006. Sin cierre006 ni nuevo push. Falta conectar ventanas e inferencia de desarrollo, diagnóstico híbrido y aceptación externa010 a cargo del usuario.

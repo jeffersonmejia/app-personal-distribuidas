@@ -64,6 +64,8 @@
 
 ## 7. Calidad, pruebas y aceptación
 
+- **No compilar por rutina.** Editar o inspeccionar un archivo no implica volver a compilar. Si el usuario indica «no compilar», no ejecutar compilaciones hasta que las autorice expresamente; esto incluye comandos que compilan implícitamente (`cargo check/test/run`, Maven, builds frontend y reconstrucción de imágenes).
+- Antes de plantear una compilación, aislar el fallo con logs, respuestas reales, datos persistidos y artefactos/binarios existentes. Distinguir fallo de transporte, timeout de preparación y fallo funcional; no reconstruir ni levantar toda la pila para depurar un problema puntual. Si una compilación está autorizada y resulta imprescindible, limitarla al componente afectado y explicar qué cambio concreto valida. No repetir compilaciones o suites que ya pasaron sin una razón nueva verificable.
 - Registrar RPS medido sin inventar meta, p50/p95/p99 y errores. Separar carga nominal del caos inducido y tiempos humanos. Umbrales iniciales: `K6_TARGET_VUS=100`, `K6_HTTP_P95_MS=500`, `K6_HTTP_ERROR_RATE=0.01` (estrictamente <1%), `INCIDENT_DETECTION_MAX_MS=5000`, `INCIDENT_RECOVERY_MAX_MS=30000`; configuración vía `.env`/ADMIN dentro de límites y snapshot en reportes.
 - Los cinco fallos son caída, latencia, 5xx, dependencia y CPU/RAM. Medir `t0` inicio efectivo, `t1` detección y `t2` recuperación verificada. No afirmar recuperación por el mero hecho de abrir circuit breaker.
 - Quality Gate: cobertura nueva ≥80%, duplicación ≤3%, sin vulnerabilidades críticas nuevas. JaCoCo/Vitest cuentan como cobertura; k6 no. CI valida builds, integración, contratos y Sonar cuando el servicio esté accesible. Nunca adaptar umbrales para aparentar aprobación.
@@ -78,6 +80,9 @@
 - `main` protegida. No hacer push ni merge sin autorización/instrucción aplicable. Revisar diff y autoría de cada archivo antes de integrar.
 
 ## 9. Continuidad y documentación de avance
+
+- **No crear ni modificar archivos `.md` sin una petición expresa del usuario.** No actualizar automáticamente bitácora, checkpoint, estado, criterios, decisiones ni README al trabajar en código. Esta prohibición del usuario prevalece sobre las actualizaciones documentales automáticas indicadas a continuación. Editar `AGENTS.md` únicamente cuando el usuario lo solicite expresamente.
+- La continuidad activa al pausar la etapa 004, microtarea 3, está en `docs/avance/CHECKPOINT.md`, encabezado `Pausa — 2026-11-24 23:10 -05:00 — etapa 004, microtarea 3`.
 
 - `docs/avance/ESTADO.md` es la fuente de verdad de etapas 001–006, estado `PENDIENTE / EN_PROGRESO / BLOQUEADO / VERIFICADO`, porcentaje medible, responsable, dependencias y próxima acción.
 - En cada sesión sustancial, feature terminada, bloqueo y antes de cada merge, añadir a `docs/avance/BITACORA.md` la hora real de ejecución, agente/worktree/rama, etapa e ID de requisito, cambios/archivos, comandos con resultados `PASS/FAIL/NO EJECUTADO`, métricas reales, hash de commit, bloqueo y paso siguiente.
