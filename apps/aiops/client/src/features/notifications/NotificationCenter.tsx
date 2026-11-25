@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { getNotifications, markNotificationRead } from '../../shared/api/client'
 import { useResource } from '../../shared/api/useResource'
@@ -7,13 +7,14 @@ import { useLiveEvents } from '../events/LiveEventsContext'
 
 export function NotificationCenter() {
   const { session, csrfToken } = useAuth()
-  const { lastEvent } = useLiveEvents()
+  const { lastEvent, connection } = useLiveEvents()
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState(0)
   const [actionError, setActionError] = useState(false)
   const load = useCallback(() => getNotifications(session!.accessToken, page), [session, page])
   // Refresh on every validated event, including status changes for the same incident.
-  const resource = useResource(load, lastEvent, 15_000)
+  const refreshKey = useMemo(() => ({ lastEvent, connection }), [lastEvent, connection])
+  const resource = useResource(load, refreshKey, 15_000)
 
   const markRead = async (id: string) => {
     if (!session || !csrfToken) return

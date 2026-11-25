@@ -23,6 +23,7 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
     let active = true
     let socket: WebSocket | null = null
     let timer: number | undefined
+    let stableTimer: number | undefined
     let attempt = 0
 
     const connect = async () => {
@@ -31,15 +32,24 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
       try {
         const ticket = await createEventTicket(session.accessToken, csrfToken)
         if (!active) return
-        socket = new WebSocket(eventWebSocketUrl(ticket.webSocketPath), [ticket.subprotocol, `aiops-ticket.${ticket.ticket}`])
-        socket.onopen = () => { attempt = 0; if (active) setConnection('connected') }
-        socket.onmessage = (message) => {
+        const connectionSocket = new WebSocket(eventWebSocketUrl(ticket.webSocketPath), [ticket.subprotocol, `aiops-ticket.${ticket.ticket}`])
+        socket = connectionSocket
+        connectionSocket.onopen = () => {
+          if (!active) return
+          setConnection('connected')
+          stableTimer = window.setTimeout(() => { attempt = 0; stableTimer = undefined }, 10_000)
+        }
+        connectionSocket.onmessage = (message) => {
           if (typeof message.data !== 'string') return
           const event = parseIncidentEvent(message.data)
           if (event && active) setLastEvent(event)
         }
-        socket.onclose = () => scheduleReconnect()
-        socket.onerror = () => socket?.close()
+        connectionSocket.onclose = () => {
+          if (stableTimer !== undefined) window.clearTimeout(stableTimer)
+          stableTimer = undefined
+          scheduleReconnect()
+        }
+        connectionSocket.onerror = () => connectionSocket.close()
       } catch {
         scheduleReconnect()
       }
@@ -56,6 +66,7 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
       if (timer) window.clearTimeout(timer)
+      if (stableTimer !== undefined) window.clearTimeout(stableTimer)
       socket?.close(1000, 'session-ended')
     }
   }, [session, csrfToken])

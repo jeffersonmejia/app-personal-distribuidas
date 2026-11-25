@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { getIncidents } from '../../shared/api/client'
 import type { IncidentStatus } from '../../shared/api/contracts'
@@ -11,11 +11,12 @@ const statuses: IncidentStatus[] = ['DETECTADO', 'EN_DIAGNOSTICO', 'PENDIENTE_AP
 
 export function IncidentsPage() {
   const { session } = useAuth()
-  const { lastEvent } = useLiveEvents()
+  const { lastEvent, connection } = useLiveEvents()
   const [page, setPage] = useState(0)
   const [status, setStatus] = useState<IncidentStatus | ''>('')
   const load = useCallback(() => getIncidents(session!.accessToken, page, status || undefined), [session, page, status])
-  const resource = useResource(load, lastEvent?.incidentId)
+  const refreshKey = useMemo(() => ({ lastEvent, connection }), [lastEvent, connection])
+  const resource = useResource(load, refreshKey)
 
   return <div className="page-stack">
     <div className="page-heading"><div><p className="eyebrow">Registro operacional</p><h2>Incidentes</h2><p>Incidentes deduplicados con su cronología y causa probable.</p></div></div>

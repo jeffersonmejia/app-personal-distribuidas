@@ -138,7 +138,7 @@ export function eventWebSocketUrl(path: string): string {
 export function parseIncidentEvent(raw: string): import('./contracts').IncidentStatusEvent | null {
   try {
     const event: unknown = JSON.parse(raw)
-    if (!event || typeof event !== 'object') return null
+    if (!event || typeof event !== 'object' || Array.isArray(event)) return null
     const candidate = event as Record<string, unknown>
     const payload = candidate.payload as Record<string, unknown> | null
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -156,11 +156,11 @@ export function parseIncidentEvent(raw: string): import('./contracts').IncidentS
     if (
       candidate.type !== 'incident.status.v1' ||
       candidate.schemaVersion !== 1 ||
-      !uuidPattern.test(String(candidate.incidentId)) ||
-      !uuidPattern.test(String(candidate.correlationId)) ||
+      typeof candidate.incidentId !== 'string' || !uuidPattern.test(candidate.incidentId) ||
+      typeof candidate.correlationId !== 'string' || !uuidPattern.test(candidate.correlationId) ||
       !isoDateTime ||
       Object.keys(candidate).some((key) => !['type', 'schemaVersion', 'incidentId', 'correlationId', 'occurredAt', 'payload'].includes(key)) ||
-      !payload ||
+      !payload || typeof payload !== 'object' || Array.isArray(payload) ||
       Object.keys(payload).some((key) => key !== 'status') ||
       !statuses.includes(payload.status as IncidentStatus)
     ) return null

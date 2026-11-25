@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { getIncident } from '../../shared/api/client'
 import { useResource } from '../../shared/api/useResource'
@@ -9,9 +9,10 @@ import { useLiveEvents } from '../events/LiveEventsContext'
 export function IncidentDetailPage() {
   const { incidentId = '' } = useParams()
   const { session } = useAuth()
-  const { lastEvent } = useLiveEvents()
+  const { lastEvent, connection } = useLiveEvents()
   const load = useCallback(() => getIncident(session!.accessToken, incidentId), [session, incidentId])
-  const resource = useResource(load, lastEvent)
+  const refreshKey = useMemo(() => ({ lastEvent, connection }), [lastEvent, connection])
+  const resource = useResource(load, refreshKey)
   return <div className="page-stack">
     <div className="page-heading"><div><p className="eyebrow">Detalle</p><h2>Incidente</h2><p>La causa probable resume evidencia; no demuestra causalidad.</p></div><Link className="button button-secondary" to="/incidents">Volver a incidentes</Link></div>
     <ResourceMessage state={resource} onRetry={resource.reload}>{(incident) => <>

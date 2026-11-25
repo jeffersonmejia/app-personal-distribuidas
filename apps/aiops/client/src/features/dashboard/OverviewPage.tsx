@@ -17,7 +17,7 @@ export function OverviewPage() {
   const { session } = useAuth()
   const { lastEvent } = useLiveEvents()
   const load = useCallback(() => getOverview(session!.accessToken), [session])
-  const resource = useResource(load, lastEvent?.incidentId, 3_000)
+  const resource = useResource(load, lastEvent, 3_000)
 
   return <div className="page-stack">
     <div className="page-heading"><div><p className="eyebrow">Visión general</p><h2>Inicio</h2><p>Señales observadas del sistema AIOps.</p></div></div>
