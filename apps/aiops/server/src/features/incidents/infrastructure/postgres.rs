@@ -20,6 +20,9 @@ use crate::features::incidents::{
         IncidentSummary, IncidentTimelineEntry, ObservationState,
     },
 };
+use crate::features::intelligence::application::{
+    hybrid_diagnosis::DiagnosisConclusion, ports::diagnosis_evidence::DiagnosisEvidenceRecord,
+};
 use crate::features::observability::domain::default_topology_edges;
 
 fn status(value: &str) -> Option<IncidentStatus> {
@@ -410,7 +413,36 @@ impl IncidentReader for PostgresIncidentReader {
             affected_services: vec![row.get("service_id")],
             timeline,
         };
-        add_dependency_evidence(&client, &mut detail).await?;
+        let persisted_diagnosis = client.query_opt(
+            "SELECT evidence FROM aiops.ops_diagnosis_evidence WHERE incident_id=$1 ORDER BY window_end DESC,created_at DESC,id DESC LIMIT 1",
+            &[&id],
+        ).await.map_err(|_| IncidentReadError)?;
+        if let Some(diagnosis) = persisted_diagnosis {
+            let record: DiagnosisEvidenceRecord = serde_json::from_value(
+                diagnosis
+                    .try_get::<_, serde_json::Value>("evidence")
+                    .map_err(|_| IncidentReadError)?,
+            )
+            .map_err(|_| IncidentReadError)?;
+            if record.incident_id != id || record.outcome.decision_eligible {
+                return Err(IncidentReadError);
+            }
+            // Development evidence never supplies calibrated confidence.
+            detail.confidence = None;
+            match record.outcome.conclusion {
+                DiagnosisConclusion::ProbableOrigin { origin } => {
+                    if !detail.affected_services.contains(&origin.service_id) {
+                        detail.affected_services.push(origin.service_id);
+                    }
+                }
+                DiagnosisConclusion::Ambiguous { .. } | DiagnosisConclusion::Unknown { .. } => {
+                    detail.probable_cause = None;
+                    detail.confidence = None;
+                }
+            }
+        } else {
+            add_dependency_evidence(&client, &mut detail).await?;
+        }
         client.commit().await.map_err(|_| IncidentReadError)?;
         Ok(Some(detail))
     }

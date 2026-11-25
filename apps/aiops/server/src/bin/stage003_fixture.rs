@@ -173,6 +173,10 @@ fn parse_instant_metric(query: &str) -> Option<InstantMetric> {
         InstantMetric::DatabasePoolMaximumByApplication,
         InstantMetric::DatabasePoolActiveObservedAtByApplication,
         InstantMetric::DatabasePoolMaximumObservedAtByApplication,
+        InstantMetric::LaboratoryOrdersProductsFailureRatio,
+        InstantMetric::LaboratoryOrdersProductsCounterObservedAt,
+        InstantMetric::ContainerRunningByApplication,
+        InstantMetric::ContainerObservedAtByApplication,
     ];
     supported
         .into_iter()
@@ -197,13 +201,30 @@ fn instant_results(
     product_state: ProductState,
     timestamp: f64,
 ) -> Vec<Value> {
+    let dependency_metric = matches!(
+        metric,
+        InstantMetric::LaboratoryOrdersProductsFailureRatio
+            | InstantMetric::LaboratoryOrdersProductsCounterObservedAt
+    );
+    let container_metric = matches!(
+        metric,
+        InstantMetric::ContainerRunningByApplication
+            | InstantMetric::ContainerObservedAtByApplication
+    );
     APPLICATIONS
         .iter()
+        .filter(|application| {
+            (!dependency_metric || **application == "laboratory-orders")
+                && (!container_metric || **application != "aiops-app")
+        })
         .map(|application| {
             let label_name = metric.label_name();
             let value = instant_value(metric, application, product_state, timestamp);
             let mut labels = serde_json::Map::new();
             labels.insert(label_name.to_owned(), json!(application));
+            if dependency_metric {
+                labels.insert("dependency".to_owned(), json!("laboratory-products"));
+            }
             if label_name == "job" {
                 labels.insert(
                     "instance".to_owned(),
@@ -258,6 +279,16 @@ fn instant_value(
         InstantMetric::SystemMemoryRatioByApplication => 0.4,
         InstantMetric::HeapUsedBytesByApplication => 30.0,
         InstantMetric::HeapMaxBytesByApplication => 100.0,
+        InstantMetric::LaboratoryOrdersProductsFailureRatio => 0.0,
+        InstantMetric::ContainerRunningByApplication => {
+            if application == PRODUCTS_APPLICATION && product_state == ProductState::Down {
+                0.0
+            } else {
+                1.0
+            }
+        }
+        InstantMetric::LaboratoryOrdersProductsCounterObservedAt
+        | InstantMetric::ContainerObservedAtByApplication => timestamp,
         InstantMetric::DatabasePoolActiveByApplication => 3.0,
         InstantMetric::DatabasePoolMaximumByApplication => 10.0,
         InstantMetric::DatabasePoolActiveObservedAtByApplication

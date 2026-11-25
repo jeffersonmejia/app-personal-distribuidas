@@ -13,10 +13,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use prometheus::{Encoder, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry, TextEncoder};
+use prometheus::{
+    CounterVec, Encoder, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry, TextEncoder,
+};
 use sysinfo::{CpuRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 const APPLICATION_LABEL: &str = "aiops-app";
+const ORDERS_SERVICE_LABEL: &str = "laboratory-orders";
 const HTTP_LATENCY_BUCKETS_SECONDS: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
 ];
@@ -25,6 +28,7 @@ const HTTP_LATENCY_BUCKETS_SECONDS: &[f64] = &[
 pub struct PrometheusMetrics {
     registry: Registry,
     request_duration_seconds: HistogramVec,
+    model_http_requests: CounterVec,
     process_cpu_usage: GaugeVec,
     system_memory_total_bytes: GaugeVec,
     system_memory_used_bytes: GaugeVec,
@@ -34,6 +38,10 @@ pub struct PrometheusMetrics {
     database_pool_connections_idle: GaugeVec,
     database_pool_connections_waiting: GaugeVec,
     database_pool_connections_max: GaugeVec,
+    development_inference_available: GaugeVec,
+    development_inference_window_end_seconds: GaugeVec,
+    development_prediction_probability_60s: GaugeVec,
+    development_inference_eligible_for_decision: GaugeVec,
 }
 
 impl PrometheusMetrics {
@@ -48,6 +56,17 @@ impl PrometheusMetrics {
         let request_duration_seconds =
             HistogramVec::new(request_options, &["application", "method", "status"])?;
         registry.register(Box::new(request_duration_seconds.clone()))?;
+
+        let model_http_requests = CounterVec::new(
+            Opts::new(
+                "aiops_model_http_requests_total",
+                "Measured AIOps HTTP requests grouped into server errors (5xx) and non-5xx responses.",
+            ),
+            &["application", "outcome"],
+        )?;
+        registry.register(Box::new(model_http_requests.clone()))?;
+        model_http_requests.with_label_values(&[APPLICATION_LABEL, "non_5xx"]);
+        model_http_requests.with_label_values(&[APPLICATION_LABEL, "server_error"]);
 
         let process_cpu_usage = GaugeVec::new(
             Opts::new(
@@ -112,9 +131,48 @@ impl PrometheusMetrics {
         )?;
         registry.register(Box::new(database_pool_connections_max.clone()))?;
 
+        let development_inference_available = GaugeVec::new(
+            Opts::new(
+                "aiops_development_inference_available",
+                "Whether a development-only ONNX inference sample is currently available; it is not validated for operational use.",
+            ),
+            &["application", "service"],
+        )?;
+        registry.register(Box::new(development_inference_available.clone()))?;
+
+        let development_inference_window_end_seconds = GaugeVec::new(
+            Opts::new(
+                "aiops_development_inference_window_end_seconds",
+                "Unix timestamp in seconds for the end of the development-only inference window; not accepted for recovery decisions.",
+            ),
+            &["application", "service"],
+        )?;
+        registry.register(Box::new(development_inference_window_end_seconds.clone()))?;
+
+        let development_prediction_probability_60s = GaugeVec::new(
+            Opts::new(
+                "aiops_development_prediction_probability_60s",
+                "Development-only ONNX prediction probability for the next 60 seconds; not validated or accepted for operational actions.",
+            ),
+            &["application", "service"],
+        )?;
+        registry.register(Box::new(development_prediction_probability_60s.clone()))?;
+
+        let development_inference_eligible_for_decision = GaugeVec::new(
+            Opts::new(
+                "aiops_development_inference_eligible_for_decision",
+                "Always zero: development-only inference is never eligible for operational decisions or recovery actions.",
+            ),
+            &["application", "service"],
+        )?;
+        registry.register(Box::new(
+            development_inference_eligible_for_decision.clone(),
+        ))?;
+
         Ok(Self {
             registry,
             request_duration_seconds,
+            model_http_requests,
             process_cpu_usage,
             system_memory_total_bytes,
             system_memory_used_bytes,
@@ -124,6 +182,10 @@ impl PrometheusMetrics {
             database_pool_connections_idle,
             database_pool_connections_waiting,
             database_pool_connections_max,
+            development_inference_available,
+            development_inference_window_end_seconds,
+            development_prediction_probability_60s,
+            development_inference_eligible_for_decision,
         })
     }
 
@@ -157,11 +219,57 @@ impl PrometheusMetrics {
     }
 
     pub fn observe_request(&self, method: &Method, status: StatusCode, elapsed: Duration) {
+        let outcome = if status.is_server_error() {
+            "server_error"
+        } else {
+            "non_5xx"
+        };
         let method = bounded_method_label(method);
         let status = status.as_u16().to_string();
         self.request_duration_seconds
             .with_label_values(&[APPLICATION_LABEL, method, &status])
             .observe(elapsed.as_secs_f64());
+        self.model_http_requests
+            .with_label_values(&[APPLICATION_LABEL, outcome])
+            .inc();
+    }
+
+    /// Records a development-only model result. These gauges never grant
+    /// eligibility for an operational decision or recovery action.
+    pub fn record_development_inference(&self, inference: Option<(i64, f64)>) {
+        let labels = [APPLICATION_LABEL, ORDERS_SERVICE_LABEL];
+        match inference.filter(|(window_end_seconds, probability)| {
+            *window_end_seconds > 0 && probability.is_finite() && (0.0..=1.0).contains(probability)
+        }) {
+            Some((window_end_seconds, probability)) => {
+                self.development_inference_available
+                    .with_label_values(&labels)
+                    .set(1.0);
+                self.development_inference_window_end_seconds
+                    .with_label_values(&labels)
+                    .set(window_end_seconds as f64);
+                self.development_prediction_probability_60s
+                    .with_label_values(&labels)
+                    .set(probability);
+                self.development_inference_eligible_for_decision
+                    .with_label_values(&labels)
+                    .set(0.0);
+            }
+            None => {
+                self.development_inference_available
+                    .with_label_values(&labels)
+                    .set(0.0);
+                let _ = self
+                    .development_inference_window_end_seconds
+                    .remove_label_values(&labels);
+                let _ = self
+                    .development_prediction_probability_60s
+                    .remove_label_values(&labels);
+                self.development_inference_eligible_for_decision
+                    .with_label_values(&labels)
+                    .set(0.0);
+            }
+        }
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, prometheus::Error> {
@@ -313,7 +421,30 @@ mod tests {
     use axum::{http::Method, http::StatusCode};
     use std::time::Duration;
 
-    use super::{PrometheusMetrics, bounded_method_label};
+    use super::{APPLICATION_LABEL, ORDERS_SERVICE_LABEL, PrometheusMetrics, bounded_method_label};
+
+    fn development_metric_value<'a>(output: &'a str, name: &str) -> Option<&'a str> {
+        output.lines().find_map(|line| {
+            line.strip_prefix(name)
+                .filter(|rest| {
+                    rest.contains(&format!("application=\"{APPLICATION_LABEL}\""))
+                        && rest.contains(&format!("service=\"{ORDERS_SERVICE_LABEL}\""))
+                })
+                .and_then(|_| line.split_whitespace().last())
+        })
+    }
+
+    fn model_http_request_count(output: &str, outcome: &str) -> Option<f64> {
+        output.lines().find_map(|line| {
+            line.strip_prefix("aiops_model_http_requests_total")
+                .filter(|rest| {
+                    rest.contains(&format!("application=\"{APPLICATION_LABEL}\""))
+                        && rest.contains(&format!("outcome=\"{outcome}\""))
+                })
+                .and_then(|_| line.split_whitespace().last())
+                .and_then(|value| value.parse::<f64>().ok())
+        })
+    }
 
     #[test]
     fn request_metrics_use_bounded_labels_and_prometheus_histogram_names() {
@@ -338,5 +469,139 @@ mod tests {
     fn custom_http_methods_are_collapsed_to_other() {
         let method = Method::from_bytes(b"CUSTOM-VERB").expect("valid extension method");
         assert_eq!(bounded_method_label(&method), "OTHER");
+    }
+
+    #[test]
+    fn model_http_counters_start_at_zero_and_count_only_5xx_as_server_errors() {
+        let metrics = PrometheusMetrics::new().expect("metrics registry should initialize");
+        let initial = String::from_utf8(metrics.encode().expect("metrics should encode"))
+            .expect("prometheus text is utf-8");
+        assert_eq!(
+            model_http_request_count(&initial, "non_5xx"),
+            Some(0.0),
+            "initial Prometheus exposition:\n{initial}"
+        );
+        assert_eq!(
+            model_http_request_count(&initial, "server_error"),
+            Some(0.0)
+        );
+
+        metrics.observe_request(
+            &Method::GET,
+            StatusCode::SERVICE_UNAVAILABLE,
+            Duration::from_millis(14),
+        );
+        metrics.observe_request(
+            &Method::GET,
+            StatusCode::BAD_REQUEST,
+            Duration::from_millis(14),
+        );
+        metrics.observe_request(&Method::GET, StatusCode::OK, Duration::from_millis(14));
+        let observed = String::from_utf8(metrics.encode().expect("metrics should encode"))
+            .expect("prometheus text is utf-8");
+        assert_eq!(
+            model_http_request_count(&observed, "server_error"),
+            Some(1.0)
+        );
+        assert_eq!(model_http_request_count(&observed, "non_5xx"), Some(2.0));
+    }
+
+    #[test]
+    fn development_inference_metrics_are_optional_and_never_decision_eligible() {
+        let metrics = PrometheusMetrics::new().expect("metrics registry should initialize");
+        let initial = String::from_utf8(metrics.encode().expect("metrics should encode"))
+            .expect("prometheus text is utf-8");
+        assert!(!initial.contains("aiops_development_inference_available{"));
+        assert!(!initial.contains("aiops_development_prediction_probability_60s{"));
+
+        metrics.record_development_inference(None);
+        let missing = String::from_utf8(metrics.encode().expect("metrics should encode"))
+            .expect("prometheus text is utf-8");
+        assert_eq!(
+            development_metric_value(&missing, "aiops_development_inference_available"),
+            Some("0")
+        );
+        assert_eq!(
+            development_metric_value(
+                &missing,
+                "aiops_development_inference_eligible_for_decision"
+            ),
+            Some("0")
+        );
+        assert!(
+            development_metric_value(&missing, "aiops_development_inference_window_end_seconds")
+                .is_none()
+        );
+        assert!(
+            development_metric_value(&missing, "aiops_development_prediction_probability_60s")
+                .is_none()
+        );
+
+        metrics.record_development_inference(Some((1_800_000_000, 0.75)));
+        let valid = String::from_utf8(metrics.encode().expect("metrics should encode"))
+            .expect("prometheus text is utf-8");
+        assert_eq!(
+            development_metric_value(&valid, "aiops_development_inference_available"),
+            Some("1")
+        );
+        assert_eq!(
+            development_metric_value(&valid, "aiops_development_inference_window_end_seconds"),
+            Some("1800000000")
+        );
+        assert_eq!(
+            development_metric_value(&valid, "aiops_development_prediction_probability_60s"),
+            Some("0.75")
+        );
+        assert_eq!(
+            development_metric_value(&valid, "aiops_development_inference_eligible_for_decision"),
+            Some("0")
+        );
+
+        metrics.record_development_inference(Some((1_800_000_001, f64::NAN)));
+        let invalid = String::from_utf8(metrics.encode().expect("metrics should encode"))
+            .expect("prometheus text is utf-8");
+        assert_eq!(
+            development_metric_value(&invalid, "aiops_development_inference_available"),
+            Some("0")
+        );
+        assert_eq!(
+            development_metric_value(
+                &invalid,
+                "aiops_development_inference_eligible_for_decision"
+            ),
+            Some("0")
+        );
+        assert!(
+            development_metric_value(&invalid, "aiops_development_inference_window_end_seconds")
+                .is_none()
+        );
+        assert!(
+            development_metric_value(&invalid, "aiops_development_prediction_probability_60s")
+                .is_none()
+        );
+
+        metrics.record_development_inference(Some((1_800_000_002, 0.25)));
+        metrics.record_development_inference(None);
+        let cleared = String::from_utf8(metrics.encode().expect("metrics should encode"))
+            .expect("prometheus text is utf-8");
+        assert_eq!(
+            development_metric_value(&cleared, "aiops_development_inference_available"),
+            Some("0")
+        );
+        assert_eq!(
+            development_metric_value(
+                &cleared,
+                "aiops_development_inference_eligible_for_decision"
+            ),
+            Some("0")
+        );
+        assert!(
+            development_metric_value(&cleared, "aiops_development_inference_window_end_seconds")
+                .is_none()
+        );
+        assert!(
+            development_metric_value(&cleared, "aiops_development_prediction_probability_60s")
+                .is_none()
+        );
     }
 }

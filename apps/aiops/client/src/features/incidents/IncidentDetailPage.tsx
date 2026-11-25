@@ -12,7 +12,7 @@ export function IncidentDetailPage() {
   const { lastEvent, connection } = useLiveEvents()
   const load = useCallback(() => getIncident(session!.accessToken, incidentId), [session, incidentId])
   const refreshKey = useMemo(() => ({ lastEvent, connection }), [lastEvent, connection])
-  const resource = useResource(load, refreshKey)
+  const resource = useResource(load, refreshKey, 3_000)
   return <div className="page-stack">
     <div className="page-heading"><div><p className="eyebrow">Detalle</p><h2>Incidente</h2><p>La causa probable resume evidencia; no demuestra causalidad.</p></div><Link className="button button-secondary" to="/incidents">Volver a incidentes</Link></div>
     <ResourceMessage state={resource} onRetry={resource.reload}>{(incident) => <>

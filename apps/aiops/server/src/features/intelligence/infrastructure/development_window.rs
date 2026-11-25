@@ -23,12 +23,14 @@ pub enum DevelopmentWindowError {
 
 /// Both tasks are observations of the same validated window. No operational
 /// prediction source or recovery executor consumes this development result.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct DevelopmentWindowResult {
     pub service_id: String,
     pub window_end_seconds: i64,
     pub diagnosis: DevelopmentDiagnosisResult,
     pub incident_probability_60s: f32,
+    pub diagnosis_model: crate::features::intelligence::domain::ModelMetadata,
+    pub prediction_model: crate::features::intelligence::domain::ModelMetadata,
 }
 
 impl DevelopmentWindowResult {
@@ -76,6 +78,8 @@ impl DevelopmentWindowEngine {
             window_end_seconds,
             diagnosis,
             incident_probability_60s,
+            diagnosis_model: self.diagnosis.metadata().clone(),
+            prediction_model: self.prediction.metadata().clone(),
         }))
     }
 

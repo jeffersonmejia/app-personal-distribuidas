@@ -265,9 +265,15 @@ pub fn error_rate(
     failures_per_second: Option<f64>,
 ) -> Option<f64> {
     match (requests_per_second, failures_per_second) {
-        (Some(requests), Some(failures)) if requests > 0.0 => Some(ratio(failures / requests)),
-        (Some(_), Some(_)) => Some(0.0),
-        (Some(_), None) => Some(0.0),
+        (Some(requests), Some(failures))
+            if requests.is_finite()
+                && requests > 0.0
+                && failures.is_finite()
+                && failures >= 0.0
+                && failures <= requests =>
+        {
+            Some(failures / requests)
+        }
         _ => None,
     }
 }
@@ -415,9 +421,13 @@ mod tests {
     }
 
     #[test]
-    fn error_rate_and_ratio_preserve_dashboard_semantics() {
-        assert_eq!(error_rate(Some(10.0), None), Some(0.0));
-        assert_eq!(error_rate(Some(0.0), Some(1.0)), Some(0.0));
+    fn error_rate_requires_measured_numerator_and_positive_traffic() {
+        assert_eq!(error_rate(Some(10.0), None), None);
+        assert_eq!(error_rate(Some(0.0), Some(1.0)), None);
+        assert_eq!(error_rate(Some(10.0), Some(0.0)), Some(0.0));
+        assert_eq!(error_rate(Some(f64::NAN), Some(1.0)), None);
+        assert_eq!(error_rate(Some(1.0), Some(2.0)), None);
+        assert_eq!(error_rate(Some(1.0), Some(-1.0)), None);
         assert_eq!(error_rate(Some(5.0), Some(1.0)), Some(0.2));
         assert_eq!(ratio(1.5), 1.0);
         assert_eq!(ratio(-0.5), 0.0);

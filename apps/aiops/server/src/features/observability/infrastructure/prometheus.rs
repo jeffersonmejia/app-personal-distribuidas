@@ -5,6 +5,8 @@ const APPLICATION_SELECTOR: &str =
     "application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"";
 const JOB_SELECTOR: &str =
     "job=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"";
+const CONTAINER_APPLICATION_SELECTOR: &str =
+    "application=~\"laboratory-auth|laboratory-products|laboratory-orders\"";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PrometheusConfigError {
@@ -88,6 +90,14 @@ pub enum InstantMetric {
     DatabasePoolMaximumByApplication,
     DatabasePoolActiveObservedAtByApplication,
     DatabasePoolMaximumObservedAtByApplication,
+    LaboratoryOrdersProductsFailureRatio,
+    LaboratoryOrdersProductsCounterObservedAt,
+    LaboratoryOrdersOrderCreateSuccessCount,
+    LaboratoryOrdersOrderCreateFailureCount,
+    LaboratoryOrdersOrderCreateSuccessObservedAt,
+    LaboratoryOrdersOrderCreateFailureObservedAt,
+    ContainerRunningByApplication,
+    ContainerObservedAtByApplication,
 }
 
 impl InstantMetric {
@@ -98,9 +108,15 @@ impl InstantMetric {
             Self::RequestsPerSecondByApplication => format!(
                 "sum by (application) (rate(http_server_requests_seconds_count{{{APPLICATION_SELECTOR}}}[1m]))"
             ),
-            Self::ServerErrorsPerSecondByApplication => format!(
-                "sum by (application) (rate(http_server_requests_seconds_count{{{APPLICATION_SELECTOR},status=~\"5..\"}}[1m]))"
-            ),
+            Self::ServerErrorsPerSecondByApplication => {
+                let measured = format!(
+                    "sum by (application) (rate(aiops_model_http_requests_total{{{APPLICATION_SELECTOR},outcome=\"server_error\"}}[1m]))"
+                );
+                let actuator_fallback = format!(
+                    "sum by (application) (rate(http_server_requests_seconds_count{{{APPLICATION_SELECTOR},status=~\"5..\"}}[1m]))"
+                );
+                format!("{measured} or on (application) {actuator_fallback}")
+            }
             Self::LatencyByApplication(quantile) => format!(
                 "histogram_quantile({}, sum by (application,le) (rate(http_server_requests_seconds_bucket{{{APPLICATION_SELECTOR}}}[5m])))",
                 quantile.value()
@@ -112,10 +128,10 @@ impl InstantMetric {
                 format!("system_memory_usage_ratio{{{APPLICATION_SELECTOR}}}")
             }
             Self::HeapUsedBytesByApplication => format!(
-                "sum by (application) (jvm_memory_used_bytes{{{APPLICATION_SELECTOR},area=\"heap\"}})"
+                "aiops_jvm_heap_used_bytes{{{APPLICATION_SELECTOR}}}"
             ),
             Self::HeapMaxBytesByApplication => format!(
-                "sum by (application) (jvm_memory_max_bytes{{{APPLICATION_SELECTOR},area=\"heap\"}})"
+                "aiops_jvm_heap_max_bytes{{{APPLICATION_SELECTOR}}}"
             ),
             Self::DatabasePoolActiveByApplication => database_pool_expression(
                 "db_pool_connections_active",
@@ -141,6 +157,30 @@ impl InstantMetric {
                 "rust",
                 true,
             ),
+            Self::LaboratoryOrdersProductsFailureRatio => {
+                laboratory_orders_products_failure_ratio_expression()
+            }
+            Self::LaboratoryOrdersProductsCounterObservedAt => {
+                "min by (application,dependency) (timestamp(aiops_dependency_requests_total{application=\"laboratory-orders\",dependency=\"laboratory-products\"}))".to_owned()
+            }
+            Self::LaboratoryOrdersOrderCreateSuccessCount => {
+                "sum(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"success\"})".to_owned()
+            }
+            Self::LaboratoryOrdersOrderCreateFailureCount => {
+                "sum(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"failure\"})".to_owned()
+            }
+            Self::LaboratoryOrdersOrderCreateSuccessObservedAt => {
+                "min(timestamp(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"success\"}))".to_owned()
+            }
+            Self::LaboratoryOrdersOrderCreateFailureObservedAt => {
+                "min(timestamp(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"failure\"}))".to_owned()
+            }
+            Self::ContainerRunningByApplication => {
+                format!("aiops_container_running{{{CONTAINER_APPLICATION_SELECTOR}}}")
+            }
+            Self::ContainerObservedAtByApplication => {
+                format!("aiops_container_observed_at_seconds{{{CONTAINER_APPLICATION_SELECTOR}}}")
+            }
         }
     }
 
@@ -150,6 +190,19 @@ impl InstantMetric {
             _ => "application",
         }
     }
+}
+
+fn laboratory_orders_products_failure_ratio_expression() -> String {
+    const LABELS: &str = "application=\"laboratory-orders\",dependency=\"laboratory-products\"";
+    let failure_rate = format!(
+        "sum by (application,dependency) (rate(aiops_dependency_requests_total{{{LABELS},outcome=\"failure\"}}[30s]))"
+    );
+    let total_rate = format!(
+        "sum by (application,dependency) (rate(aiops_dependency_requests_total{{{LABELS}}}[30s]))"
+    );
+    format!(
+        "({failure_rate} / on (application,dependency) {total_rate}) and on (application,dependency) ({total_rate} > 0)"
+    )
 }
 
 fn database_pool_expression(
@@ -196,9 +249,7 @@ impl RangeMetric {
                 let errors = format!(
                     "sum(rate(http_server_requests_seconds_count{{{APPLICATION_SELECTOR},status=~\"5..\"}}[1m]))"
                 );
-                format!(
-                    "(({errors} or vector(0)) / clamp_min({total}, 1e-9)) and on() ({total} > 0)"
-                )
+                format!("({errors} / {total}) and on() ({total} > 0)")
             }
             Self::Latency(quantile) => InstantMetric::LatencyByApplication(quantile).expression(),
         }
@@ -329,8 +380,30 @@ mod tests {
         assert!(
             InstantMetric::HeapUsedBytesByApplication
                 .expression()
-                .contains("area=\"heap\"")
+                .contains("aiops_jvm_heap_used_bytes")
         );
+        assert_eq!(
+            InstantMetric::ContainerRunningByApplication.expression(),
+            "aiops_container_running{application=~\"laboratory-auth|laboratory-products|laboratory-orders\"}"
+        );
+        assert_eq!(
+            InstantMetric::ContainerObservedAtByApplication.expression(),
+            "aiops_container_observed_at_seconds{application=~\"laboratory-auth|laboratory-products|laboratory-orders\"}"
+        );
+    }
+
+    #[test]
+    fn server_error_query_prefers_measured_counters_and_falls_back_to_actuator() {
+        let query = InstantMetric::ServerErrorsPerSecondByApplication.expression();
+        assert!(query.contains(
+            "sum by (application) (rate(aiops_model_http_requests_total{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",outcome=\"server_error\"}[1m]))"
+        ));
+        assert!(query.contains("or on (application)"));
+        assert!(query.contains(
+            "sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",status=~\"5..\"}[1m]))"
+        ));
+        assert!(!query.contains("vector(0)"));
+        assert!(!query.contains("clamp_min"));
     }
 
     #[test]
@@ -351,6 +424,16 @@ mod tests {
             InstantMetric::DatabasePoolActiveObservedAtByApplication.label_name(),
             "application"
         );
+    }
+
+    #[test]
+    fn dependency_ratio_keeps_missing_and_zero_traffic_unknown() {
+        let query = InstantMetric::LaboratoryOrdersProductsFailureRatio.expression();
+        assert!(query.contains("outcome=\"failure\""));
+        assert!(query.contains("[30s]"));
+        assert!(query.contains("> 0"));
+        assert!(!query.contains("vector(0)"));
+        assert!(!query.contains("clamp_min"));
     }
 
     #[test]

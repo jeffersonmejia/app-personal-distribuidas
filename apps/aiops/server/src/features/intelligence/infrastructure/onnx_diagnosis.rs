@@ -129,6 +129,10 @@ pub struct OnnxPredictionModel {
 }
 
 impl OnnxPredictionModel {
+    pub fn metadata(&self) -> &ModelMetadata {
+        &self.metadata
+    }
+
     pub fn incident_probability_for_window(
         &mut self,
         samples: &[DiagnosisSample],

@@ -28,22 +28,12 @@ const MAX_CONCURRENT_QUERIES: usize = 4;
 const HISTORY_SECONDS: i64 = 30 * 60;
 const HISTORY_STEP_SECONDS: u64 = 3;
 const RECOVERY_NOT_IMPLEMENTED: &str = "NOT_IMPLEMENTED";
+const CONTAINER_RUNTIME_STALE_AFTER_MS: i64 = 3_000;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DatabasePoolOccupancySource {
-    RustPool,
-    Hikari,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct DatabasePoolOccupancy {
-    pub application: String,
-    pub observed_at_unix_ms: i64,
-    pub active_connections: f64,
-    pub maximum_connections: f64,
-    pub active_ratio: f64,
-    pub source: DatabasePoolOccupancySource,
-}
+pub use crate::features::intelligence::application::ports::telemetry_signals::{
+    ContainerRuntimeSample, DatabasePoolOccupancy, DatabasePoolOccupancySource,
+    DependencyFailureRatio,
+};
 
 #[derive(Clone, Debug, Default)]
 struct DatabasePoolOccupancyCache {
@@ -67,6 +57,71 @@ impl DatabasePoolOccupancyCache {
             .filter(|sample| {
                 sample.observed_at_unix_ms <= now
                     && now.saturating_sub(sample.observed_at_unix_ms) <= STALE_AFTER_MS
+            })
+            .cloned()
+            .collect();
+        if !self.values.is_empty() && fresh.is_empty() {
+            return Err(TelemetryReadError::Unavailable);
+        }
+        Ok(fresh)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct DependencyFailureRatioCache {
+    available: bool,
+    collected_at_unix_ms: Option<i64>,
+    values: Vec<DependencyFailureRatio>,
+}
+
+impl DependencyFailureRatioCache {
+    fn fresh_values(&self, now: i64) -> Result<Vec<DependencyFailureRatio>, TelemetryReadError> {
+        if !self.available
+            || self
+                .collected_at_unix_ms
+                .is_none_or(|at| at > now || now.saturating_sub(at) > STALE_AFTER_MS)
+        {
+            return Err(TelemetryReadError::Unavailable);
+        }
+        let fresh: Vec<_> = self
+            .values
+            .iter()
+            .filter(|sample| {
+                sample.observed_at_unix_ms <= now
+                    && now.saturating_sub(sample.observed_at_unix_ms) <= STALE_AFTER_MS
+            })
+            .cloned()
+            .collect();
+        if !self.values.is_empty() && fresh.is_empty() {
+            return Err(TelemetryReadError::Unavailable);
+        }
+        Ok(fresh)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct ContainerRuntimeCache {
+    available: bool,
+    collected_at_unix_ms: Option<i64>,
+    values: Vec<ContainerRuntimeSample>,
+}
+
+impl ContainerRuntimeCache {
+    fn fresh_values(&self, now: i64) -> Result<Vec<ContainerRuntimeSample>, TelemetryReadError> {
+        if !self.available
+            || self.collected_at_unix_ms.is_none_or(|at| {
+                at > now || now.saturating_sub(at) > CONTAINER_RUNTIME_STALE_AFTER_MS
+            })
+        {
+            return Err(TelemetryReadError::Unavailable);
+        }
+        let fresh: Vec<_> = self
+            .values
+            .iter()
+            .filter(|sample| {
+                sample.observed_at_unix_ms <= now
+                    && now.saturating_sub(sample.observed_at_unix_ms)
+                        <= CONTAINER_RUNTIME_STALE_AFTER_MS
             })
             .cloned()
             .collect();
@@ -113,6 +168,13 @@ pub enum PrometheusHttpError {
     SnapshotInvalid,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrderCreateBusinessCounters {
+    pub successes: f64,
+    pub failures: f64,
+    pub observed_at_unix_ms: i64,
+}
+
 #[derive(Clone)]
 pub struct PrometheusHttpAdapter {
     endpoint: PrometheusEndpoint,
@@ -121,6 +183,8 @@ pub struct PrometheusHttpAdapter {
     query_slots: Arc<Semaphore>,
     latest: Arc<RwLock<Option<TelemetrySnapshot>>>,
     database_pool_occupancy: Arc<RwLock<DatabasePoolOccupancyCache>>,
+    dependency_failure_ratios: Arc<RwLock<DependencyFailureRatioCache>>,
+    container_runtime: Arc<RwLock<ContainerRuntimeCache>>,
     incident_metrics: Arc<dyn IncidentMetrics>,
 }
 
@@ -154,6 +218,10 @@ impl PrometheusHttpAdapter {
             query_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_QUERIES)),
             latest: Arc::new(RwLock::new(Some(unknown_snapshot()))),
             database_pool_occupancy: Arc::new(RwLock::new(DatabasePoolOccupancyCache::default())),
+            dependency_failure_ratios: Arc::new(
+                RwLock::new(DependencyFailureRatioCache::default()),
+            ),
+            container_runtime: Arc::new(RwLock::new(ContainerRuntimeCache::default())),
             incident_metrics,
         })
     }
@@ -177,6 +245,102 @@ impl PrometheusHttpAdapter {
         cache.fresh_values(now_unix_ms)
     }
 
+    /// Returns fresh dependency failure ratios, preserving an empty successful
+    /// Prometheus result as distinct from unavailable or stale telemetry.
+    pub fn latest_dependency_failure_ratios(
+        &self,
+    ) -> Result<Vec<DependencyFailureRatio>, TelemetryReadError> {
+        let now_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| TelemetryReadError::Unavailable)?
+            .as_millis();
+        let now_unix_ms =
+            i64::try_from(now_unix_ms).map_err(|_| TelemetryReadError::Unavailable)?;
+        let cache = self
+            .dependency_failure_ratios
+            .read()
+            .map_err(|_| TelemetryReadError::Unavailable)?;
+        cache.fresh_values(now_unix_ms)
+    }
+
+    /// Reads the real, passive Orders create-operation counters and their scrape
+    /// timestamps. Missing or partially scraped metrics stay unknown.
+    pub async fn latest_order_create_business_counters(
+        &self,
+    ) -> Result<Option<OrderCreateBusinessCounters>, PrometheusHttpError> {
+        let now_seconds = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| PrometheusHttpError::ClockUnavailable)?
+            .as_secs();
+        let now_seconds =
+            i64::try_from(now_seconds).map_err(|_| PrometheusHttpError::ClockUnavailable)?;
+        let (successes, failures, success_observed_at, failure_observed_at) = tokio::join!(
+            self.query_vector(
+                InstantMetric::LaboratoryOrdersOrderCreateSuccessCount,
+                now_seconds,
+            ),
+            self.query_vector(
+                InstantMetric::LaboratoryOrdersOrderCreateFailureCount,
+                now_seconds,
+            ),
+            self.query_vector(
+                InstantMetric::LaboratoryOrdersOrderCreateSuccessObservedAt,
+                now_seconds,
+            ),
+            self.query_vector(
+                InstantMetric::LaboratoryOrdersOrderCreateFailureObservedAt,
+                now_seconds,
+            ),
+        );
+        let (successes, failures, success_observed_at, failure_observed_at) = match (
+            successes,
+            failures,
+            success_observed_at,
+            failure_observed_at,
+        ) {
+            (Ok(successes), Ok(failures), Ok(success_at), Ok(failure_at)) => {
+                (successes, failures, success_at, failure_at)
+            }
+            _ => return Err(PrometheusHttpError::RequestFailed),
+        };
+        let (Some(successes), Some(failures), Some(success_at), Some(failure_at)) = (
+            single_counter_value(&successes),
+            single_counter_value(&failures),
+            single_counter_value(&success_observed_at),
+            single_counter_value(&failure_observed_at),
+        ) else {
+            return Ok(None);
+        };
+        if successes < 0.0 || failures < 0.0 || success_at < 0.0 || failure_at < 0.0 {
+            return Err(PrometheusHttpError::InvalidResponse);
+        }
+        let success_at_ms = (success_at * 1_000.0) as i64;
+        let failure_at_ms = (failure_at * 1_000.0) as i64;
+        Ok(Some(OrderCreateBusinessCounters {
+            successes,
+            failures,
+            observed_at_unix_ms: success_at_ms.min(failure_at_ms),
+        }))
+    }
+
+    /// Returns container state reported by the allowlisted local observer only
+    /// while the observer timestamp and collector cache are within three seconds.
+    pub fn latest_container_runtime_samples(
+        &self,
+    ) -> Result<Vec<ContainerRuntimeSample>, TelemetryReadError> {
+        let now_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| TelemetryReadError::Unavailable)?
+            .as_millis();
+        let now_unix_ms =
+            i64::try_from(now_unix_ms).map_err(|_| TelemetryReadError::Unavailable)?;
+        let cache = self
+            .container_runtime
+            .read()
+            .map_err(|_| TelemetryReadError::Unavailable)?;
+        cache.fresh_values(now_unix_ms)
+    }
+
     /// Starts a bounded polling loop. The source serves the latest completed snapshot
     /// synchronously to application code while network I/O remains asynchronous.
     pub fn start_polling(&self) -> JoinHandle<()> {
@@ -186,6 +350,7 @@ impl PrometheusHttpAdapter {
             ..self.clone()
         };
         let counts_adapter = self.clone();
+        let dependency_adapter = self.clone();
         tokio::spawn(async move {
             let history_loop = async move {
                 let mut interval = tokio::time::interval(history_adapter.config.aggregate_interval);
@@ -216,6 +381,18 @@ impl PrometheusHttpAdapter {
                             counts.as_ref().map(|value| value.active);
                         snapshot.overview.resolved_incident_count_24h =
                             counts.as_ref().map(|value| value.resolved_24h);
+                    }
+                }
+            };
+            let dependency_loop = async move {
+                let mut interval =
+                    tokio::time::interval(dependency_adapter.config.aggregate_interval);
+                interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                loop {
+                    interval.tick().await;
+                    if let Err(error) = dependency_adapter.refresh_dependency_failure_ratios().await
+                    {
+                        tracing::warn!(?error, "Prometheus dependency ratio collection failed");
                     }
                 }
             };
@@ -252,8 +429,47 @@ impl PrometheusHttpAdapter {
                     }
                 }
             };
-            tokio::select! { _ = history_loop => {}, _ = counts_loop => {}, _ = snapshot_loop => {} }
+            tokio::select! { _ = history_loop => {}, _ = counts_loop => {}, _ = dependency_loop => {}, _ = snapshot_loop => {} }
         })
+    }
+
+    async fn refresh_dependency_failure_ratios(&self) -> Result<(), PrometheusHttpError> {
+        let now_seconds = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| PrometheusHttpError::ClockUnavailable)?
+            .as_secs();
+        let now_seconds =
+            i64::try_from(now_seconds).map_err(|_| PrometheusHttpError::ClockUnavailable)?;
+        let (ratios, observed_at) = tokio::join!(
+            self.query_vector(
+                InstantMetric::LaboratoryOrdersProductsFailureRatio,
+                now_seconds,
+            ),
+            self.query_vector(
+                InstantMetric::LaboratoryOrdersProductsCounterObservedAt,
+                now_seconds,
+            ),
+        );
+        let now_unix_ms = now_seconds
+            .checked_mul(1_000)
+            .ok_or(PrometheusHttpError::ClockUnavailable)?;
+        let available = ratios.is_ok() && observed_at.is_ok();
+        let values = match (ratios, observed_at) {
+            (Ok(ratios), Ok(observed_at)) => {
+                dependency_failure_ratio_samples(&ratios, &observed_at, now_unix_ms)
+            }
+            _ => Vec::new(),
+        };
+        let mut cache = self
+            .dependency_failure_ratios
+            .write()
+            .map_err(|_| PrometheusHttpError::SnapshotInvalid)?;
+        *cache = DependencyFailureRatioCache {
+            available,
+            collected_at_unix_ms: Some(now_unix_ms),
+            values,
+        };
+        Ok(())
     }
 
     async fn refresh_history(&self) -> Result<(), PrometheusHttpError> {
@@ -327,6 +543,8 @@ impl PrometheusHttpAdapter {
             pool_maximum,
             pool_active_observed_at,
             pool_maximum_observed_at,
+            container_running,
+            container_observed_at,
         ) = tokio::join!(
             query_instant(InstantMetric::ServiceUpByJob),
             query_instant(InstantMetric::ServiceScrapeTimestampByJob),
@@ -343,6 +561,8 @@ impl PrometheusHttpAdapter {
             query_instant(InstantMetric::DatabasePoolMaximumByApplication),
             query_instant(InstantMetric::DatabasePoolActiveObservedAtByApplication),
             query_instant(InstantMetric::DatabasePoolMaximumObservedAtByApplication),
+            query_instant(InstantMetric::ContainerRunningByApplication),
+            query_instant(InstantMetric::ContainerObservedAtByApplication),
         );
         let errors_available = server_errors.is_ok();
         let latency_available = latency_p95.is_ok();
@@ -366,6 +586,21 @@ impl PrometheusHttpAdapter {
                 available: pool_queries_available,
                 collected_at_unix_ms: Some(now_unix_ms),
                 values: pool_occupancy,
+            };
+        }
+        let container_runtime_available =
+            container_running.is_ok() && container_observed_at.is_ok();
+        let container_runtime = match (container_running, container_observed_at) {
+            (Ok(running), Ok(observed_at)) => {
+                container_runtime_samples(&running, &observed_at, now_unix_ms)
+            }
+            _ => Vec::new(),
+        };
+        if let Ok(mut cache) = self.container_runtime.write() {
+            *cache = ContainerRuntimeCache {
+                available: container_runtime_available,
+                collected_at_unix_ms: Some(now_unix_ms),
+                values: container_runtime,
             };
         }
         let up = up?;
@@ -648,6 +883,13 @@ fn parse_vector_response(body: &[u8]) -> Result<Vec<MetricSample>, PrometheusHtt
         .collect()
 }
 
+fn single_counter_value(samples: &[MetricSample]) -> Option<f64> {
+    let [sample] = samples else {
+        return None;
+    };
+    sample.value.is_finite().then_some(sample.value)
+}
+
 fn parse_range_response(body: &[u8]) -> Result<Vec<RangeSeries>, PrometheusHttpError> {
     parse_response(body, "matrix")?
         .result
@@ -693,6 +935,103 @@ fn parse_sample(
         timestamp_unix_ms: timestamp_millis.round() as i64,
         value: parsed_value,
     }))
+}
+
+fn container_runtime_samples(
+    running: &[MetricSample],
+    observed_at: &[MetricSample],
+    now_unix_ms: i64,
+) -> Vec<ContainerRuntimeSample> {
+    const ALLOWED_APPLICATIONS: [&str; 3] = [
+        "laboratory-auth",
+        "laboratory-products",
+        "laboratory-orders",
+    ];
+
+    running
+        .iter()
+        .filter_map(|status| {
+            let application = status.labels.get("application")?.as_str();
+            if !ALLOWED_APPLICATIONS.contains(&application)
+                || (status.value != 0.0 && status.value != 1.0)
+                || running
+                    .iter()
+                    .filter(|sample| {
+                        sample.labels.get("application").map(String::as_str) == Some(application)
+                    })
+                    .count()
+                    != 1
+            {
+                return None;
+            }
+            let source_timestamp = observed_at.iter().find(|sample| {
+                sample.labels.get("application").map(String::as_str) == Some(application)
+            })?;
+            if observed_at
+                .iter()
+                .filter(|sample| {
+                    sample.labels.get("application").map(String::as_str) == Some(application)
+                })
+                .count()
+                != 1
+            {
+                return None;
+            }
+            let observed_at_unix_ms = prometheus_timestamp_ms(source_timestamp.value)?;
+            if observed_at_unix_ms > now_unix_ms {
+                return None;
+            }
+            Some(ContainerRuntimeSample {
+                application: application.to_owned(),
+                observed_at_unix_ms,
+                running: status.value == 1.0,
+            })
+        })
+        .collect()
+}
+
+fn dependency_failure_ratio_samples(
+    ratios: &[MetricSample],
+    observed_at: &[MetricSample],
+    now_unix_ms: i64,
+) -> Vec<DependencyFailureRatio> {
+    const APPLICATION: &str = "laboratory-orders";
+    const DEPENDENCY: &str = "laboratory-products";
+
+    ratios
+        .iter()
+        .filter_map(|ratio| {
+            if ratio.labels.get("application").map(String::as_str) != Some(APPLICATION)
+                || ratio.labels.get("dependency").map(String::as_str) != Some(DEPENDENCY)
+                || !(0.0..=1.0).contains(&ratio.value)
+            {
+                return None;
+            }
+            let raw_counter_timestamp = observed_at.iter().find(|sample| {
+                sample.labels.get("application").map(String::as_str) == Some(APPLICATION)
+                    && sample.labels.get("dependency").map(String::as_str) == Some(DEPENDENCY)
+            })?;
+            // The value comes from PromQL timestamp(raw_counter), not the query
+            // evaluation timestamp carried by MetricSample::timestamp_unix_ms.
+            let observed_at_millis = raw_counter_timestamp.value * 1_000.0;
+            if !observed_at_millis.is_finite()
+                || observed_at_millis < 0.0
+                || observed_at_millis > i64::MAX as f64
+            {
+                return None;
+            }
+            let observed_at_unix_ms = observed_at_millis.round() as i64;
+            if observed_at_unix_ms > now_unix_ms {
+                return None;
+            }
+            Some(DependencyFailureRatio {
+                application: APPLICATION.to_owned(),
+                dependency: DEPENDENCY.to_owned(),
+                observed_at_unix_ms,
+                failure_ratio: ratio.value,
+            })
+        })
+        .collect()
 }
 
 fn pool_occupancy_samples(
@@ -976,7 +1315,8 @@ mod tests {
 
     use super::{
         DatabasePoolOccupancySource, MetricSample, PrometheusHttpError, aggregate_history,
-        build_snapshot, parse_range_response, parse_vector_response, pool_occupancy_samples,
+        build_snapshot, container_runtime_samples, parse_range_response, parse_vector_response,
+        pool_occupancy_samples,
     };
     use crate::features::observability::domain::{
         MetricPoint, ObservationState, default_service_nodes,
@@ -991,6 +1331,47 @@ mod tests {
         assert_eq!(parsed[0].labels.get("application").unwrap(), "aiops-app");
         assert_eq!(parsed[0].timestamp_unix_ms, 1_700_000_000_125);
         assert_eq!(parsed[0].value, 1.5);
+    }
+
+    #[test]
+    fn container_runtime_uses_observer_timestamp_and_only_exact_allowlisted_states() {
+        let now = 1_700_000_000_000_i64;
+        let running = parse_vector_response(
+            br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{"application":"laboratory-auth"},"value":[1700000000,"1"]},{"metric":{"application":"laboratory-products"},"value":[1700000000,"0"]},{"metric":{"application":"laboratory-orders"},"value":[1700000000,"0.5"]},{"metric":{"application":"aiops-app"},"value":[1700000000,"1"]}]}}"#,
+        )
+        .unwrap();
+        let observed_at = parse_vector_response(
+            br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{"application":"laboratory-auth"},"value":[1700000000,"1699999999.250"]},{"metric":{"application":"laboratory-products"},"value":[1700000000,"1699999999.500"]},{"metric":{"application":"laboratory-orders"},"value":[1700000000,"1700000000"]},{"metric":{"application":"aiops-app"},"value":[1700000000,"1700000000"]}]}}"#,
+        )
+        .unwrap();
+
+        let samples = container_runtime_samples(&running, &observed_at, now);
+        assert_eq!(samples.len(), 2);
+        assert_eq!(samples[0].application, "laboratory-auth");
+        assert!(samples[0].running);
+        assert_eq!(samples[0].observed_at_unix_ms, now - 750);
+        assert_eq!(samples[1].application, "laboratory-products");
+        assert!(!samples[1].running);
+        assert_eq!(samples[1].observed_at_unix_ms, now - 500);
+    }
+
+    #[test]
+    fn container_runtime_does_not_impute_missing_or_mismatched_observations() {
+        let now = 1_700_000_000_000_i64;
+        let make = |application: &str, value: f64| MetricSample {
+            labels: HashMap::from([("application".to_owned(), application.to_owned())]),
+            timestamp_unix_ms: now,
+            value,
+        };
+        let samples = container_runtime_samples(
+            &[
+                make("laboratory-auth", 1.0),
+                make("laboratory-products", 2.0),
+            ],
+            &[make("laboratory-orders", (now / 1_000) as f64)],
+            now,
+        );
+        assert!(samples.is_empty());
     }
 
     #[test]
@@ -1109,6 +1490,46 @@ mod tests {
         );
         cache.available = false;
         assert!(cache.fresh_values(1_001).is_err());
+    }
+
+    #[test]
+    fn container_runtime_cache_distinguishes_fresh_empty_from_unavailable_and_stale() {
+        let empty = super::ContainerRuntimeCache {
+            available: true,
+            collected_at_unix_ms: Some(1_000),
+            values: Vec::new(),
+        };
+        assert!(empty.fresh_values(1_001).unwrap().is_empty());
+        assert!(empty.fresh_values(4_001).is_err());
+
+        let unavailable = super::ContainerRuntimeCache {
+            available: false,
+            ..empty.clone()
+        };
+        assert!(unavailable.fresh_values(1_001).is_err());
+
+        let stale_sample = super::ContainerRuntimeCache {
+            available: true,
+            collected_at_unix_ms: Some(3_000),
+            values: vec![super::ContainerRuntimeSample {
+                application: "laboratory-auth".to_owned(),
+                observed_at_unix_ms: 0,
+                running: true,
+            }],
+        };
+        assert!(stale_sample.fresh_values(3_001).is_err());
+
+        let boundary_sample = super::ContainerRuntimeCache {
+            available: true,
+            collected_at_unix_ms: Some(4_000),
+            values: vec![super::ContainerRuntimeSample {
+                application: "laboratory-products".to_owned(),
+                observed_at_unix_ms: 1_000,
+                running: false,
+            }],
+        };
+        assert_eq!(boundary_sample.fresh_values(4_000).unwrap().len(), 1);
+        assert!(boundary_sample.fresh_values(4_001).is_err());
     }
 
     #[test]

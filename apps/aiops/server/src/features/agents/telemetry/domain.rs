@@ -58,6 +58,19 @@ pub struct ContainerState {
     pub status: ContainerStatus,
 }
 
+impl ContainerState {
+    pub const fn is_consistent(self) -> bool {
+        !matches!(
+            (self.status, self.running),
+            (ContainerStatus::Running, false)
+                | (
+                    ContainerStatus::Created | ContainerStatus::Exited | ContainerStatus::Dead,
+                    true
+                )
+        )
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ContainerObservation {
     Known {

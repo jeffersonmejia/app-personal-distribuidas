@@ -170,7 +170,11 @@ fn parse_container_state(output: &[u8]) -> Result<ContainerState, ReaderError> {
         .and_then(serde_json::Value::as_str)
         .and_then(ContainerStatus::parse)
         .ok_or(ReaderError::MalformedOutput)?;
-    Ok(ContainerState { running, status })
+    let state = ContainerState { running, status };
+    if !state.is_consistent() {
+        return Err(ReaderError::MalformedOutput);
+    }
+    Ok(state)
 }
 
 fn valid_distribution_name(name: &str) -> bool {

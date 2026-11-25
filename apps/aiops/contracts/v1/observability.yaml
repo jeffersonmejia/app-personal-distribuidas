@@ -15,6 +15,8 @@ tags:
     description: Métricas recientes y dependencias observadas.
   - name: incidents
     description: Incidentes correlacionados y notificaciones.
+  - name: recovery
+    description: Aprobación humana y despacho manual con auditoría.
   - name: intelligence
     description: Metadatos ML y predicción preventiva.
 paths:
@@ -88,6 +90,100 @@ paths:
               schema: { $ref: '#/components/schemas/IncidentDetail' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/incidents/{incidentId}/recovery-approvals:
+    post:
+      operationId: createIncidentRecoveryApproval
+      tags: [recovery]
+      summary: Create a scoped, single-use ADMIN approval for a recovery action.
+      description: >-
+        Available only while the mTLS recovery runtime is explicitly enabled. The
+        server derives the incident correlation, verifies the active incident and
+        allowlist, and persists the approval and audit record transactionally.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: incidentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryApprovalRequest' }
+      responses:
+        '201':
+          description: Approval created and audited; it is scoped and consumable once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryApproval' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: An active ADMIN is required or the action is not allowlisted.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The recovery policy is disabled, the incident is terminal, or the approval was already consumed.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '503':
+          description: Approval storage or audit is unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+  /api/v1/incidents/{incidentId}/recovery-dispatches:
+    post:
+      operationId: dispatchIncidentRecoveryAction
+      tags: [recovery]
+      summary: Sign and dispatch one approved recovery action.
+      description: >-
+        Available only while the mTLS recovery runtime is explicitly enabled.
+        Actor identity, incident correlation, evidence availability and command
+        signature are derived server-side. A restart acknowledgement is not a
+        recovery claim; OUTCOME_UNKNOWN requires reconciliation and must not be
+        blindly retried.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: incidentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryDispatchRequest' }
+      responses:
+        '202':
+          description: The action was acknowledged, observed, or has an uncertain outcome; none means incident recovery is verified.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryDispatchResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: The active user, approval, or policy does not authorize dispatch.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The recovery policy is disabled, action rejected by policy, or command already accepted.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
+        '503':
+          description: Persistence, audit, or reconciliation is unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ApiProblem' }
   /api/v1/ai/models:
     get:
       operationId: listDiagnosticModels
@@ -384,5 +480,37 @@ components:
         webSocketPath: { const: /api/v1/events/incidents }
         subprotocol: { const: aiops.events.v1 }
       required: [ticket, expiresInSeconds, webSocketPath, subprotocol]
+      additionalProperties: false
+    RecoveryApprovalRequest:
+      type: object
+      properties:
+        targetId: { type: string, format: uuid }
+        action: { type: integer, enum: [1, 2, 3], description: '1=inspect, 2=health check, 3=approved container restart.' }
+        validForMs: { type: integer, format: int64, minimum: 1 }
+      required: [targetId, action, validForMs]
+      additionalProperties: false
+    RecoveryApproval:
+      type: object
+      properties:
+        approvalId: { type: string, format: uuid }
+        issuedAtUnixMs: { type: integer, format: int64, minimum: 0 }
+        expiresAtUnixMs: { type: integer, format: int64, minimum: 1 }
+      required: [approvalId, issuedAtUnixMs, expiresAtUnixMs]
+      additionalProperties: false
+    RecoveryDispatchRequest:
+      type: object
+      properties:
+        targetId: { type: string, format: uuid }
+        action: { type: integer, enum: [1, 2, 3], description: '1=inspect, 2=health check, 3=approved container restart.' }
+        approvalId: { type: [string, 'null'], format: uuid }
+      required: [targetId, action]
+      additionalProperties: false
+    RecoveryDispatchResponse:
+      type: object
+      properties:
+        commandId: { type: string, format: uuid }
+        status: { type: string, enum: [RESTART_ACKNOWLEDGED, VERIFICATION_PENDING, VERIFICATION_SOURCE_UNCONFIGURED, VERIFICATION_SOURCE_UNSUPPORTED, OBSERVED, OUTCOME_UNKNOWN] }
+        recovered: { const: false }
+      required: [commandId, status, recovered]
       additionalProperties: false
 
