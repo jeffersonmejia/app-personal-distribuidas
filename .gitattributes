@@ -3,3 +3,4 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.sql text eol=lf
+apps/aiops/server/tests/fixtures/*.json text eol=lf
