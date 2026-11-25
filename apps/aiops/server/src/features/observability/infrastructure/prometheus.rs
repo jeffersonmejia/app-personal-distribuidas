@@ -84,6 +84,10 @@ pub enum InstantMetric {
     SystemMemoryRatioByApplication,
     HeapUsedBytesByApplication,
     HeapMaxBytesByApplication,
+    DatabasePoolActiveByApplication,
+    DatabasePoolMaximumByApplication,
+    DatabasePoolActiveObservedAtByApplication,
+    DatabasePoolMaximumObservedAtByApplication,
 }
 
 impl InstantMetric {
@@ -113,6 +117,30 @@ impl InstantMetric {
             Self::HeapMaxBytesByApplication => format!(
                 "sum by (application) (jvm_memory_max_bytes{{{APPLICATION_SELECTOR},area=\"heap\"}})"
             ),
+            Self::DatabasePoolActiveByApplication => database_pool_expression(
+                "db_pool_connections_active",
+                "hikaricp_connections_active",
+                "rust",
+                false,
+            ),
+            Self::DatabasePoolMaximumByApplication => database_pool_expression(
+                "db_pool_connections_max",
+                "hikaricp_connections_max",
+                "rust",
+                false,
+            ),
+            Self::DatabasePoolActiveObservedAtByApplication => database_pool_expression(
+                "db_pool_connections_active",
+                "hikaricp_connections_active",
+                "rust",
+                true,
+            ),
+            Self::DatabasePoolMaximumObservedAtByApplication => database_pool_expression(
+                "db_pool_connections_max",
+                "hikaricp_connections_max",
+                "rust",
+                true,
+            ),
         }
     }
 
@@ -122,6 +150,30 @@ impl InstantMetric {
             _ => "application",
         }
     }
+}
+
+fn database_pool_expression(
+    rust_metric: &str,
+    hikari_metric: &str,
+    rust_source: &str,
+    timestamp: bool,
+) -> String {
+    let aggregate = |metric: &str| {
+        if timestamp {
+            format!("min by (application) (timestamp({metric}{{{APPLICATION_SELECTOR}}}))")
+        } else {
+            format!("sum by (application) ({metric}{{{APPLICATION_SELECTOR}}})")
+        }
+    };
+    let rust = format!(
+        "label_replace({}, \"pool_source\", \"{rust_source}\", \"application\", \".+\")",
+        aggregate(rust_metric)
+    );
+    let hikari = format!(
+        "label_replace({}, \"pool_source\", \"hikari\", \"application\", \".+\")",
+        aggregate(hikari_metric)
+    );
+    format!("{rust} or on (application) {hikari}")
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -278,6 +330,26 @@ mod tests {
             InstantMetric::HeapUsedBytesByApplication
                 .expression()
                 .contains("area=\"heap\"")
+        );
+    }
+
+    #[test]
+    fn database_pool_queries_keep_sources_separate_and_preserve_source_labels() {
+        let active = InstantMetric::DatabasePoolActiveByApplication.expression();
+        assert!(active.contains("db_pool_connections_active"));
+        assert!(active.contains("hikaricp_connections_active"));
+        assert!(active.contains("\"pool_source\", \"rust\""));
+        assert!(active.contains("\"pool_source\", \"hikari\""));
+        assert!(active.contains("or on (application)"));
+        assert!(active.contains("sum by (application) (db_pool_connections_active"));
+        assert!(active.contains("sum by (application) (hikaricp_connections_active"));
+        assert!(!active.contains("db_pool_connections_active + hikaricp_connections_active"));
+        let observed_at = InstantMetric::DatabasePoolMaximumObservedAtByApplication.expression();
+        assert!(observed_at.contains("timestamp(db_pool_connections_max"));
+        assert!(observed_at.contains("timestamp(hikaricp_connections_max"));
+        assert_eq!(
+            InstantMetric::DatabasePoolActiveObservedAtByApplication.label_name(),
+            "application"
         );
     }
 

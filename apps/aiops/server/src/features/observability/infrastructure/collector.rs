@@ -29,6 +29,54 @@ const HISTORY_SECONDS: i64 = 30 * 60;
 const HISTORY_STEP_SECONDS: u64 = 3;
 const RECOVERY_NOT_IMPLEMENTED: &str = "NOT_IMPLEMENTED";
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DatabasePoolOccupancySource {
+    RustPool,
+    Hikari,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DatabasePoolOccupancy {
+    pub application: String,
+    pub observed_at_unix_ms: i64,
+    pub active_connections: f64,
+    pub maximum_connections: f64,
+    pub active_ratio: f64,
+    pub source: DatabasePoolOccupancySource,
+}
+
+#[derive(Clone, Debug, Default)]
+struct DatabasePoolOccupancyCache {
+    available: bool,
+    collected_at_unix_ms: Option<i64>,
+    values: Vec<DatabasePoolOccupancy>,
+}
+
+impl DatabasePoolOccupancyCache {
+    fn fresh_values(&self, now: i64) -> Result<Vec<DatabasePoolOccupancy>, TelemetryReadError> {
+        if !self.available
+            || self
+                .collected_at_unix_ms
+                .is_none_or(|at| at > now || now.saturating_sub(at) > STALE_AFTER_MS)
+        {
+            return Err(TelemetryReadError::Unavailable);
+        }
+        let fresh: Vec<_> = self
+            .values
+            .iter()
+            .filter(|sample| {
+                sample.observed_at_unix_ms <= now
+                    && now.saturating_sub(sample.observed_at_unix_ms) <= STALE_AFTER_MS
+            })
+            .cloned()
+            .collect();
+        if !self.values.is_empty() && fresh.is_empty() {
+            return Err(TelemetryReadError::Unavailable);
+        }
+        Ok(fresh)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PrometheusHttpConfig {
     pub connect_timeout: Duration,
@@ -72,6 +120,7 @@ pub struct PrometheusHttpAdapter {
     config: PrometheusHttpConfig,
     query_slots: Arc<Semaphore>,
     latest: Arc<RwLock<Option<TelemetrySnapshot>>>,
+    database_pool_occupancy: Arc<RwLock<DatabasePoolOccupancyCache>>,
     incident_metrics: Arc<dyn IncidentMetrics>,
 }
 
@@ -104,8 +153,28 @@ impl PrometheusHttpAdapter {
             config,
             query_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_QUERIES)),
             latest: Arc::new(RwLock::new(Some(unknown_snapshot()))),
+            database_pool_occupancy: Arc::new(RwLock::new(DatabasePoolOccupancyCache::default())),
             incident_metrics,
         })
+    }
+
+    /// Returns only fresh, same-source active/max pool samples. A successful
+    /// scrape with no pool metrics returns an empty vector; unavailable or stale
+    /// source data returns `TelemetryReadError::Unavailable`.
+    pub fn latest_database_pool_occupancy(
+        &self,
+    ) -> Result<Vec<DatabasePoolOccupancy>, TelemetryReadError> {
+        let now_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| TelemetryReadError::Unavailable)?
+            .as_millis();
+        let now_unix_ms =
+            i64::try_from(now_unix_ms).map_err(|_| TelemetryReadError::Unavailable)?;
+        let cache = self
+            .database_pool_occupancy
+            .read()
+            .map_err(|_| TelemetryReadError::Unavailable)?;
+        cache.fresh_values(now_unix_ms)
     }
 
     /// Starts a bounded polling loop. The source serves the latest completed snapshot
@@ -254,6 +323,10 @@ impl PrometheusHttpAdapter {
             system_memory,
             heap_used,
             heap_max,
+            pool_active,
+            pool_maximum,
+            pool_active_observed_at,
+            pool_maximum_observed_at,
         ) = tokio::join!(
             query_instant(InstantMetric::ServiceUpByJob),
             query_instant(InstantMetric::ServiceScrapeTimestampByJob),
@@ -266,11 +339,37 @@ impl PrometheusHttpAdapter {
             query_instant(InstantMetric::SystemMemoryRatioByApplication),
             query_instant(InstantMetric::HeapUsedBytesByApplication),
             query_instant(InstantMetric::HeapMaxBytesByApplication),
+            query_instant(InstantMetric::DatabasePoolActiveByApplication),
+            query_instant(InstantMetric::DatabasePoolMaximumByApplication),
+            query_instant(InstantMetric::DatabasePoolActiveObservedAtByApplication),
+            query_instant(InstantMetric::DatabasePoolMaximumObservedAtByApplication),
         );
-        let up = up?;
-        let scrape_timestamps = scrape_timestamps?;
         let errors_available = server_errors.is_ok();
         let latency_available = latency_p95.is_ok();
+        let pool_queries_available = pool_active.is_ok()
+            && pool_maximum.is_ok()
+            && pool_active_observed_at.is_ok()
+            && pool_maximum_observed_at.is_ok();
+        let pool_occupancy = match (
+            pool_active,
+            pool_maximum,
+            pool_active_observed_at,
+            pool_maximum_observed_at,
+        ) {
+            (Ok(active), Ok(maximum), Ok(active_at), Ok(maximum_at)) => {
+                pool_occupancy_samples(&active, &maximum, &active_at, &maximum_at, now_unix_ms)
+            }
+            _ => Vec::new(),
+        };
+        if let Ok(mut cache) = self.database_pool_occupancy.write() {
+            *cache = DatabasePoolOccupancyCache {
+                available: pool_queries_available,
+                collected_at_unix_ms: Some(now_unix_ms),
+                values: pool_occupancy,
+            };
+        }
+        let up = up?;
+        let scrape_timestamps = scrape_timestamps?;
         let metric_or_empty = |result: Result<Vec<MetricSample>, PrometheusHttpError>| {
             result.unwrap_or_else(|error| {
                 tracing::warn!(?error, "Prometheus instant metric query failed");
@@ -596,6 +695,90 @@ fn parse_sample(
     }))
 }
 
+fn pool_occupancy_samples(
+    active: &[MetricSample],
+    maximum: &[MetricSample],
+    active_observed_at: &[MetricSample],
+    maximum_observed_at: &[MetricSample],
+    now_unix_ms: i64,
+) -> Vec<DatabasePoolOccupancy> {
+    let mut result = Vec::new();
+    for active_sample in active {
+        let Some(application) = active_sample.labels.get("application") else {
+            continue;
+        };
+        let Some((source_name, source)) =
+            active_sample
+                .labels
+                .get("pool_source")
+                .and_then(|value| match value.as_str() {
+                    "rust" => Some(("rust", DatabasePoolOccupancySource::RustPool)),
+                    "hikari" => Some(("hikari", DatabasePoolOccupancySource::Hikari)),
+                    _ => None,
+                })
+        else {
+            continue;
+        };
+        let (Some(maximum_sample), Some(active_at_sample), Some(maximum_at_sample)) = (
+            find_pool_source_sample(maximum, application, source_name),
+            find_pool_source_sample(active_observed_at, application, source_name),
+            find_pool_source_sample(maximum_observed_at, application, source_name),
+        ) else {
+            continue;
+        };
+        let Some(active_observed_at_ms) = prometheus_timestamp_ms(active_at_sample.value) else {
+            continue;
+        };
+        let Some(maximum_observed_at_ms) = prometheus_timestamp_ms(maximum_at_sample.value) else {
+            continue;
+        };
+        if active_observed_at_ms != maximum_observed_at_ms
+            || active_observed_at_ms > now_unix_ms
+            || now_unix_ms.saturating_sub(active_observed_at_ms) > STALE_AFTER_MS
+        {
+            continue;
+        }
+        let active_connections = active_sample.value;
+        let maximum_connections = maximum_sample.value;
+        if !active_connections.is_finite()
+            || !maximum_connections.is_finite()
+            || active_connections < 0.0
+            || maximum_connections <= 0.0
+            || active_connections > maximum_connections
+        {
+            continue;
+        }
+        result.push(DatabasePoolOccupancy {
+            application: application.clone(),
+            observed_at_unix_ms: active_observed_at_ms,
+            active_connections,
+            maximum_connections,
+            active_ratio: active_connections / maximum_connections,
+            source,
+        });
+    }
+    result.sort_by(|left, right| left.application.cmp(&right.application));
+    result
+}
+
+fn find_pool_source_sample<'a>(
+    samples: &'a [MetricSample],
+    application: &str,
+    source: &str,
+) -> Option<&'a MetricSample> {
+    samples.iter().find(|sample| {
+        sample.labels.get("application").map(String::as_str) == Some(application)
+            && sample.labels.get("pool_source").map(String::as_str) == Some(source)
+    })
+}
+
+fn prometheus_timestamp_ms(seconds: f64) -> Option<i64> {
+    if !seconds.is_finite() || seconds < 0.0 || seconds > i64::MAX as f64 / 1_000.0 {
+        return None;
+    }
+    Some((seconds * 1_000.0).round() as i64)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_snapshot(
     now_unix_ms: i64,
@@ -789,9 +972,11 @@ fn aggregate_history(series: Vec<RangeSeries>, aggregation: RangeAggregation) ->
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::{
-        MetricSample, PrometheusHttpError, aggregate_history, build_snapshot, parse_range_response,
-        parse_vector_response,
+        DatabasePoolOccupancySource, MetricSample, PrometheusHttpError, aggregate_history,
+        build_snapshot, parse_range_response, parse_vector_response, pool_occupancy_samples,
     };
     use crate::features::observability::domain::{
         MetricPoint, ObservationState, default_service_nodes,
@@ -840,6 +1025,90 @@ mod tests {
                 MetricPoint::new(1_700_000_003_000, 6.0).unwrap(),
             ]
         );
+    }
+
+    #[test]
+    fn pool_occupancy_requires_matching_source_and_fresh_equal_sample_times() {
+        let now = 1_700_000_000_000_i64;
+        let make = |application: &str, source: &str, value: f64| MetricSample {
+            labels: HashMap::from([
+                ("application".to_owned(), application.to_owned()),
+                ("pool_source".to_owned(), source.to_owned()),
+            ]),
+            timestamp_unix_ms: now,
+            value,
+        };
+        let fresh = (now / 1_000) as f64;
+        let occupancy = pool_occupancy_samples(
+            &[make("aiops-app", "rust", 3.0)],
+            &[make("aiops-app", "rust", 10.0)],
+            &[make("aiops-app", "rust", fresh)],
+            &[make("aiops-app", "rust", fresh)],
+            now,
+        );
+        assert_eq!(occupancy.len(), 1);
+        assert_eq!(occupancy[0].application, "aiops-app");
+        assert_eq!(occupancy[0].active_ratio, 0.3);
+        assert_eq!(occupancy[0].source, DatabasePoolOccupancySource::RustPool);
+        assert_eq!(occupancy[0].observed_at_unix_ms, now);
+
+        assert!(
+            pool_occupancy_samples(
+                &[make("aiops-app", "rust", 3.0)],
+                &[make("aiops-app", "hikari", 10.0)],
+                &[make("aiops-app", "rust", fresh)],
+                &[make("aiops-app", "hikari", fresh)],
+                now,
+            )
+            .is_empty()
+        );
+        assert!(
+            pool_occupancy_samples(
+                &[make("aiops-app", "rust", 3.0)],
+                &[make("aiops-app", "rust", 10.0)],
+                &[make("aiops-app", "rust", fresh)],
+                &[make("aiops-app", "rust", fresh - 1.0)],
+                now,
+            )
+            .is_empty()
+        );
+        assert!(
+            pool_occupancy_samples(
+                &[make("aiops-app", "rust", 3.0)],
+                &[make("aiops-app", "rust", 0.0)],
+                &[make("aiops-app", "rust", fresh)],
+                &[make("aiops-app", "rust", fresh)],
+                now,
+            )
+            .is_empty()
+        );
+        assert!(
+            pool_occupancy_samples(
+                &[make("aiops-app", "rust", 3.0)],
+                &[make("aiops-app", "rust", 10.0)],
+                &[make("aiops-app", "rust", fresh - 60.0)],
+                &[make("aiops-app", "rust", fresh - 60.0)],
+                now,
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn empty_pool_cache_expires_and_failed_queries_are_unavailable() {
+        let mut cache = super::DatabasePoolOccupancyCache {
+            available: true,
+            collected_at_unix_ms: Some(1_000),
+            values: Vec::new(),
+        };
+        assert!(cache.fresh_values(1_001).unwrap().is_empty());
+        assert!(
+            cache
+                .fresh_values(1_000 + super::STALE_AFTER_MS + 1)
+                .is_err()
+        );
+        cache.available = false;
+        assert!(cache.fresh_values(1_001).is_err());
     }
 
     #[test]
