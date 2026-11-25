@@ -220,6 +220,10 @@ impl RecoveryPolicy {
         self.version
     }
 
+    pub const fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub const fn limits(&self) -> PolicyLimits {
         self.limits
     }

@@ -1,3 +1,7 @@
+mod postgres_recovery_approval;
+mod postgres_recovery_dispatch;
 mod sqlite_command_journal;
 
+pub use postgres_recovery_approval::PostgresRecoveryApprovalStore;
+pub use postgres_recovery_dispatch::PostgresRecoveryDispatchStore;
 pub use sqlite_command_journal::SqliteCommandJournal;

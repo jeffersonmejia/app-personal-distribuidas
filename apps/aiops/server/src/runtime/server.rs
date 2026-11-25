@@ -161,6 +161,18 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let pool = create_local_pool(&database_url)?;
     crate::runtime::migrations::apply(&pool).await?;
 
+    #[cfg(feature = "agent-grpc")]
+    let recovery_runtime = super::recovery_runtime::configured(pool.clone()).await?;
+    #[cfg(not(feature = "agent-grpc"))]
+    match env::var("AIOPS_RECOVERY_ENABLED") {
+        Ok(value) if value.eq_ignore_ascii_case("true") => {
+            return Err("AIOPS_RECOVERY_ENABLED requires the agent-grpc feature".into());
+        }
+        Ok(value) if value.eq_ignore_ascii_case("false") => {}
+        Err(env::VarError::NotPresent) => {}
+        _ => return Err("AIOPS_RECOVERY_ENABLED must be true or false".into()),
+    }
+
     let auth_repository = Arc::new(PostgresAuthRepository::new(pool.clone()));
     let hasher = Arc::new(BcryptPasswordHasher);
     let token_issuer = Arc::new(
@@ -202,6 +214,51 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     runtime_metrics.start_system_metrics();
     runtime_metrics.start_database_pool_metrics(pool.clone());
+    let _development_inference = match std::env::var("AIOPS_DEVELOPMENT_INFERENCE_ENABLED") {
+        Ok(value) if value == "true" => {
+            match super::development_diagnosis::spawn(collector.clone()).await {
+                Ok(handle) => {
+                    super::hybrid_diagnosis::spawn(
+                handle.clone(), collector.clone(),
+                Arc::new(crate::features::intelligence::infrastructure::postgres_diagnosis_context::PostgresDiagnosisContextSource::new(pool.clone())),
+                Arc::new(crate::features::intelligence::infrastructure::postgres_diagnosis::PostgresDiagnosisEvidenceWriter::new(pool.clone())),
+            );
+                    let observations = handle.clone();
+                    let development_metrics = runtime_metrics.clone();
+                    tokio::spawn(async move {
+                        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+                        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                        loop {
+                            tick.tick().await;
+                            let value = match observations.current() {
+                        super::development_diagnosis::DevelopmentInferenceState::Observed(
+                            result,
+                        ) => Some((
+                            result.window_end_seconds,
+                            f64::from(result.incident_probability_60s),
+                        )),
+                        _ => None,
+                    };
+                            development_metrics.record_development_inference(value);
+                        }
+                    });
+                    tracing::warn!(
+                        eligible_for_decision = false,
+                        "Development-only ONNX observation enabled"
+                    );
+                    Some(handle)
+                }
+                Err(_) => {
+                    runtime_metrics.record_development_inference(None);
+                    tracing::warn!("Development inference unavailable; monitoring remains enabled");
+                    None
+                }
+            }
+        }
+        Ok(value) if value == "false" => None,
+        Err(std::env::VarError::NotPresent) => None,
+        _ => return Err("AIOPS_DEVELOPMENT_INFERENCE_ENABLED must be true or false".into()),
+    };
 
     let ticket_grants = InMemoryEventTicketGrantStore::default();
     let tickets = Arc::new(EventTicketService::new(
@@ -226,6 +283,20 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         auth_state.clone(),
         require_authenticated,
     ));
+    #[cfg(feature = "agent-grpc")]
+    let protected_recovery = recovery_runtime
+        .as_ref()
+        .map(|runtime| {
+            runtime
+                .http_router(incident_reader.clone(), Arc::new(collector.clone()))
+                .route_layer(middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    require_authenticated,
+                ))
+        })
+        .unwrap_or_else(Router::new);
+    #[cfg(not(feature = "agent-grpc"))]
+    let protected_recovery = Router::new();
     let telemetry_for_prediction = collector.clone();
     let model_registry =
         tokio::task::spawn_blocking(DevelopmentModelRegistry::load_bundled_artifact).await?;
@@ -250,6 +321,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .merge(health_router(pool.clone()))
             .nest("/api/v1/auth", auth_router(auth_state.clone()))
             .merge(protected_incidents)
+            .merge(protected_recovery)
             .merge(protected_intelligence)
             .merge(observability_router(telemetry_source).route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
@@ -291,11 +363,47 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             async move { repository.purge_expired_audit_events().await.map(|_| ()) }
         });
     tracing::info!(address = %bind, "AIOps Rust control-plane server listening");
+
+    #[cfg(feature = "agent-grpc")]
+    let (recovery_shutdown, recovery_task) = if let Some(recovery) = recovery_runtime {
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(recovery.serve(async move {
+            let _ = shutdown_rx.await;
+        }));
+        (Some(shutdown_tx), Some(task))
+    } else {
+        (None, None)
+    };
+
+    #[cfg(feature = "agent-grpc")]
+    {
+        let http = axum::serve(listener, app).with_graceful_shutdown(async move {
+            let _ = crate::runtime::wait_for_shutdown().await;
+            if let Some(shutdown) = recovery_shutdown {
+                let _ = shutdown.send(());
+            }
+        });
+        tokio::pin!(http);
+        if let Some(mut task) = recovery_task {
+            tokio::select! {
+                result = &mut http => result?,
+                result = &mut task => {
+                    result??;
+                    http.await?;
+                }
+            }
+        } else {
+            http.await?;
+        }
+    }
+
+    #[cfg(not(feature = "agent-grpc"))]
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = crate::runtime::wait_for_shutdown().await;
         })
         .await?;
+
     Ok(())
 }
 

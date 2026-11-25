@@ -38,6 +38,21 @@ const MIGRATIONS: &[Migration] = &[
         script: "V5__recurrent_incident_cycles.sql",
         sql: include_str!("../../migrations/V5__recurrent_incident_cycles.sql"),
     },
+    Migration {
+        version: 6,
+        script: "V6__hybrid_diagnosis_evidence.sql",
+        sql: include_str!("../../migrations/V6__hybrid_diagnosis_evidence.sql"),
+    },
+    Migration {
+        version: 7,
+        script: "V7__recovery_dispatch_audit.sql",
+        sql: include_str!("../../migrations/V7__recovery_dispatch_audit.sql"),
+    },
+    Migration {
+        version: 8,
+        script: "V8__audit_recovery_denials.sql",
+        sql: include_str!("../../migrations/V8__audit_recovery_denials.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]
@@ -166,6 +181,58 @@ async fn validate_schema(tx: &Transaction<'_>) -> Result<(), MigrationError> {
             &[Type::INT2, Type::BOOL],
         ),
         (
+            "SELECT id,approver_id,target_id,incident_id,action,issued_at_ms,expires_at_ms,revoked_at_ms,consumed_command_id FROM aiops.recovery_approvals LIMIT 0",
+            &[
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::INT2,
+                Type::INT8,
+                Type::INT8,
+                Type::INT8,
+                Type::UUID,
+            ],
+        ),
+        (
+            "SELECT command_id,reservation_id,target_id,incident_id,correlation_id,actor_id,approval_id,action,policy_version,command_sha256,issued_at_ms,expires_at_ms,reserved_at_ms,changed_at_ms,state,acknowledged_at_ms,verification_evidence FROM aiops.recovery_dispatches LIMIT 0",
+            &[
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::INT2,
+                Type::INT8,
+                Type::BYTEA,
+                Type::INT8,
+                Type::INT8,
+                Type::INT8,
+                Type::INT8,
+                Type::VARCHAR,
+                Type::INT8,
+                Type::JSONB,
+            ],
+        ),
+        (
+            "SELECT id,command_id,actor_id,actor_role,incident_id,target_id,correlation_id,event_type,occurred_at_ms,details,approval_id FROM aiops.recovery_audit_events LIMIT 0",
+            &[
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::VARCHAR,
+                Type::UUID,
+                Type::UUID,
+                Type::UUID,
+                Type::VARCHAR,
+                Type::INT8,
+                Type::JSONB,
+                Type::UUID,
+            ],
+        ),
+        (
             "SELECT id,event_type,actor_type,actor_id,subject_id,correlation_id,occurred_at FROM aiops.audit_events LIMIT 0",
             &[
                 Type::UUID,
@@ -226,6 +293,19 @@ async fn validate_schema(tx: &Transaction<'_>) -> Result<(), MigrationError> {
         (
             "SELECT event_id,user_id,read_at FROM aiops.ops_notification_reads LIMIT 0",
             &[Type::UUID, Type::UUID, Type::TIMESTAMPTZ],
+        ),
+        (
+            "SELECT id,incident_id,window_start,window_end,model_sha256,evidence,event_id,created_at FROM aiops.ops_diagnosis_evidence LIMIT 0",
+            &[
+                Type::UUID,
+                Type::UUID,
+                Type::TIMESTAMPTZ,
+                Type::TIMESTAMPTZ,
+                Type::TEXT,
+                Type::JSONB,
+                Type::UUID,
+                Type::TIMESTAMPTZ,
+            ],
         ),
     ];
     for (query, expected) in checks {

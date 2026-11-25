@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use crate::features::agents::commands::{
     application::ports::{AcceptOutcome, CommandJournal, JournalError},
-    domain::{CommandValidationError, CommandVerifier, LocalPolicy, SignedCommand},
+    domain::{CommandState, CommandValidationError, CommandVerifier, LocalPolicy, SignedCommand},
 };
 
 #[derive(Debug, Error)]
@@ -24,6 +24,32 @@ pub struct ValidatedCommandService {
 }
 
 impl ValidatedCommandService {
+    pub(crate) async fn current_state(
+        &self,
+        command_id: uuid::Uuid,
+    ) -> Result<Option<CommandState>, AcceptCommandError> {
+        let journal = Arc::clone(&self.journal);
+        tokio::task::spawn_blocking(move || journal.get_state(command_id))
+            .await
+            .map_err(|_| AcceptCommandError::PersistenceWorker)?
+            .map_err(AcceptCommandError::from)
+    }
+
+    pub(crate) async fn transition(
+        &self,
+        command_id: uuid::Uuid,
+        state: CommandState,
+        changed_at_unix_ms: u64,
+    ) -> Result<(), AcceptCommandError> {
+        let journal = Arc::clone(&self.journal);
+        tokio::task::spawn_blocking(move || {
+            journal.transition(command_id, state, changed_at_unix_ms)
+        })
+        .await
+        .map_err(|_| AcceptCommandError::PersistenceWorker)?
+        .map_err(AcceptCommandError::from)
+    }
+
     pub fn new(verifier: CommandVerifier, journal: Arc<dyn CommandJournal>) -> Self {
         Self { verifier, journal }
     }
