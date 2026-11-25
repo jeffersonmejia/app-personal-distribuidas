@@ -2,6 +2,8 @@
 
 Fuente de verdad de las etapas 001–006. Los porcentajes se calculan por criterios P0/P1 verificables registrados en `CRITERIOS.md`; el código inicial y la documentación por sí solos no cuentan como criterios aprobados.
 
+Ejecución detallada de etapa 003: [microtareas por prioridad y dependencias](003/README.md). El conteo de microtareas es seguimiento de trabajo y no sustituye el porcentaje de aceptación P0.
+
 | Etapa | Estado | Avance | Responsable | Dependencias | Siguiente acción |
 |---|---|---:|---|---|---|
 | 001 — Fundamentos y contratos | VERIFICADO | 100% (8/8 criterios) | Backend integrador | Ninguna | Iniciar etapa 002; mantener recuperación deshabilitada hasta que etapa 004 verifique el canal autenticado del executor. |
