@@ -56,7 +56,7 @@ try {
     docker compose --env-file $environmentFile --file compose.yaml up -d --wait aiops-postgres laboratory-postgres
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not become healthy.' }
 
-    .\mvnw.cmd -pl apps\aiops\app spring-boot:run
+    .\mvnw.cmd -pl apps\aiops\legacy spring-boot:run
     if ($LASTEXITCODE -ne 0) { throw 'AIOps failed to start.' }
 }
 finally {
