@@ -4,7 +4,7 @@
 
 - Implementada la ruta de reintentos acotados solo para fallos transitorios confirmados antes del envío. Base y máximo son explícitos en configuración; cada intento se persiste y audita antes de esperar. Las decisiones de política denegadas también se registran; migración V8 añade el esquema correspondiente.
 - `rustfmt` PASS y `git diff --check` PASS. Compilación, pruebas y aplicación de migraciones NO EJECUTADAS por instrucción del usuario. La microtarea queda implementada en código pero pendiente de validación de ejecución; no afirmar aceptación de etapa.
-- Commits de código de esta sesión: `67c60c8` (recuperación), `061c74b` (diagnóstico/telemetría), `e691b53` (métricas laboratorio), `a7d3dd2` (herramientas). Rama `codex/monorepo-layout-review`; push pendiente al guardar este checkpoint. Siguiente: confirmar push y continuar secuencialmente con la microtarea siguiente de etapa 004.
+- Commits de código de esta sesión: `67c60c8` (recuperación), `061c74b` (diagnóstico/telemetría), `e691b53` (métricas laboratorio), `a7d3dd2` (herramientas), `1339028` (avance). El destino autorizado es `main`; subir esta historia y retirar las ramas remotas de trabajo. Siguiente: continuar secuencialmente con la microtarea siguiente de etapa 004.
 
 ## Continuación — 2026-11-24 22:13 -05:00 — aprobación y reconciliación 004
 
