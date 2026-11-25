@@ -1,5 +1,197 @@
 # Bitácora de avance
 
+## 2026-11-24 18:49:55 -05:00 — integración PostgreSQL → REST/WebSocket Rust
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Se añadió `apps/aiops/server/tests/incident_event_flow.rs`: levanta routers Rust en TCP efímero, crea tickets por REST, ejecuta `IncidentMonitor` sobre `PostgresIncidentObservationStore` real, recibe evento tipado WebSocket, desconecta, confirma el estado perdido por REST, solicita ticket nuevo, reconecta y recibe un ciclo recurrente persistido nuevo. La identidad HTTP y estado activo de cuenta son dobles de prueba; no simula la persistencia de incidentes ni el transporte WebSocket.
+- `cargo test --manifest-path apps/aiops/server/Cargo.toml --locked --offline --test incident_event_flow --no-run` — PASS; `cargo test ... --test incident_event_flow -- --ignored --nocapture` con PostgreSQL 18.7 desechable V1–V5 en `127.0.0.1:55441` — PASS (1/1, 0.26 s); `rustfmt --check` y `git diff --check` del test/documentación — PASS. Se retiraron únicamente el contenedor, volumen y red `codex-stage003-rust-it-20261124-1507`; el test borra sus incidentes al finalizar.
+- `003` sigue EN_PROGRESO 44% (4/9 P0): esta prueba verifica la integración backend real, pero no monta React ni sustituye el requisito E2E navegador React↔Rust con autenticación real. No se ejecutó Java, entrenamiento ni evaluación ML. Sin commit ni push.
+- Siguiente acción: implementar/ejecutar el recorrido navegador contra Rust (ticket/evento/reconexión y refresh REST) y mantener P0 pendiente hasta que ese flujo y sus dependencias ML tengan evidencia suficiente.
+
+## 2026-11-24 15:02:35 -05:00 — sondeo Rust a 1 s
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Se separaron `snapshot_interval` (1 s) para muestrear telemetría de `aggregate_interval` (3 s) para históricos y conteos PostgreSQL, en `apps/aiops/server/src/features/observability/infrastructure/collector.rs`. Prometheus ya tenía scrape/evaluation de 1 s; el collector consultaba snapshots cada 3 s, incompatibles con una ventana de 30 muestras por segundo.
+- `cargo check --manifest-path apps/aiops/server/Cargo.toml --locked --offline` — PASS. Pruebas y runtime NO EJECUTADOS. Cambio no demuestra que la consulta termine en menos de 1 s ni que las señales faltantes estén disponibles. Faltan Hikari, fallos de dependencia y estado verificable de contenedores para las 14 features ONNX.
+- Estado 003 EN_PROGRESO 44% (4/9 P0); evaluación ML no ejecutada, ONNX de desarrollo inelegible, sin nuevo criterio cerrado. Sin commit ni push. Siguiente paso: implementar solo adaptadores para métricas con fuente real identificada, preservar `UNKNOWN` para señales ausentes y revisar límites de concurrencia antes de conectar la inferencia.
+
+## 2026-11-24 13:02:57 -05:00 — pausa solicitada y corrección de evidencia CPU
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`. El usuario pidió detenerse y dejar checkpoint; estado y próximos pasos en `docs/avance/CHECKPOINT.md`.
+- Corrección de entrada 13:01:44: en Windows, `sysinfo` 0.35.2 inicializa la lista de CPU al consultar su longitud durante `refresh_processes_specifics`. No se ha demostrado que el divisor previo fuese siempre 1. La inicialización explícita permanece sin medición runtime. Comprobación por lectura del código de la dependencia; pruebas NO EJECUTADAS.
+- Estado 003 EN_PROGRESO 44% (4/9 P0); Java→Rust sin paridad integral. Sin commit ni push. No se reiniciaron servicios existentes.
+
+## 2026-11-24 13:02:13 -05:00 — identidad de las ventanas ONNX
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. `DiagnosisSample` incorpora identidad de servicio y la ventana exige la misma identidad no vacía en sus 30 muestras, evitando agregar señales de servicios distintos.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas e inferencia NO EJECUTADAS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 13:01:44 -05:00 — normalización de CPU Rust
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. El exportador usa `System::new()` sin cargar CPU, por lo que `cpus().len()` era 0 y el divisor anterior siempre era 1. Se carga la lista de CPU antes de medir y se omite la métrica si la lista está vacía.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Medición runtime y pruebas NO EJECUTADAS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 13:00:50 -05:00 — identificación del índice de incidentes
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003. El runner Rust exige que el índice parcial único válido pertenezca a `ops_incidents`, esté listo y tenga `fingerprint` como única clave. El predicado exacto sigue sin validarse.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. PostgreSQL NO EJECUTADO. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 13:00:27 -05:00 — validación parcial de esquema Rust
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 y migración Rust. El runner comprueba al arrancar las columnas y tipos usados por auth e incidentes y la presencia de un índice parcial único válido para las huellas activas. El fallo revierte la transacción de migración. Esta comprobación no verifica todas las restricciones ni el predicado exacto.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Verificación en PostgreSQL NO EJECUTADA. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 13:00:00 -05:00 — consistencia del detalle de incidente
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Estado, eventos y evidencia de dependencias se leen en una transacción `REPEATABLE READ` de solo lectura. Una falla de consulta de dependencias ahora devuelve indisponibilidad en vez de un detalle parcial.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas y verificación PostgreSQL NO EJECUTADAS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:59:35 -05:00 — validación de evento WebSocket
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. `parseIncidentEvent` valida tipos de identificadores y objetos sin coerción de arrays, de acuerdo con `apps/aiops/contracts/events/v1/incident-status.schema.json`.
+- `npm run build` en `apps/aiops/client` PASS (174 módulos, advertencia previa de `react-compiler-runtime`). Pruebas y E2E NO EJECUTADOS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:59:13 -05:00 — conteos independientes del monitor
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Los conteos PostgreSQL se consultan con timeout en un ciclo independiente y actualizan el resumen sin retrasar la captura Prometheus. Un error o timeout deja ambos conteos desconocidos.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas, runtime y medición de detección NO EJECUTADOS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:58:48 -05:00 — captura concurrente de históricos
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. El colector consulta y actualiza históricos por separado del ciclo instantáneo, con semáforos independientes y límite de cuatro consultas por ciclo. Una captura nueva conserva los históricos más recientes y un fallo de una serie la deja vacía.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Verificación runtime y medición t1 NO EJECUTADAS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:57:49 -05:00 — clasificación de datos incompletos
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. `service_state` conserva DOWN o DEGRADED cuando hay evidencia, y devuelve UNKNOWN para scrape exitoso con p95 o tasa 5xx ausentes. Se ajustó el dato de entrada de una prueba existente para conservar su propósito de comprobar antigüedad.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas y runtime NO EJECUTADOS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:57:20 -05:00 — consistencia de consultas paginadas
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Las consultas de lista de incidentes y notificaciones usan transacciones `REPEATABLE READ` de solo lectura para que totales y filas de una respuesta reflejen el mismo snapshot. El orden incluye ID como desempate de timestamps iguales.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Prueba PostgreSQL NO EJECUTADA. La paginación por offset puede cambiar entre solicitudes cuando hay nuevos eventos. Sin commit; etapa 003 sigue en 44% (4/9 P0).
+
+## 2026-11-24 12:56:49 -05:00 — backoff de reconexión
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. `LiveEventsContext.tsx` reinicia los reintentos tras 10 segundos de conexión estable, evitando reintentos cada segundo cuando el servidor acepta y cierra inmediatamente. El manejador de errores cierra su propia instancia de WebSocket.
+- `npm run build` en `apps/aiops/client` PASS (174 módulos, advertencia previa de `react-compiler-runtime`). Pruebas y E2E NO EJECUTADOS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:56:29 -05:00 — eventos sucesivos en Inicio
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. `OverviewPage.tsx` usa el evento completo como señal de actualización y no solo el identificador del incidente, de modo que transiciones sucesivas también disparan la consulta del resumen.
+- `npm run build` en `apps/aiops/client` PASS (174 módulos, advertencia previa de `react-compiler-runtime`). Pruebas y E2E NO EJECUTADOS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:56:09 -05:00 — degradación de métricas instantáneas
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. El colector mantiene `up` y su tiempo como consultas necesarias y permite que una métrica secundaria fallida quede ausente. Si la consulta de errores 5xx o p95 falla, servicios que de otro modo serían UP quedan UNKNOWN y los errores 5xx desconocidos no se representan como cero.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Prueba y observación runtime NO EJECUTADAS. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:55:39 -05:00 — transacción de migración Rust
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 y continuidad Java→Rust. La importación Flyway y las migraciones pendientes se ejecutan bajo una sola transacción con `pg_advisory_xact_lock`, que libera el bloqueo al terminar o cancelar la transacción. Esto evita un bloqueo de sesión residual y conserva la atomicidad del conjunto.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Verificación PostgreSQL NO EJECUTADA. Sin commit; etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:55:06 -05:00 — agregación de ventana para ONNX
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Se implementa agregación de 30 muestras de 1 segundo en `diagnosis_features.rs` con las medias y extremos del generador existente. Cada muestra y el agregado pasan por el validador y se rechazan huecos. Los adaptadores ONNX de desarrollo aceptan la ventana.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Inferencia, evaluación y pruebas NO EJECUTADAS. Aún faltan fuentes reales para Hikari, dependencias y contenedores y conectar el proveedor. Sin commit. Etapa 003 permanece en 44% (4/9 P0).
+
+## 2026-11-24 12:54:06 -05:00 — actualización tras reconexión
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Incidentes, detalle y centro de notificaciones recargan sus recursos ante cambios de conexión y cada evento validado, incluidas transiciones del mismo incidente. Esto recupera estado persistido al reconectar.
+- `npm run build` en `apps/aiops/client` PASS (174 módulos, advertencia previa `react-compiler-runtime`). `git diff --check` PASS para los tres archivos. Pruebas y E2E NO EJECUTADOS. Sin commit. Etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:53:38 -05:00 — orden temporal de incidentes
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. El store PostgreSQL Rust compara cada observación y resolución con el último tiempo de la huella bajo advisory lock. Ignora timestamps anteriores o iguales para impedir retrocesos y reapertura por datos viejos.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Prueba contra PostgreSQL NO EJECUTADA. Sin commit; la etapa sigue en 44% (4/9 P0).
+
+## 2026-11-24 12:53:17 -05:00 — degradación de históricos Prometheus
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. El colector deja de descartar la captura instantánea por un fallo de una consulta histórica. Cada serie fallida queda vacía y genera advertencia para permitir que el monitor continúe con señales instantáneas disponibles.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas y verificación en runtime NO EJECUTADAS. Sin commit. La etapa permanece 44% (4/9 P0).
+
+## 2026-11-24 12:52:54 -05:00 — estado de cuenta en WebSocket
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. WebSocket valida usuario activo al conectar, antes de cada evento y periódicamente cada 15 segundos. La conexión se cierra cuando el usuario está inactivo o falla la consulta de cuenta. El repositorio de autenticación existente proporciona el estado.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas y verificación runtime de revocación y fallo DB NO EJECUTADAS. Sin commit. Etapa 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:52:28 -05:00 — suscripción WebSocket
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. Se mueve la suscripción al canal de eventos antes de completar el handshake, evitando perder eventos durante el upgrade.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas y recorrido en navegador NO EJECUTADOS. Sin commit. La etapa permanece 44% (4/9 P0). Pendiente: verificar usuario activo durante la vida del socket y cerrar ante revocación o indisponibilidad de PostgreSQL.
+
+## 2026-11-24 12:52:00 -05:00 — antigüedad de telemetría Rust
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, etapa 003 P0. `features/observability/infrastructure/collector.rs` limpia valores instantáneos vencidos por nodo y en el resumen, manteniendo las series históricas con sus fechas. Ante servicio desconocido el agregado instantáneo queda nulo. Esto evita presentar valores antiguos como actuales.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas y verificación runtime NO EJECUTADAS. Sin commit. 003 permanece 44% (4/9 P0).
+
+## 2026-11-24 12:50:55 -05:00 — disponibilidad de señales ML
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`. Consulta read-only a Prometheus local: `up` de los tres jobs del laboratorio = 0. Consultas `count` de métricas Hikari, Resilience4j y contenedores no devolvieron series. Las consultas reflejan el estado instantáneo y no prueban que las métricas no existan cuando el laboratorio esté activo.
+- Se revisó `apps/ml/src/train_synthetic.py`: features agregadas a partir de 30 muestras de 1 s, incluyendo Hikari, estado de contenedor y fallo de dependencia. Sin mediciones compatibles disponibles no se completó la conexión de features. No se ejecutaron entrenamiento, evaluación ni pruebas. Etapa 003 permanece en 44% (4/9 P0). Siguiente paso: iniciar el laboratorio autorizado y comprobar sus métricas y la fuente del estado de contenedores.
+
+## 2026-11-24 12:50:30 -05:00 — integridad del ledger Rust
+
+- Codex, worktree principal `codex/monorepo-layout-review`, HEAD `dd30e5f`. Al revisar el importador se detectó que un ledger Rust con versiones faltantes podía pasar la validación de cada checksum y ejecutar versiones antiguas fuera de orden.
+- `apps/aiops/server/src/runtime/migrations.rs` exige ahora una secuencia continua y devuelve `NonSequentialHistory` para huecos. `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Prueba PostgreSQL NO EJECUTADA. Sin commit. La etapa 003 conserva 44% (4/9 P0).
+
+## 2026-11-24 12:48:02 -05:00 — paridad de código de observabilidad e inteligencia
+
+- Codex, worktree principal, rama `codex/monorepo-layout-review`, base `dd30e5f`. Etapa 003 P0, telemetría, persistencia, inferencia y diagnóstico. Cambios sin commit.
+- PromQL p95 real: 601 muestras de `aiops-app`, 317 `NaN`. Rust ahora conserva las muestras válidas, agrega históricos en milisegundos y usa `timestamp(up)` para antigüedad y cronología por servicio. El resumen obtiene conteos activos y resueltos en 24 h de PostgreSQL.
+- Importador Flyway: valida secuencia, nombres y CRC, registra las versiones en una transacción y conserva tablas y datos. Los SQL V1–V4 de Java y Rust coinciden tras normalizar finales de línea. El historial de la base etapa 001 registra `V1__create_aiops_schema.sql`, que difiere del V1 del repositorio actual. Lectura de esquema e historial únicamente.
+- `runtime/retention.rs` y repositorios PostgreSQL: rutinas diarias a las 02:15 y 02:30 UTC con los plazos de 90 y 365 días. Se mantienen los incidentes activos y los terminales que aún tienen eventos vigentes.
+- Correlación de dependencias: el detalle usa aristas `CALLS` y primeras observaciones persistidas en una ventana de 30 s. Añade una causa posible si el inicio de la dependencia precede a la anomalía sin empate. Integra evidencia contextual y aún requiere ML para completar el diagnóstico híbrido.
+- Los ONNX de desarrollo reutilizan el clasificador CPU Rust y validan las mismas 14 columnas, el horizonte de 60 s y las salidas por tarea. El SHA-256 del archivo de predicción transferido desde el módulo Java coincide con el manifiesto `97d6e9e096eb6104dfb8d2e910d63637f5bac49ae6a8fc2d2ece0bb176e0b553`.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. `git diff --check` PASS antes de esta entrada. Suites, integración React↔Rust, importación Flyway en runtime, ejecución de retención, inferencia con datos reales, entrenamiento y evaluación ML NO EJECUTADO. P0 verificados 4/9. No hay evidencia de sustitución total de Java.
+- Habilidades Rust instaladas por el usuario: `rust-router`, `domain-ml`, `m07-concurrency` y `coding-guidelines`. La validación de los modelos se ejecuta una vez al inicio con `spawn_blocking` y el catálogo conserva solo metadatos. La captura fija un tiempo de evaluación común para relacionar `up` y `timestamp(up)`. `cargo clippy --locked --offline --manifest-path apps/aiops/server/Cargo.toml --lib --bins` PASS con tres advertencias preexistentes en Auth.
+
+## 2026-11-24 12:37:09 -05:00 — concurrencia y recurrencia del store PostgreSQL Rust
+
+- Agente: Codex; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`; rama `codex/monorepo-layout-review`; HEAD `310a34c`.
+- Etapa/requisito: 003 P0, persistencia transaccional, deduplicación concurrente y ciclos recurrentes de incidentes.
+- Hallazgo: `PostgresIncidentObservationStore` enviaba timestamps `String` a parámetros inferidos como `timestamptz`; tokio-postgres devolvía `error serializing parameter 7`, por lo que fallaba la primera observación. Las inserciones/actualizaciones convierten ahora desde texto RFC3339 a `timestamptz`; los errores del store de observación quedan registrados sin exponer parámetros.
+- Verificación: base PostgreSQL Compose temporal y aislada con V1–V5, rol `aiops_app`; `concurrent_observe_deduplicates_and_resolved_incident_can_recur` — PASS (1/1), cubre inserción inicial, dos llamadas concurrentes deduplicadas, resolución y creación de nuevo `incident_id`. `cargo test --manifest-path apps/aiops/server/Cargo.toml` — PASS (83 aprobadas, 1 ignorada, 0 fallidas); la prueba de integración se ejecutó aparte explícitamente — PASS (1/1). `rustfmt --edition 2024 --check` del archivo tocado y `git diff --check` — PASS.
+- Limpieza: se detuvo solo `stage003-store-check2-20261124-aiops-postgres-1` y se borraron su volumen y red temporales; puertos 55441/18081 libres. Se preservaron los listeners existentes 8080/9090/5173 y demás contenedores.
+- Límites: 003 sigue EN_PROGRESO 44% (4/9 P0); persisten diagnóstico híbrido, ML externo elegible y recorrido integrado React↔Rust con entrega de evento/reconexión. AIOps Java no tiene paridad total demostrada y permanece. No se inició entrenamiento ni evaluación ML.
+
+## 2026-11-24 12:21:02 -05:00 — recepción y reconexión de evento WebSocket Rust
+
+- Agente: Codex; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`; rama `codex/monorepo-layout-review`; HEAD `1fe8421`.
+- Etapa/requisito: 003 P0, evento tipado por WebSocket y continuidad tras desconexión.
+- Cambio: prueba con servidor Axum y cliente `tokio-tungstenite` reales en loopback; recorre `IncidentMonitor` con store controlado → `BroadcastIncidentEventPublisher` → WebSocket, valida JSON y subprotocolo, cierra la conexión, obtiene un ticket nuevo, reconecta y recibe un segundo evento. `tokio-tungstenite` quedó fijado como dependencia de desarrollo.
+- Comandos/resultados: prueba dirigida `cargo test ... incident_monitor_event_reaches_socket_and_a_fresh_ticket_reconnects` — PASS (1/1); suite Rust completa — PASS (83/83); `rustfmt --check` — PASS; `git diff --check` — PASS.
+- Límites: el store de esta prueba es controlado en memoria, no Postgres; reconexión invocada por el test, no por React en navegador. Por ello, no acredita aún el criterio cliente/backend E2E. Runtime de prueba detenido; listeners 8080/9090/5173 no se reiniciaron.
+
+## 2026-11-24 12:17:31 -05:00 — verificación aislada de migración V5
+
+- Agente: Codex; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`; rama `codex/monorepo-layout-review`; HEAD `1fe8421`.
+- Requisito: 003 P0, persistencia/deduplicación de incidentes recurrentes.
+- Entorno temporal aislado: Compose `stage003-v5-check-20261124`, PostgreSQL en `127.0.0.1:55441`; runtime Rust de prueba en `127.0.0.1:18081`. Ledger confirmó V1–V5; `/actuator/health` respondió 200. V5 creó `ux_ops_incidents_active_fingerprint` como índice único parcial.
+- Verificación DB: transacción SQL PASS — la restricción rechazó un segundo incidente activo con la misma huella; luego de marcar el primero `RESUELTO`, permitió un nuevo ciclo. Se ejecutó `ROLLBACK`; no quedaron filas de prueba.
+- Limpieza: servidor temporal detenido; se eliminaron solo el contenedor, red y volumen del proyecto Compose exacto. Puerto 55441 y 18081 libres. Se preservaron API/Prometheus/Vite existentes en 8080/9090/5173 y los demás contenedores.
+- Resultado: migración aplicada y comportamiento del índice comprobado en PostgreSQL desechable. No verifica la concurrencia a través del store Rust ni publicación/reconexión WebSocket; criterio general 003 queda EN_PROGRESO 44% (4/9 P0).
+
+## 2026-11-24 12:13:43 -05:00 — recurrencia de incidentes Rust
+
+- Agente: Codex; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`; rama `codex/monorepo-layout-review`; HEAD `414f3d4` al iniciar el cambio.
+- Etapa/requisito: 003 P0, deduplicación, ciclo de vida y eventos de incidentes.
+- Hallazgo: V4 declara `fingerprint UNIQUE` global; el store conserva esa misma huella tras `RESUELTO`/`FALLIDO`, así que un fallo posterior del mismo servicio no puede insertar otro incidente.
+- Cambios sin commit: nueva migración Rust V5 `apps/aiops/server/migrations/V5__recurrent_incident_cycles.sql` reemplaza unicidad global por índice único parcial de incidentes activos; el ledger Rust registra V5; `PostgresIncidentObservationStore` serializa observe/resolve por huella usando advisory transaction lock.
+- Verificación: `cargo test --manifest-path apps/aiops/server/Cargo.toml` — PASS (82/82); `tooling/scripts/Validate-Contracts.ps1` — PASS (6 contratos); `rustfmt --edition 2024 --check` de `runtime/migrations.rs` y `incidents/infrastructure/postgres.rs` — PASS; `git diff --check` de los archivos tocados — PASS.
+- Límite de verificación: no se aplicó V5 a PostgreSQL ni se reinició el proceso vivo. No hay aún prueba de migración/concurrencia en PostgreSQL ni evento+reconexión E2E con el cliente; etapa 003 no cambia del 44% (4/9 P0).
+- ML: manifiesto local de run4 SHA-256 `314c1e5ed487d21be6a2b1e5dcb0916543c83de2c550adfed73aa829e79f2073` confirma `NO_EVALUABLE_FOLDS`, sin métricas ni ONNX. Su hash de `openrca2_features.py` es previo a la corrección de métrica actual. No se inició otro run; Colab sigue sin sesiones activas.
+- Migración: persisten 116 fuentes AIOps Java y 78 Rust; sin paridad total. Java se conserva y recuperación sigue desactivada.
+
+## 2026-11-24 12:06:58 -05:00 — interrupción de run7 y uso del modelo existente
+
+- Agente: Codex; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`; rama `codex/monorepo-layout-review`; HEAD `023f49f`.
+- Etapa/requisito: 003 P0, evaluación externa ML. El usuario aclaró que ya había proporcionado un modelo entrenado; no repetir entrenamiento sin necesidad.
+- Run `openrca2-581eba39-run7`: iniciado por interpretación errónea de “finalizar etapa 003” como repetir evaluación completa. El runtime observado fue Colab CPU/Standard/DEFAULT, 2 CPU lógicas, ~12.67 GiB. Se interrumpió por `colab stop -s ml` tras 150/455 casos; `training.log` conserva progreso parcial. No se descargó ni verificó manifiesto, métricas o modelos; el run es incompleto y no cuenta como evaluación.
+- Estado vivo: `colab stop` informó `Session terminated`; `colab sessions` informó que no quedan sesiones activas. No se relanzó.
+- Modelo local revisado: `apps/ml/runs/colab/20261115T195118Z/manifest.json` junto a ambos ONNX corresponde a desarrollo sintético y `acceptance_eligible=false`; no satisface evaluación externa. La evaluación híbrida registrada en `docs/avance/evidencias/etapa-003/ml-hybrid-20261122T192131Z.json` falla los tres umbrales P0. No declarar aceptación ni activar modelos.
+- Cambio de runner en `tooling/scripts/ml/colab_openrca2.py`: corregidos los argumentos `exec -f` para usar rutas locales del CLI. Sintaxis y `--help` — PASS; run7 solo confirma que el launcher arrancó y procesó parcialmente el dataset, no una evaluación válida.
+- Resultado: etapa 003 permanece EN_PROGRESO 44% (4/9 P0). Siguiente paso: inspeccionar y reutilizar el artefacto que el usuario proporcionó, verificar manifiesto/schema/hashes y su evidencia de evaluación; no entrenar otra vez sin una necesidad concreta.
+
 ## 2026-11-22 11:38:14 -05:00 — implementación incremental de observabilidad e incidentes
 
 - Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas-stage003`; rama `feat/etapa-003-observabilidad`; commit base `51798e0`.
@@ -785,17 +977,6 @@
 - Commit relacionado: `99e0fbb feat: add repeatable Colab training runner` (incluye README, script y CRITERIOS); esta entrada de BITACORA queda para el commit documental final del integrador.
 - Bloqueo y siguiente acción: la evaluación leave-one-system-out no encontró folds evaluables y el manifest remoto sigue sin descarga local. Recuperar primero evidencia con `python3 apps/ml/tools/colab_openrca2.py resume --run-id openrca2-581eba39-run4`; revisar el manifest si se descarga, diagnosticar cobertura/clases por sistema y ejecutar una evaluación corregida solo cuando el flujo/usuario lo autorice. Mantener métricas y modelos no elegibles; no entrenar ni alterar umbrales en esta entrada.
 
-# 2026-11-24 10:31:58 -05:00 — separar herramientas ML y temporales de los archivos del modelo
-
-- Agente: Codex Backend; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `c1b2b72` antes del cambio.
-- Alcance: organización solicitada por el usuario para mantener scripts de Codex/temporales aparte del código y artefactos propios del modelo. El usuario indicó no implementar la migración Java → Rust en este trabajo; los archivos Rust WIP se preservaron.
-- Cambio: el runner mantenido pasó de `apps/ml/tools/colab_openrca2.py` a `tooling/scripts/ml/colab_openrca2.py`; sus mensajes internos y la guía README usan la nueva ruta. Se creó el directorio local ignorado `apps/ml/runs/codex-temp/` para helpers efímeros; el caché Python preexistente `apps/ml/__pycache__/` se trasladó a `apps/ml/runs/codex-temp/ml-pycache/`. La salida reproducible del entrenamiento sigue separada en `apps/ml/runs/colab-orchestrator/<run_id>/`.
-- Archivos versionados afectados: `tooling/scripts/ml/colab_openrca2.py` (movido desde la ruta anterior), `README.md`, `docs/avance/CHECKPOINT.md` y este archivo. `AGENTS.md` recibió instrucciones estructuradas y la convención `apps/ml/` para modelo, `tooling/scripts/ml/` para utilidades mantenidas y `apps/ml/runs/codex-temp/` para temporales; es local/ignorado según `.gitignore`.
-- Verificación: `python -B tooling/scripts/ml/colab_openrca2.py --help` — PASS; búsqueda `rg` confirmó que README/AGENTS apuntan a la ruta nueva y que no queda un runner dentro de `apps/ml/tools`. `git diff --check` — PASS. No se ejecutaron pruebas ni entrenamiento. No se modificaron archivos Rust.
-- Estado Git antes del commit: los cinco archivos Rust WIP continúan sin stage y no fueron tocados. Al cierre también se observan cambios compartidos no hechos por esta contribución en `docs/avance/{CRITERIOS.md,DECISIONES.md,ESTADO.md}`; se preservan fuera de este commit.
-- Commit semántico de esta reorganización: pendiente de integrar; el hash se registra al terminar el commit.
-- Siguiente acción: confirmar diff/rutas, guardar los cambios documentales y del runner en commits semánticos; conservar los WIP Rust intactos hasta nueva indicación del usuario.
-
 # 2026-11-24 10:32:46 -05:00 — verificar exportador Prometheus Rust en runtime
 
 - Agente: Codex Backend, worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `c1b2b72` al iniciar la verificación.
@@ -806,3 +987,73 @@
 - Métricas/resultados: target de Prometheus `health=up`, `up=1`. No se afirma igualdad con series JVM/Hikari ni paridad de producto.
 - Bloqueo/estado: la etapa 003 continúa EN_PROGRESO 44% (4/9 P0); Java sigue siendo necesario porque permanecen otros gaps funcionales, en especial evento/reconexión E2E, diagnóstico híbrido y evaluación ML no aceptada (`NO_EVALUABLE_FOLDS`). No hay porcentaje calculado de migración Rust.
 - Siguiente acción: revisar/actualizar este registro con `git diff --check`, guardar el exporter y documentación en commit semántico aislado sin stagear archivos concurrentes; después abordar integración WebSocket con transición real y cliente. ML sigue en otro chat.
+
+# 2026-11-24 11:35:02 -05:00 — continuar etapa 003 y validar salud Rust
+
+- Agente: Codex Backend; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `a4d822b` al iniciar. Se conservaron los cambios staged/unstaged compartidos; no se creó commit ni push.
+- Etapa/requerimiento: 003 P0, endpoint de salud definido en `apps/aiops/contracts/v1/openapi.yaml` (`/actuator/health`) y seguimiento de paridad Rust. El estado 003 sigue EN_PROGRESO 44% (4/9); no se cambió conteo ni aceptación ML.
+- Cambios: se añadió en `apps/aiops/server/src/runtime/server.rs` la ruta contractual `/actuator/health`, que verifica `SELECT 1` y devuelve `UP` o 503 `HEALTH_CHECK_FAILED` sin exponer errores internos. Se clonó el pool antes de transferirlo al router. En el WIP Rust también se corrigió la feature `tls-rustls` de ONNX Runtime en `Cargo.toml` y el import faltante `EXPECTED_MODEL_SHA256` del test del catálogo. Cargo actualizó el lockfile; no se stageó.
+- Comandos/resultados: primer `cargo fmt --check` — FAIL por formato pendiente en varios archivos Rust WIP (`diagnosis_features.rs`, `development_catalog.rs`, `onnx_diagnosis.rs`); se aplicó `rustfmt --edition 2024` solo a `runtime/server.rs`, y su `--check` — PASS. Primer `cargo test` — FAIL por falta de feature TLS de `ort-sys`; tras las correcciones, `cargo test --manifest-path apps/aiops/server/Cargo.toml` — PASS, 82/82 unitarias, 0 fallos; doc tests 0. `tooling/scripts/Validate-Contracts.ps1` — PASS (seis contratos); `git diff --check` — PASS. Runtime live: `/actuator/prometheus` HTTP 200 (4.662 bytes al final de la consulta); Prometheus `aiops-app` se observó UP. `/actuator/health` live aún responde 404 porque el servidor activo se inició antes del cambio y no se reinició; la nueva ruta compila, pero falta su smoke test runtime. No se reinició el proceso existente.
+- Migración: `apps/aiops/app/pom.xml` y 116 fuentes Java permanecen. Las 78 fuentes Rust y el runtime funcional acreditan progreso, no sustitución. Sin porcentaje de migración calculado ni paridad total verificada.
+- Bloqueos/siguiente acción: mantener Java y recuperación desactivada. En ventana coordinada reiniciar Rust y probar `/actuator/health` con PostgreSQL sano y fuera de servicio, verificar contrato/correlation ID; después cerrar WebSocket evento+reconexión y los P0 de diagnóstico/ML con evidencia independiente. La evaluación ML previa `NO_EVALUABLE_FOLDS` permanece no aceptada.
+
+# 2026-11-24 11:41:18 -05:00 — probar salud Rust en instancia aislada
+
+- Agente: Codex Backend; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `a4d822b`.
+- Etapa/requerimiento: 003 P0, contrato existente `/actuator/health`; smoke runtime del código Rust agregado en la entrada anterior.
+- Procedimiento: se inició el mismo binario en loopback `127.0.0.1:8081` como proceso temporal, cargando `.env` sin imprimir valores y usando el PostgreSQL AIOps ya saludable del worktree. Se llamó la ruta con `X-Correlation-Id: 11111111-2222-4333-8444-555555555555`; la respuesta fue HTTP 200, cuerpo `{"status":"UP"}` y el header devolvió exactamente el ID enviado. El proceso temporal se detuvo y el puerto 8081 quedó libre; el servicio original 8080 y Prometheus 9090 permanecen activos e intactos. El binario antiguo en 8080 conserva respuesta 404 para health, esperado porque no se reinició.
+- Resultado: el camino saludable del endpoint Rust está verificado en runtime contra PostgreSQL; el camino 503 por base no disponible no se ensayó. No se cambió el conteo 003 (44%, 4/9), ni se marcó un criterio completo a partir de un smoke aislado.
+- Comandos/resultados: instancia temporal `cargo run --manifest-path apps/aiops/server/Cargo.toml --bin aiops-server` con `AIOPS_SERVER_PORT=8081` — PASS; GET `/actuator/health` — 200/UP y correlación conservada; confirmación posterior: 8081 libre y `/actuator/prometheus` original en 8080 — HTTP 200. No se usó ni cambió ningún recurso de laboratorio.
+- Siguiente acción: probar el camino degradado 503 en entorno aislado sin tumbar la DB compartida; después completar los P0 003 pendientes, especialmente evento/reconexión WebSocket y diagnóstico/ML aceptable. Java AIOps permanece hasta demostrar paridad total.
+# 2026-11-24 19:00:19 -05:00 — completar regresiones Rust y cliente para etapa 003
+
+- Agente: Codex Backend integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `dd30e5f` al iniciar la verificación. Se preservaron los cambios staged/unstaged preexistentes; no hubo commit ni push.
+- Etapa/requerimiento: 003 P0, integración Rust de incidentes/WebSocket, regresiones de cliente y diagnóstico. El usuario solicitó completar las pruebas hasta cerrar la etapa y especificó Rust; no se entrenó modelo ni se ejecutó código Java.
+- `cargo test --manifest-path apps/aiops/server/Cargo.toml --locked --offline` — PASS: 83 passed, 0 failed, 1 ignored (integración PostgreSQL, requiere DB desechable en `127.0.0.1:55441`). `cargo check --locked --offline` — PASS. `cargo fmt --check` — PASS.
+- Prueba integrada `apps/aiops/server/tests/incident_event_flow.rs`: ejecutada previamente contra PostgreSQL desechable local con migraciones V1–V5 — PASS 1/1, 0,26 s. Cubre monitor→persistencia PostgreSQL→REST/WebSocket, transición posterior a UP, reconexión con ticket nuevo y lectura REST del estado autoritativo. El test queda `ignored` por seguridad para que la suite no conecte accidentalmente a una DB real. Auth es stub de test y no es navegador.
+- Cliente React: `npm test -- --reporter=dot` — PASS 7 archivos/16 pruebas; `npm run build` — PASS (174 módulos, warning `react-compiler-runtime`); `npm run lint` — exit 0, dos warnings (`only-export-components`, `set-state-in-effect`). `git diff --check` — PASS (warnings de conversión LF/CRLF de Git únicamente).
+- Cambios de regresión incluidos en el árbol existente: `unknown_database_state_is_preserved_without_database_scrapes` ahora provee métricas de servicio UP y mantiene el foco de base de datos UNKNOWN; `ResourceMessage` valida copy genérico sin filtrar error del servidor; setup JSDOM simula `matchMedia`. No se creó evidencia Playwright de evento/reconexión navegador en esta corrida.
+- Resultado de etapa: permanece EN_PROGRESO 44% (4/9 P0). El ONNX confirmado continúa `development_only_synthetic`, `acceptance_eligible=false`; la evaluación externa vigente es `NO_EVALUABLE_FOLDS` o no cumple metas. No se cerró evaluación ML ni diagnóstico híbrido. El E2E existente comprueba UI y handshake contra el backend configurado, pero no entrega de incidente ni reconexión; su README aún menciona Spring. Sin cambio de porcentaje.
+- Bloqueo/acción siguiente: incorporar modelo y manifiesto elegibles de evaluación externa independiente que cumplan los umbrales existentes, conectar features reales/versionadas al runtime, y ejecutar E2E de React contra Rust para evento y reconexión. No inferir 100% de la etapa por tests de código.
+# 2026-11-24 19:09:07 -05:00 — portar métricas AIOps Micrometer a Rust
+
+- Agente: Codex integrador; worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`. El alcance corregido por el usuario es únicamente AIOps Java→Rust; Auth/Productos/Pedidos de laboratorio siguen en Java.
+- Cambio de código en `apps/aiops/server/src/features/observability/infrastructure/exporter.rs`: métricas Prometheus para conexiones PostgreSQL activas, disponibles, esperando y máximo del pool `deadpool-postgres`; memoria total/usada/ratio y flag `system_memory_cgroup_limited`, leyendo `memory.current`/`memory.max` de cgroup v2 finito y recurriendo a memoria del sistema cuando no aplica. No se llama Hikari a métricas del pool Rust.
+- Wiring en `apps/aiops/server/src/runtime/server.rs`: ciclo de muestreo del pool a 1 s. Dashboard `infra/observabilidad/grafana/aiops-overview.json`: panel de conexiones combina `db_pool_connections_active` (Rust) con `hikaricp_connections_active` (laboratorio Java); panel de RAM usa `system_memory_usage_ratio` con semántica de memoria disponible al servicio.
+- Validación de código/comandos: NO EJECUTADO por el alcance solicitado en este tramo. No se cambió el módulo Java AIOps ni se hizo cutover; la sustitución se completa por partes y el Java queda intacto hasta paridad.
+- Siguiente acción: terminar el cotejo endpoint por endpoint del AIOps Java contra Rust y portar únicamente las diferencias restantes; luego actualizar launcher/runtime de AIOps al Rust cuando la sustitución esté completa.
+
+# 2026-11-24 19:10:19 -05:00 — alinear middleware de seguridad AIOps Rust
+
+- Alcance: código AIOps Java→Rust únicamente; el laboratorio sigue en Java. No se ejecutaron suites/build en este tramo.
+- `apps/aiops/server/src/runtime/server.rs`: se añadió rechazo HTTP 400 con `application/problem+json`, `INVALID_CORRELATION_ID` y nuevo UUID correlacionado cuando `X-Correlation-Id` no es UUID (paridad con `CorrelationIdFilter`); CSP ahora incluye `base-uri 'none'`; CORS incluye PATCH, expone `Location` y define max-age 600.
+- El backend Java permanece sin cambios y sirve de referencia hasta completar paridad. No se realizó cutover ni se retiró el módulo.
+- Siguiente acción: continuar con las brechas de paridad AIOps detectadas en Auth, observabilidad y contratos; mantener los cambios previos del worktree.
+
+# 2026-11-24 19:13:38 -05:00 — cerrar brechas de compatibilidad AIOps Rust
+
+- Alcance: solo backend AIOps Java→Rust; el laboratorio continúa en Java. No se realizaron modificaciones al código Java ni a los frontends.
+- `apps/aiops/server/src/features/auth/infrastructure/adapters.rs` y `features/auth/presentation/http.rs`: los JWT Rust emiten `sub` normalizado en minúsculas como Java; el verificador compara contra el `name` normalizado, aceptando nombres válidos con mayúsculas mixtas.
+- `features/auth/presentation/http.rs` + `runtime/server.rs`: la capa global aplica CSRF a métodos mutantes y mantiene el carveout únicamente para `POST /api/v1/auth/bootstrap`; `security_headers` ahora inyecta el mismo `X-Correlation-Id` validado en la petición entrante para que middleware/handlers/repuesta compartan un ID.
+- `features/observability/infrastructure/collector.rs`: el collector inicia con snapshot vacío explícito (sin timestamp ni valores métricos; todos los servicios UNKNOWN) en lugar de `None`, de modo que observabilidad representa falta de datos sin error temporal 503 mientras espera Prometheus.
+- Continúan además las métricas Rust de conexiones DB y RAM cgroup/host y los ajustes CORS/CSP anotados en las entradas 19:09–19:10. Todo el código añadido en estas entradas permanece sin build/test ejecutado; la migración no se declara terminada.
+- Próxima acción: alinear el formato Problem RFC y códigos de error en endpoints AIOps, y comprobar con compilación/pruebas solo cuando el usuario lo autorice. Luego continuar con cualquier diferencia de paridad restante.
+
+## 2026-11-24 19:19 -05:00 — errores/configuración Rust y backend Spring legacy
+
+- Worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`; sin commit/push. Alcance autorizado: solo AIOps; laboratorio Java intacto por esta tarea.
+- Renombrado `apps/aiops/app` a `apps/aiops/legacy` conservando contenido. Actualizados `pom.xml`, `tooling/scripts/Start-AIOps.ps1` y documentación de arquitectura/propiedad. El lanzador Spring conserva su función explícita; Rust usa `Start-AIOps-Rust.ps1`.
+- Rust: Auth conserva códigos Java específicos (bootstrap, usuarios, último ADMIN, autenticación); middleware completa Problem Details con status/code/instance/correlationId para errores HTTP y no expone texto bruto de fallos. Dos regresiones prueban preservación del código/identidad y ocultación de texto interno.
+- Retención diaria UTC configurable mediante `AIOPS_RETENTION_CLEANUP_TIME_UTC` y `AIOPS_RETENTION_AUDIT_CLEANUP_TIME_UTC`, formatos HH:MM[:SS], validación estricta, defaults 02:15/02:30; documentadas en `.env.example`. Horarios arbitrarios cron de Spring no se interpretan: el esquema Rust configura la hora diaria equivalente.
+- Incluye el wiring anterior de CSRF global, JWT subject normalizado, telemetría inicial UNKNOWN, métricas pool/RAM y dashboard compatible Rust/Java.
+- Validación final: `cargo test --manifest-path apps/aiops/server/Cargo.toml --locked --offline` PASS: 85 unitarias, 0 fallidas, 1 unit de DB ignorada y 1 integración DB ignorada; doctests PASS (0). `cargo fmt --check` PASS. `cargo check --locked --offline` PASS antes de última edición Auth; la suite final recompiló ese código. JSON Grafana, rutas de módulos Maven y renombrado legacy PASS. `git diff --check` de archivos de código/configuración PASS.
+- Primer intento de suite: unitarias 83 PASS, doctest FAIL por lectura concurrente de Auth durante edición; corrida final secuencial anterior reemplaza ese resultado. No se arrancaron servicios ni se repitieron pruebas DB/navegador/Java.
+- Etapa 003 sigue 44%; la cobertura 17/17 operaciones REST portadas mide endpoints, no aceptación integral. No declarar cierre del producto ni activar recuperación/modelos inelegibles. Próxima acción: revisión de diff y recorrido integrado Rust si se solicita validación runtime.
+
+## 2026-11-24 19:21:33 -05:00 — commits y revisión de Maven raíz
+
+- Instrucción del usuario: crear varios commits y publicar en main; luego revisar Maven raíz. Rama `codex/monorepo-layout-review`, worktree principal. No se incluyeron cuatro cambios preexistentes en `apps/laboratorio/client`.
+- Commits de esta sesión: `e929eb1` renombrado Spring legacy (142 archivos con hash Git idéntico); `c5d2737` adaptadores Rust/runtime; `45765e8` refresco de cliente; `d3171fe` organización ML; `35b60f8` contratos/arquitectura. Suite Rust final previa PASS 85, 0 fail, 2 DB omitidas; cliente previo PASS 16/build. No se repitieron por no cambiar su código en este tramo.
+- Revisión ML sin entrenamiento: runner 3/3 PASS; otros tres módulos de tests no importan en WSL por Python 3.14 fuera del rango del proyecto y numpy/pandas ausentes. No declarar suite ML PASS; no instalar dependencias ni entrenar en esta tarea. Revisión de rutas/imports y diff sin secretos, PASS.
+- Revisión Maven: `pom.xml` raíz sigue siendo padre y agregador de Auth/Productos/Pedidos Java y `aiops/legacy`; cada laboratorio usa `../../../pom.xml`. `mvnw.cmd` lo usan los tres lanzadores Windows y Build-LaboratoryImages documenta empaquetado con wrapper; `mvnw` es su equivalente Unix/WSL. Ambos wrappers leen `tooling/maven-wrapper/wrapper/maven-wrapper.properties`. Conservar los tres archivos raíz y configuración wrapper; eliminarlos rompería flujo actual del laboratorio. AIOps Rust usa Cargo independientemente.
+- Publicación: pendiente ejecutar push normal de HEAD a refs/heads/main tras este commit documental; no force ni modificación de protecciones. Las evidencias de etapa 003 mantienen 44%, no aceptación integral.

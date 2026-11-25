@@ -1,20 +1,214 @@
 # Checkpoint de continuidad
 
-Leer al iniciar una sesión después de `requerimientos.md` y todas las etapas 001–006. Revalidar rama, archivos y procesos; este checkpoint orienta y no sustituye evidencia actual.
+## Continuación — 2026-11-24 18:49:55 -05:00
 
-## Revalidación vigente — 2026-11-24 10:31:51 -05:00
+- El usuario autorizó programar y ejecutar pruebas de integración; confirmó que deben ser en Rust y Java se trata solo como legacy.
+- Nuevo test `apps/aiops/server/tests/incident_event_flow.rs` integra servidor Axum real en TCP efímero, REST de tickets y detalle, `IncidentMonitor`, `PostgresIncidentObservationStore`/`PostgresIncidentReader` reales, y WebSocket tipado. Comprueba evento inicial, desconexión, transición resuelta consultada por REST, ticket fresco, reconexión y segundo ciclo de incidente recibido.
+- Validación: target compilado (`cargo test --test incident_event_flow --no-run` PASS); test ejecutado contra PostgreSQL 18.7 desechable Compose, V1–V5, `127.0.0.1:55441` — PASS 1/1 (0.26 s); `rustfmt --check` y `git diff --check` PASS. Se eliminaron solo contenedor/volumen/red del proyecto `codex-stage003-rust-it-20261124-1507`; no hay listener 55441. El test usa identidad HTTP y estado de cuenta simulados, por lo que aún no prueba autenticación JWT ni UI React en navegador.
+- Estado etapa 003: EN_PROGRESO 44% (4/9 P0). Este test aumenta evidencia integrada del backend pero no cierra el P0 que pide evento y reconexión con React ni los criterios ML; no elevar porcentaje.
+- API Rust/Prometheus no se arrancaron ni reiniciaron; no se ejecutó Java, entrenamiento o evaluación ML. No se hizo commit/push. Se preservan todos los cambios staged/unstaged previos.
+- Siguiente paso: instrumentar un navegador E2E contra el server Rust aislado, verificar UI React con evento y reconexión/consulta REST, y mantener el criterio pendiente hasta tener autenticación real; continuar luego con señales del modelo que no estén disponibles.
+
+## Continuación — 2026-11-24 15:02:35 -05:00
+
+- El usuario indicó continuar el objetivo previamente pausado y mantuvo el alcance de migración de código; no se entrenó ni evaluó ML.
+- Revalidación Git: rama `codex/monorepo-layout-review`, HEAD `dd30e5f`, con cambios staged/unstaged y untracked anteriores; preservados. Solo Vite estaba escuchando en 5173; API Rust y Prometheus no estaban activos. Ningún proceso fue reiniciado.
+- Cambio nuevo: `apps/aiops/server/src/features/observability/infrastructure/collector.rs` separa sondeo de snapshot cada 1 s de refresco de históricos/conteos cada 3 s. Motivo: `infra/observabilidad/prometheus/prometheus.yml` tiene scrape de 1 s, pero el collector Rust anterior solo producía snapshot cada 3 s, impidiendo crear una ventana de 30 muestras consecutivas a 1 s.
+- `cargo check --manifest-path apps/aiops/server/Cargo.toml --locked --offline` PASS. Pruebas y runtime NO EJECUTADOS por instrucción operativa. No está demostrado que 11 consultas Prometheus completen dentro de cada segundo; `MissedTickBehavior::Skip` omite ticks si hay retraso.
+- La lectura del catálogo Java confirmó que administración de usuarios ya existe en Rust; no debe contarse como brecha. Servicios React también ya contiene el grafo `@xyflow/react`. El avance 003 permanece EN_PROGRESO 44% (4/9 P0): faltan al menos señales completas reales para 14 features (Hikari, dependencia y contenedor ausentes/no verificadas), diagnóstico híbrido runtime, evaluación independiente elegible y evento + reconexión E2E React↔Rust.
+- Artefacto ONNX existente sigue `development_only_synthetic`, `acceptance_eligible=false`; no activarlo ni imputar métricas. No hay nuevo criterio verificable, commit ni push.
+- Siguiente acción: inspeccionar fuentes concretas disponibles de Hikari y Resilience4j y su scrape; tratar `container_running_ratio_min` como desconocido hasta contar con un canal seguro autorizado. No declarar la etapa completa ni aumentar porcentaje sin evidencia P0.
+
+## Pausa solicitada — 2026-11-24 13:02:57 -05:00
+
+- Objetivo: completar etapa 003 y migrar el código AIOps Java a Rust. Estado actual: 003 EN_PROGRESO 44% (4/9 P0 verificados). La migración Java→Rust es incompleta y no tiene paridad integral comprobada. El usuario pidió parar; reanudar solo por su instrucción.
+- Worktree principal `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`. Hay cambios staged, unstaged y archivos sin seguimiento preexistentes y de esta sesión, en Rust, React, ML y documentación. Preservarlos y revisar autoría/diff. No se creó commit ni se hizo push en este tramo.
+- Cambios de esta sesión: integración parcial Rust de incidentes y WebSocket, catálogo de ambos ONNX sintéticos, agregación de 30 muestras por servicio, migraciones/Flyway, esquema y retención, colector y exportador Prometheus; React actualiza incidentes y notificaciones al reconectar. La predicción operativa sigue `UNKNOWN`: faltan fuentes reales compatibles para Hikari, fallos de dependencias y contenedores, y conectar las 14 señales.
+- Validación registrada: últimos `cargo check --locked --offline` y `npm run build` PASS; build React con advertencia previa `react-compiler-runtime`. Los cambios recientes de PostgreSQL, WebSocket, agregación y telemetría no tienen verificación runtime ni pruebas ejecutadas. El artefacto seleccionado es sintético de desarrollo, `acceptance_eligible=false`; evaluación externa previa no cumple metas o quedó `NO_EVALUABLE_FOLDS`. No se entrenó ni evaluó el modelo en este tramo.
+- Corrección de evidencia CPU: la entrada de las 13:01:44 que afirmaba que el divisor anterior era siempre 1 es incorrecta para Windows. Al revisar `sysinfo` 0.35.2, `refresh_processes_specifics` llama `self.cpus.len()` y esa llamada inicializa la lista. La carga explícita agregada permanece, pero no se ha medido un defecto previo de escala ni el valor corregido en runtime.
+- Estado vivo: API Rust anterior PID 8084 en 127.0.0.1:8080, Prometheus PID 12780 en 9090 y Vite PID 5480 en 5173. Puertos 55441 y 18081 sin listener observado. Los procesos existentes no se reiniciaron para cargar el código reciente.
+- Próximo paso al reanudar: inspeccionar Git y servicios nuevamente; completar el proveedor de señales de 30 s con fuentes reales, conectar inferencia de desarrollo conforme al manifiesto y completar diagnóstico híbrido. La aceptación aún requiere evidencia independiente elegible y recorrido integrado React↔Rust con eventos y reconexión. Conservar Java y no activar recuperación sin paridad y criterios cumplidos.
+- Uso Codex: `/status` no está disponible en esta sesión. `get_goal` reportó 1 967 820 tokens y 5 633 segundos, sin presupuesto configurado; es lectura de la herramienta, no sustituto de `/status`.
+
+## Revalidación — 2026-11-24 13:02:13 -05:00
+
+- Las muestras de la ventana ONNX Rust incluyen `service_id`; la agregación rechaza ventanas con identidad vacía o servicios mezclados. `cargo check --locked --offline` PASS; inferencia y pruebas NO EJECUTADAS. Faltan las fuentes reales y su conexión al runtime. 003 sigue 44% (4/9 P0), Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 13:01:44 -05:00
+
+- El exportador Rust carga la lista de CPU antes de normalizar el uso del proceso y omite la métrica si no se obtiene la cantidad de CPU. Antes `System::new()` no cargaba esa lista y se usaba 1 como divisor. `cargo check --locked --offline` PASS; medición runtime NO EJECUTADA. 003 sigue 44% (4/9 P0), Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 13:00:50 -05:00
+
+- La comprobación del índice parcial Rust exige que pertenezca a `ops_incidents`, que su única clave sea `fingerprint` y que esté válido y listo. El predicado exacto permanece pendiente de comprobación. `cargo check --locked --offline` PASS; PostgreSQL NO EJECUTADO. 003 sigue 44% y Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 13:00:27 -05:00
+
+- Al iniciar, Rust comprueba existencia y tipos de columnas usadas por auth e incidentes y presencia de un índice parcial único válido para huellas activas. Esta validación es parcial: no comprueba todas las restricciones ni el predicado exacto. `cargo check --locked --offline` PASS; arranque PostgreSQL NO EJECUTADO. 003 sigue 44% (4/9 P0); Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 13:00:00 -05:00
+
+- La lectura del detalle de incidentes Rust usa una transacción PostgreSQL `REPEATABLE READ` para estado, cronología y dependencias. Si falla la consulta de dependencias, el detalle devuelve indisponibilidad en lugar de un resultado parcial. `cargo check --locked --offline` PASS; runtime PostgreSQL NO EJECUTADO. 003 sigue 44% (4/9 P0); Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:59:35 -05:00
+
+- El cliente valida que los identificadores WebSocket sean cadenas UUID y que evento y payload sean objetos, conforme al esquema v1. `npm run build` PASS con advertencia preexistente; pruebas NO EJECUTADAS. 003 sigue 44% (4/9 P0); Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:59:13 -05:00
+
+- Los conteos de incidentes PostgreSQL se actualizan en un ciclo independiente de la captura Prometheus. Al fallar o agotar el timeout quedan desconocidos. `cargo check --locked --offline` PASS; verificación runtime y detección t1 NO EJECUTADAS. Etapa 003 sigue 44% (4/9 P0), migración Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:58:48 -05:00
+
+- El colector Rust actualiza métricas instantáneas e históricos en tareas concurrentes con límites independientes. Las consultas de históricos ya no retrasan la publicación de cada captura para el monitor. `cargo check --locked --offline` PASS; detección y rendimiento en runtime NO MEDIDOS. Etapa 003 continúa 44% (4/9 P0); Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:57:49 -05:00
+
+- Rust clasifica como UNKNOWN una lectura con scrape exitoso pero sin p95 o tasa 5xx, salvo que otra señal confirme degradación. Así no resuelve un incidente solo por ausencia de datos. `cargo check --locked --offline` PASS; prueba runtime NO EJECUTADA. Etapa 003 sigue 44% (4/9 P0) y Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:57:20 -05:00
+
+- Las páginas de incidentes y notificaciones Rust leen conteos y filas en una transacción PostgreSQL `REPEATABLE READ` de solo lectura, con desempate por ID. `cargo check --locked --offline` PASS; verificación de concurrencia en PostgreSQL NO EJECUTADA. 003 sigue 44% (4/9 P0) y Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:56:49 -05:00
+
+- El cliente conserva el backoff cuando un WebSocket abre y se cierra repetidamente. Reinicia el contador tras 10 segundos de conexión estable y cierra la instancia que produjo el error. `npm run build` PASS con advertencia preexistente; pruebas y navegador NO EJECUTADOS. Etapa 003 sigue 44% (4/9 P0); Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:56:29 -05:00
+
+- El panel Inicio React solicita el resumen ante cada evento, incluso transiciones del mismo incidente. `npm run build` PASS con la advertencia previa de `react-compiler-runtime`; pruebas y E2E NO EJECUTADOS. Etapa 003 sigue 44% (4/9 P0); Java→Rust no tiene paridad integral verificada.
+
+## Revalidación — 2026-11-24 12:56:09 -05:00
+
+- El colector Rust conserva el estado de scrape si falla una consulta de métrica secundaria. Ante fallo de consulta de 5xx o p95 no presenta el servicio como saludable y mantiene desconocidos los valores correspondientes. `cargo check --locked --offline` PASS; prueba runtime NO EJECUTADA. 003 continúa 44% (4/9 P0); migración Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:55:39 -05:00
+
+- El arranque Rust usa una sola transacción y bloqueo transaccional para importar Flyway y aplicar las migraciones pendientes. La cancelación o fallo revierte el conjunto y libera el bloqueo. `cargo check --locked --offline` PASS; prueba PostgreSQL NO EJECUTADA. 003 sigue 44% (4/9 P0); migración Java→Rust sin paridad integral comprobada.
+
+## Revalidación — 2026-11-24 12:55:06 -05:00
+
+- Rust agrega ventanas de 30 muestras consecutivas de 1 s en las 14 columnas del modelo existente y rechaza datos faltantes, no finitos o fuera de rango. Los adaptadores ONNX aceptan esta ventana en modo desarrollo. `cargo check --locked --offline` PASS; no se ejecutaron inferencia ni pruebas. Las fuentes reales de algunas señales y el cableado operativo siguen pendientes. Etapa 003 44% (4/9 P0); migración Java→Rust incompleta.
+
+## Revalidación — 2026-11-24 12:54:06 -05:00
+
+- Incidentes, detalle y notificaciones React vuelven a consultar REST al cambiar el estado de conexión WebSocket y al recibir cada evento. Esto cubre la recuperación de eventos ocurridos durante la desconexión y transiciones sucesivas del mismo incidente. `npm run build` PASS (174 módulos, advertencia previa `react-compiler-runtime`); navegador E2E NO EJECUTADO. 003 sigue 44% (4/9 P0); Java→Rust sin paridad integral.
+
+## Revalidación — 2026-11-24 12:53:38 -05:00
+
+- El store Rust ignora observaciones con hora anterior o igual a la última observación de la misma huella, bajo el bloqueo transaccional. Esto protege estados y ciclos frente a entregas fuera de orden. `cargo check --locked --offline` PASS; verificación PostgreSQL NO EJECUTADA. 003 conserva 44% (4/9 P0) y la migración Java→Rust sigue sin paridad integral.
+
+## Revalidación — 2026-11-24 12:53:17 -05:00
+
+- El colector Rust conserva la captura instantánea si una consulta de históricos Prometheus falla. La serie afectada queda vacía y el fallo se registra. `cargo check --locked --offline` PASS; verificación runtime NO EJECUTADA. 003 sigue en 44% (4/9 P0) y la migración completa Java→Rust permanece sin comprobar.
+
+## Revalidación — 2026-11-24 12:52:54 -05:00
+
+- WebSocket Rust comprueba cuenta activa al consumir el ticket, antes de enviar cada evento y cada 15 s mientras permanece conectado. Rechaza o cierra cuando la cuenta está inactiva o la consulta falla. `cargo check --locked --offline` PASS. Verificación de revocación y caída de PostgreSQL en runtime NO EJECUTADA. Etapa 003 sigue en 44% (4/9 P0), sin paridad completa Java→Rust.
+
+## Revalidación — 2026-11-24 12:52:28 -05:00
+
+- WebSocket Rust ahora se suscribe al canal antes de completar el handshake, para conservar eventos que ocurran durante la conexión. `cargo check --locked --offline` PASS. Entrega y reconexión en navegador NO EJECUTADAS. Etapa 003 sigue en 44% (4/9 P0), migración Java→Rust incompleta.
+- Pendiente de seguridad observado en revisión: el ticket valida usuario al emitirse, pero el socket abierto no comprueba desactivación posterior. Implementar y verificar cierre por revocación y fallo de PostgreSQL.
+
+## Revalidación — 2026-11-24 12:52:00 -05:00
+
+- El colector Rust invalida métricas instantáneas y conteos de una captura vencida y limpia los valores de cada nodo sin scrape reciente. Los históricos conservan sus timestamps. Si falta un servicio en el agregado, sus métricas instantáneas se muestran desconocidas. `cargo check --locked --offline` PASS; pruebas NO EJECUTADAS. 003 sigue 44% (4/9 P0) y Java→Rust sin paridad integral comprobada.
+
+## Revalidación — 2026-11-24 12:50:55 -05:00
+
+- Prometheus local respondió a consultas instantáneas: `up` de Auth, Products y Orders fue 0 para los tres jobs. No devolvió series Hikari, Resilience4j ni de contenedores en esas consultas. La ausencia observada no determina si esas métricas aparecen cuando los servicios están activos.
+- El generador `apps/ml/src/train_synthetic.py` calcula las 14 columnas sobre 30 muestras de un segundo, incluyendo Hikari, fallo de dependencia y estado de contenedor. Falta observar fuentes reales con semántica compatible antes de construir la entrada de inferencia. La etapa 003 sigue 44% (4/9 P0); Java→Rust sigue sin paridad integral comprobada.
+
+## Revalidación — 2026-11-24 12:50:30 -05:00
+
+- El ledger Rust rechaza ahora historiales con versiones faltantes antes de aplicar migraciones. `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Prueba contra PostgreSQL NO EJECUTADA en esta continuación.
+- Etapa 003 sigue en 44% (4/9 P0 verificados). La migración Java→Rust continúa incompleta y sin paridad integral comprobada. Siguiente acción: integrar las señales de 30 s, verificar el historial Flyway y el recorrido de notificaciones en entorno aislado.
+
+## Revalidación — 2026-11-24 12:48:02 -05:00
+
+- Alcance vigente: migración de código AIOps a Rust. La etapa 003 sigue EN_PROGRESO al 44% (4/9 P0 verificados).
+- Rust ya conecta los conteos de incidentes de PostgreSQL al resumen, conserva capturas Prometheus con puntos `NaN`, usa el tiempo del scrape por servicio y convierte los históricos de latencia a milisegundos. Importa el historial Flyway compatible y programa las purgas de operaciones a 90 días y auditoría a 365 días.
+- El detalle de incidentes cruza dependencias `CALLS` y cronología registrada dentro de 30 s. Devuelve un posible origen cuando hay una primera anomalía inequívoca. La evidencia se calcula al consultar y la confianza queda sin asignar.
+- Los dos ONNX sintéticos existentes disponen de adaptador Rust CPU. El catálogo comprueba checksum, manifiesto y esquema del runtime antes de informar `DEVELOPMENT_ONLY`. La predicción operativa conserva `UNKNOWN` con la hora de la telemetría. La entrada compatible de 14 señales reales aún está pendiente.
+- `cargo check --locked --offline --manifest-path apps/aiops/server/Cargo.toml` PASS. Pruebas de runtime, entrenamiento y evaluación ML NO EJECUTADO en esta pasada. Los servicios existentes se conservaron y la base Flyway de etapa 001 fue consultada en solo lectura. Su V1 histórico tiene otro nombre y requiere una ruta de migración específica.
+- Migración total Java→Rust sin verificar. Próximo trabajo de código: completar el proveedor de señales reales de 30 s. Para cerrar 003 también falta evidencia ML independiente y comprobar las cinco vistas y la entrega/reconexión WebSocket con React y Rust.
+
+## Revalidación — 2026-11-24 12:37:09 -05:00
+
+- Instrucción vigente del usuario: continuar migración a nivel de código; no volver a iniciar entrenamiento. No se inició entrenamiento ni evaluación ML en esta continuación.
+- Se corrigió la serialización de timestamps del store de incidentes PostgreSQL Rust (`String` → texto → `timestamptz`). Prueba integrada en PostgreSQL temporal V1–V5: inserción, deduplicación concurrente, resolución y nuevo ciclo PASS (1/1). Suite Rust PASS (83 aprobadas, 1 ignorada); formato del archivo tocado y `git diff --check` PASS.
+- Recursos temporales de PostgreSQL y runtime de prueba eliminados. Puertos 55441/18081 libres; listeners originales 8080/9090/5173 preservados.
+- Etapa 003 sigue EN_PROGRESO 44% (4/9 P0); no se cuenta un criterio nuevo hasta completar el E2E React↔Rust con evento/reconexión. Evaluación ML previa NO_EVALUABLE_FOLDS; el ONNX suministrado/local revisado es desarrollo sintético inelegible, así que no hay aceptación ML.
+- AIOps Java **no está migrado completamente**. Siguen 116 fuentes Java frente a 78 Rust y no existe prueba de paridad funcional total. Mantener Java hasta completar reemplazo y comparar contratos/capacidades.
+- Próximo trabajo: inspeccionar y migrar las capacidades restantes de etapa 003 en Rust usando el modelo existente solo donde su esquema/procedencia lo permitan; priorizar recorrido integrado de notificaciones y diagnóstico híbrido. Luego verificar la lista de funciones/rutas Java y paridad Rust. No habilitar recuperación ni retirar Java mientras falten P0/evidencia.
+
+## Revalidación — 2026-11-24 12:21:02 -05:00
+
+- Nueva prueba de red Rust PASS: `IncidentMonitor` → publisher → socket, evento JSON tipado, desconexión y reconexión manual con ticket fresco; prueba dirigida 1/1 y suite Rust 83/83. No simula React ni persistencia Postgres; el E2E completo cliente/backend sigue pendiente.
+- La verificación aislada previa de V5 continúa PASS en PostgreSQL Compose desechable; proyecto y volumen temporales eliminados. Servicios originales 8080/9090/5173 permanecen intactos.
+- Etapa 003 conserva EN_PROGRESO 44% (4/9 P0). La evaluación ML externa sigue sin aceptación y AIOps Java no se ha migrado completamente a Rust.
+
+## Revalidación — 2026-11-24 12:17:31 -05:00
+
+- La migración Rust V5 se aplicó mediante el arranque de AIOps en una base temporal aislada de Compose (`127.0.0.1:55441`); ledger V1–V5 y `/actuator/health` HTTP 200. Prueba transaccional PASS: rechaza dos incidentes activos con la misma huella y permite otro ciclo tras resolver el primero; `ROLLBACK` dejó la base sin filas de prueba.
+- Se apagó el runtime temporal y se retiró solo el proyecto/volumen de prueba; 55441 y 18081 quedaron libres. API/Prometheus/Vite existentes en 8080/9090/5173 permanecen activos y sin reinicio.
+- V5 está verificada en PostgreSQL desechable, pero falta probar concurrencia del store Rust y entrega/reconexión WebSocket E2E. La etapa 003 sigue en 44% (4/9 P0); el cambio no cierra por sí solo el criterio de notificaciones.
+
+## Revalidación — 2026-11-24 12:13:43 -05:00
+
+- Se corrigió el ciclo de incidentes recurrentes en Rust: V5 deja único el `fingerprint` solo entre incidentes activos; `observe` y `resolve` se serializan por servicio. `cargo test` PASS (82/82), validación de contratos PASS (6) y formato de los archivos tocados PASS.
+- V5 aún no se aplicó a PostgreSQL; no se probó la restricción parcial en DB, concurrencia ni recepción/reconexión E2E. Se preservaron los listeners existentes en 8080, 9090 y 5173; no se reinició el AIOps vivo. 003 permanece 44% (4/9 P0).
+- Manifiesto de OpenRCA run4 ya local: SHA-256 `314c1e5ed487d21be6a2b1e5dcb0916543c83de2c550adfed73aa829e79f2073`; confirma `NO_EVALUABLE_FOLDS`, sin métricas ni ONNX. El hash del extractor de features en ese run difiere del actual por la corrección posterior; run7 se mantiene interrumpido, sin evaluación terminal.
+- Migración completa Java→Rust: **no**. Permanecen 116 fuentes AIOps Java y 78 Rust, sin paridad total verificada. Mantener Java, ONNX inelegibles y recuperación desactivada.
+
+## Revalidación — 2026-11-24 12:06:58 -05:00
+
+- El usuario indicó que ya había dejado el modelo entrenado. Se detuvo el run innecesario `openrca2-581eba39-run7` tras 150/455 casos: `colab stop -s ml` confirmó `Session terminated`; `colab sessions` confirmó que no quedan sesiones activas. El run no descargó manifiesto ni métricas y no cuenta como evaluación.
+- Modelo local inspeccionado: `apps/ml/runs/colab/20261115T195118Z/manifest.json` y sus dos ONNX son de desarrollo sintético, inelegibles para aceptación. La evidencia híbrida `docs/avance/evidencias/etapa-003/ml-hybrid-20261122T192131Z.json` incumple los umbrales P0. Revisar el artefacto concreto entregado por el usuario y su manifiesto/schema/hashes antes de usarlo; no repetir entrenamiento sin necesidad.
+- Etapa 003 sigue EN_PROGRESO 44% (4/9 P0). AIOps Java permanece: no existe evidencia de paridad completa con Rust. Mantener ONNX inelegibles, Java instalado y recuperación desactivada.
+
+## Revalidación — 2026-11-24 11:41 -05:00
+
+- Smoke del nuevo endpoint: instancia Rust temporal en `127.0.0.1:8081` ejecutada contra PostgreSQL AIOps local sano; `/actuator/health` devolvió HTTP 200, `{"status":"UP"}` y devolvió sin cambios el `X-Correlation-Id` solicitado. Se apagó solo la instancia temporal; puerto 8081 quedó libre. Runtime original 8080 y Prometheus 9090 siguen activos, `/actuator/prometheus` original continúa en 200. El servidor viejo en 8080 sigue dando 404 para health porque no se reinició.
+- Queda por ensayar 503 con fallo de DB aislado. Este smoke no cierra criterio 003 ni altera el 44% (4/9 P0). Los 82 tests Rust y los seis contratos pasaron según la revalidación inmediatamente anterior. `cargo fmt --check` global sigue fallando por formato de varios archivos Rust WIP, aunque `server.rs` individual pasa.
+- Migración Java→Rust incompleta: módulo Java persiste y no existe paridad total verificada. Evaluación ML `NO_EVALUABLE_FOLDS`; WebSocket evento/reconexión y diagnóstico híbrido siguen pendientes. Mantener Java, modelos inelegibles y recuperación desactivada.
+
+## Revalidación y avance — 2026-11-24 11:35 -05:00
+
+- Objetivo: continuar etapa 003 en Rust y confirmar paridad frente a AIOps Java. Etapa 003 sigue EN_PROGRESO 44% (4/9 P0); evaluación ML previa `NO_EVALUABLE_FOLDS`, sin artefactos aceptables.
+- Git: worktree principal, rama `codex/monorepo-layout-review`, HEAD `a4d822b`. Había cambios staged y unstaged en múltiples áreas antes del trabajo; se preservaron. Cambios de esta sesión sin commit: `apps/aiops/server/Cargo.toml`, `Cargo.lock`, `src/runtime/server.rs`, corrección de import de test en `src/features/intelligence/infrastructure/development_catalog.rs` y esta documentación.
+- Salud: se implementó la ruta OpenAPI existente `/actuator/health` en Rust con `SELECT 1`, respuesta UP y error 503 correlacionado. Cargo test compila el código. El runtime que ya estaba activo en `127.0.0.1:8080` es anterior al cambio: la verificación en vivo sigue dando 404; Prometheus `/actuator/prometheus` da 200 y `aiops-app` se observó UP. No se detuvo ni reinició el proceso existente.
+- Comandos: `cargo test --manifest-path apps/aiops/server/Cargo.toml` PASS (82/82 unitarias, 0 fallos); primer intento falló por feature TLS omitida de ort-sys y luego se corrigió con `tls-rustls`; también se corrigieron pool movido e import faltante. `tooling/scripts/Validate-Contracts.ps1` PASS (seis contratos); `rustfmt --edition 2024 --check apps/aiops/server/src/runtime/server.rs` PASS; `git diff --check` PASS. `cargo fmt --check` global FAIL por formato pendiente en los otros archivos Rust WIP, conservados sin reformatear.
+- Paridad: AIOps Java sigue presente (`apps/aiops/app/pom.xml`, 116 fuentes Java); hay 78 fuentes Rust. No hay porcentaje de migración ni evidencia de paridad completa. No declarar migración completa ni retirar Java.
+- Siguientes pasos: cuando sea seguro reiniciar el runtime, validar health 200/503 en vivo y correlación; completar evento/reconexión WebSocket E2E y diagnóstico híbrido. Resolver evaluación ML externa no evaluable con evidencia por sistema antes de aceptación; mantener modelos inelegibles y recuperación desactivada.
+
+## Checkpoint 003 — continuidad desde etapa 23/11; revalidado 24/11
+
+- Fecha/hora real de revalidación: 2026-11-24 11:27:31 -05:00 (2026-11-24 16:27:31 UTC). Este checkpoint continúa el estado de etapa 003 registrado el 23/11; la revalidación se hizo hoy y no se atribuyen cambios de hoy a la fecha anterior.
+- Objetivo: continuar etapa 003 en Rust, completando primero observabilidad/diagnóstico con evidencia real. El modelo de diagnóstico indicado por el usuario es un artefacto sintético de desarrollo; debe seguir `DEVELOPMENT_ONLY`, `acceptance_eligible=false` y sin decisiones ni acciones automáticas.
+- Estado medible: etapa 003 EN_PROGRESO 44% (4/9 P0), sin nuevo P0 verificado en este trabajo. No declarar etapa finalizada. Los P0 de calidad ML siguen sujetos a evaluación independiente y umbrales reales.
+- Revalidación Git: worktree `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `a4d822bd2086e7189ab23ebe673c91d1ff3ac30a` (`feat: expose Rust AIOps Prometheus metrics`). No se creó commit ni se hizo push. Hay cambios staged y unstaged compartidos en el worktree; revisar cada diff antes de stage/commit y no asumir que pertenecen a este trabajo.
+- Cambios Rust de este trabajo, sin compilar: dependencia `ort = 2.0.0-rc.15`; bundle bajo `apps/aiops/server/models/development-only/`; catálogo valida manifiesto, `acceptance_eligible=false`, esquema ordenado y SHA-256 fijado `613e3a6c587fea6bd7fee099e3e025e84454e051e60549d6fbf7a341b403e347`; adapter ONNX valida los nombres/tipos/formas de entrada/salida y acepta solo `DiagnosisFeatureInput`; la validación rechaza features faltantes o inválidas. El registry valida el ONNX al iniciar y descarta la sesión, conserva solo metadata de desarrollo. No se ejecuta inferencia en el servidor ni se habilitan acciones.
+- Verificación: inspección del checkpoint y código mediante `rg`; `git branch --show-current` devolvió `codex/monorepo-layout-review`; `git rev-parse HEAD` devolvió el hash anterior; `git status --short` mostró cambios WIP en múltiples áreas, incluidos los archivos Rust anteriores; revisión de procesos con `Get-Process` encontró `cargo`, `aiops-server`, `Docker Desktop`, `docker-agent` y `java` activos. No se verificó el propósito de esos procesos. No se ejecutaron `cargo check`, compilación, pruebas, entrenamiento ni evaluación en esta sesión.
+- Bloqueo concreto para inferencia operativa: el collector existente no proporciona las 14 features del modelo con semántica y ventana de 30 s compatibles. Falta fuente fiable para Hikari, fallos de dependencias y mínimo de contenedores; varias series actuales son latest o ventana de 5 min. No imputar ni inferir estas señales a partir de otras métricas.
+- Siguiente acción: definir/adquirir las métricas y agregados faltantes para ventana 30 s con contratos observables; luego conectar el proveedor al guard de features y al adapter de inferencia en modo solo diagnóstico. Después ejecutar compilación y pruebas pertinentes, corregir fallos, actualizar evidencia y criterios; no borrar AIOps Java hasta verificar paridad Rust. Mantener Spring Boot del laboratorio.
+- Uso Codex consultado mediante herramienta de límites de uso de Codex: ventana primaria 100% usada (5 h), secundaria 77% usada (7 días); créditos disponibles. No hay comando `/status` expuesto en esta sesión, por lo que no se registran tokens usados inventados.
+
+Leer al iniciar una sesión después de `docs/requerimientos.md` y todas las etapas `docs/etapas_aiops/001_...` a `006_...`. Revalidar rama, archivos y procesos; este checkpoint orienta y no sustituye evidencia actual.
+
+## Revalidación vigente — 2026-11-24 10:39:16 -05:00
 
 Este bloque prevalece sobre los apuntes históricos de sesiones anteriores que aparecen más abajo.
 
-- Worktree principal `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `c1b2b72`; `origin/main` sigue en `9cd392a`. El historial reciente incluye los commits Rust previos y los commits `99e0fbb`/`c1b2b72` del orquestador ML y su resultado. La rama está seis commits delante de `origin/main`. Worktrees históricos se conservaron.
-- Instrucción actual del usuario: no implementar la migración Java → Rust ahora. Se realizó solo una auditoría de historial/WIP y se organizó el código de soporte ML; los archivos Rust modificados permanecen intactos y sin commit. No hay porcentaje calculado de migración.
-- Etapa 003 sigue EN_PROGRESO 44% (4/9). OpenRCA `openrca2-581eba39-run4` procesó 455/455 casos, pero concluyó `NO_EVALUABLE_FOLDS`, sistemas evaluados `[]`, sin métricas ni ONNX y `acceptance_eligible=false`; el manifiesto permanece remoto y no descargado. No declarar aceptación ni cambiar umbrales. Evidencia completa en `README.md`, `docs/avance/CRITERIOS.md` y `docs/avance/BITACORA.md`.
-- Orquestador reutilizable trasladado a `tooling/scripts/ml/colab_openrca2.py`, fuera de los archivos de modelo de `apps/ml/`. Temporales y lanzadores de cada run van a `apps/ml/runs/colab-orchestrator/<run_id>/`; helpers efímeros de Codex a `apps/ml/runs/codex-temp/`. Ambas rutas quedan ignoradas por Git. El caché Python preexistente de `apps/ml/__pycache__` se movió a `apps/ml/runs/codex-temp/ml-pycache/`.
-- Verificación de esta organización: `python -B tooling/scripts/ml/colab_openrca2.py --help` — PASS; se comprobó que README y `AGENTS.md` apuntan a la nueva ruta. No se ejecutaron pruebas ML ni comandos de migración Rust en esta tarea.
-- Runtime Rust revalidado: PostgreSQL aislado healthy en `127.0.0.1:55440`; API en `127.0.0.1:8080`; Prometheus 3.16.0 en `127.0.0.1:9090`. `/actuator/prometheus` HTTP 200, target `aiops-app` UP y PromQL `up{job="aiops-app"}=1`; salida contiene histograma HTTP, CPU de proceso y uso de memoria del sistema; no declara series JVM/Hikari. Las 74 pruebas Cargo, formato, seis contratos y `promtool check config` ya pasaron para el WIP actual según la ejecución de esta sesión.
-- WIP del exporter Rust y soporte en `Cargo.toml`, `Cargo.lock`, `infrastructure/mod.rs`, `runtime/server.rs` y `infrastructure/exporter.rs` permanece sin commit y fuera del alcance de esta petición. Los documentos compartidos `CRITERIOS.md`, `DECISIONES.md` y `ESTADO.md` contienen cambios sin commit que reportan scrape 200/UP y pruebas Cargo 74/74; esta petición no los ejecutó ni los verificó de nuevo. Conservarlos y reconciliar sus fuentes al retomar explícitamente Rust.
-- Dirección vigente del usuario: no implementar la migración Java → Rust ahora. El trabajo de esta sesión es separar utilidades y temporales del código del modelo y actualizar las instrucciones. Etapa 003 sigue EN_PROGRESO 44% (4/9 P0); AIOps Java debe permanecer mientras falte paridad funcional completa.
-- Próxima acción: terminar y guardar la separación de archivos solicitada. No continuar Rust por iniciativa propia; si el usuario lo reanuda, revisar primero el WIP y verificar contra sus logs/outputs el scrape y las 74 pruebas antes de declarar avance. No afirmar paridad total ni retirar Java.
+- Worktree principal `C:\Users\jeffe\Downloads\app-personal-distribuidas`, rama `codex/monorepo-layout-review`, HEAD `a4d822b`; `origin/main` sigue en `9cd392a` y la rama local está 7 commits adelante. Durante esta organización apareció el commit compartido `a4d822b feat: expose Rust AIOps Prometheus metrics`; no fue creado ni verificado en esta tarea.
+- Instrucción vigente del usuario: no implementar la migración Java → Rust en esta petición. Se revisó el historial y se ordenó el proyecto ML. Etapa 003 permanece EN_PROGRESO 44% (4/9 P0); no existe porcentaje medible de migración.
+- OpenRCA `openrca2-581eba39-run4` procesó 455/455 casos, pero concluyó `NO_EVALUABLE_FOLDS`, sistemas evaluados `[]`, sin métricas ni ONNX y `acceptance_eligible=false`; el manifiesto sigue remoto y no descargado. No declarar aceptación ni cambiar umbrales. Ver `README.md` y `docs/avance/{CRITERIOS.md,BITACORA.md}`.
+- Estructura ML en curso: fuente/pipeline/validadores bajo `apps/ml/src/`, pruebas bajo `apps/ml/tests/`, shell heredado bajo `apps/ml/scripts/`; manifiestos y documentación en raíz `apps/ml/`. El orquestador mantenido está en `tooling/scripts/ml/colab_openrca2.py`. Temporales generales quedan en `apps/ml/runs/temp/`; salida/checkpoints por run en `apps/ml/runs/colab-orchestrator/<run_id>/`. Ambas rutas están ignoradas por Git.
+- Índice normativo y especificación Rust se movieron a `docs/requerimientos.md` y `docs/rust.md`. El índice enlaza las seis etapas con rutas relativas a `docs/`; `AGENTS.md`, el checkpoint y el documento Rust apuntan a las nuevas ubicaciones.
+- Verificación de la organización: `python -B tooling/scripts/ml/colab_openrca2.py --help` — PASS; búsqueda `rg` usada para localizar referencias. No se ejecutaron suites ni entrenamiento. La raíz del modelo ya no tiene scripts sueltos; los nombres y salidas del pipeline se están actualizando para la nueva estructura.
+- El commit `a4d822b` y los documentos que lo acompañan reportan scrape Prometheus HTTP 200/UP, `cargo test` 74/74, formato, seis contratos y `promtool check config` PASS. Esta tarea no repitió esos comandos. Mantener AIOps Java y no afirmar paridad total.
+- Próxima acción: terminar y verificar rutas de fuentes, tests, shell runner y utilidades; guardar la reorganización. No continuar la migración Rust por iniciativa propia; retomarla solo con nueva instrucción del usuario.
 
 ## Revalidación histórica — 2026-11-23 22:31 -05:00
 
@@ -87,3 +281,47 @@ Este bloque prevalece sobre los apuntes históricos de sesiones anteriores que a
 - Verificación pre-commit: `git diff --check` y `git diff --cached --check` PASS para cada grupo staged. `cargo fmt --check` PASS. `cargo test` FAIL antes de ejecutar pruebas; errores Rust exactos están descritos en la sección anterior. Por instrucción del usuario no se corrigieron antes de commitear/publicar. No afirmar build ni tests PASS.
 - El push contiene una base Rust parcial sin router de aplicación/wiring en el entrypoint ni configuración de pool terminada; AIOps Java/Maven/Start-AIOps siguen sin reemplazar. El estado debe permanecer BLOQUEADO/EN_PROGRESO según evidencia, no terminado. Próxima acción: revisar y corregir los errores de compilación; integrar pool/migraciones/router y validar contra PostgreSQL/contratos antes de mover o eliminar `apps/aiops/app`.
 - Queda este update documental por guardar en un commit `docs:` y publicar a `main`.
+## Revalidación — 2026-11-24 19:00:19 -05:00
+
+- Objetivo: completar la etapa 003 con pruebas de integración en Rust, por instrucción explícita del usuario. No se entrenó ni evaluó un modelo y no se modificó Java.
+- Worktree: `C:\Users\jeffe\Downloads\app-personal-distribuidas`; rama `codex/monorepo-layout-review`; HEAD `dd30e5f`. Worktree compartido tiene cambios staged y unstaged preexistentes y nuevas modificaciones; no se creó commit/push y deben revisarse por archivo antes de stage.
+- Estado etapa 003: EN_PROGRESO 44% (4/9 P0). No hay evidencia para mover porcentaje: artefacto ONNX sigue sintético e inelegible, la evaluación externa no supera los umbrales/no tiene folds evaluables y el recorrido React→Rust de evento/reconexión en navegador no está demostrado.
+- Verificaciones ejecutadas: Cargo suite PASS 83/0 fallos/1 integración ignorada por DB; Cargo check PASS; rustfmt check PASS. Prueba PostgreSQL integrada `incident_event_flow.rs` ejecutada contra DB local desechable con migraciones V1–V5: PASS 1/1 (0,26 s), cubre persistencia, REST, WebSocket tipado y reconexión con ticket nuevo. React Vitest PASS 7 archivos/16; build PASS 174 módulos con warning de dependencia; lint exit 0 con 2 warnings; `git diff --check` PASS.
+- Recursos temporales PostgreSQL Compose de esta prueba fueron retirados; no se dejó runtime del test ejecutándose. Mantener recursos ajenos intactos.
+- Archivos de continuidad: `docs/avance/BITACORA.md` y `docs/avance/CRITERIOS.md` registran las pruebas y límites; `docs/avance/ESTADO.md` ya conserva etapa 003 en 44% y la próxima acción técnica.
+- Próxima acción: (1) E2E autenticado del browser contra runtime Rust que observe frame de incidente y reconexión; (2) features operativas reales de ventana 30 s y flujo de diagnóstico; (3) evaluación independiente válida con manifiesto/hashes y métricas dentro de umbrales. Si falta modelo elegible o dataset/folds, conservar P0 pendiente; no fabricar evidencia ni cambiar umbrales.
+- `/status` no está disponible en esta sesión; no se registra uso Codex inventado.
+## Continuación — 2026-11-24 19:09:07 -05:00
+
+- Alcance activo corregido por el usuario: migrar únicamente el backend Java AIOps a Rust. Los servicios de laboratorio Auth, Productos y Pedidos permanecen en Java. No entrenar modelos. El cambio es code-first; no ejecutar validaciones sin necesidad autorizada.
+- Rama/worktree `codex/monorepo-layout-review`, HEAD `dd30e5f`; WIP staged/unstaged previo sigue compartido. No commit/push.
+- Código Rust añadido en este tramo: exportador Prometheus ahora publica pool DB (active/idle/waiting/max) y memoria total/usada/ratio más indicador de límite cgroup v2, conservando fallback a memoria del host. Runtime sondea pool a 1 s. Dashboard AIOps usa las métricas genéricas de Rust y conserva Hikari para los tres servicios Java del laboratorio.
+- No se ejecutaron pruebas ni build en este tramo. No se borró ni cambió `apps/aiops/app`; no se declara migración terminada. Estado de etapa 003 sigue 44% y paridad total Java→Rust sigue sin porcentaje/verificación.
+- Próxima acción: completar contraste de rutas y semántica de AIOps Java frente a Rust; portar las brechas concretas antes de cambiar el launcher predeterminado o retirar Spring de AIOps.
+
+## Continuación — 2026-11-24 19:13:38 -05:00
+
+- Alcance confirmado: migrar solo AIOps Java→Rust. Laboratorio Auth/Productos/Pedidos conserva Java. La migración AIOps no está terminada; Java se mantiene como referencia mientras falte paridad.
+- Código modificado desde el último checkpoint: Prometheus exporter/runtime con métricas de pool PostgreSQL y memoria cgroup; dashboard actualizado; CORS/CSP y rechazo de correlation ID inválido alineados; ID validado se inyecta aguas abajo; CSRF global para operaciones mutantes con excepción del bootstrap; subject JWT Rust normalizado como Java; collector arranca con telemetría vacía/UNKNOWN en vez de responder unavailable antes del primer scrape.
+- No se ejecutó build ni tests por la instrucción de enfocarse en migración de código. Cambios WIP preexistentes del worktree están preservados; no commit/push. Etapa 003 continúa 44%.
+- Siguiente acción: unificar los Problem Details/códigos de errores de Auth, Incidents y Observability con la API AIOps; completar el cotejo de paridad. No cambiar launcher ni eliminar AIOps Java hasta revisión/compilación y paridad.
+- `/status` no disponible en la sesión; uso Codex no registrado.
+
+## 2026-11-24 19:19 -05:00 — errores/configuración Rust y backend Spring legacy
+
+- Worktree principal, rama `codex/monorepo-layout-review`, HEAD `dd30e5f`; sin commit/push. Alcance autorizado: solo AIOps; laboratorio Java intacto por esta tarea.
+- Renombrado `apps/aiops/app` a `apps/aiops/legacy` conservando contenido. Actualizados `pom.xml`, `tooling/scripts/Start-AIOps.ps1` y documentación de arquitectura/propiedad. El lanzador Spring conserva su función explícita; Rust usa `Start-AIOps-Rust.ps1`.
+- Rust: Auth conserva códigos Java específicos (bootstrap, usuarios, último ADMIN, autenticación); middleware completa Problem Details con status/code/instance/correlationId para errores HTTP y no expone texto bruto de fallos. Dos regresiones prueban preservación del código/identidad y ocultación de texto interno.
+- Retención diaria UTC configurable mediante `AIOPS_RETENTION_CLEANUP_TIME_UTC` y `AIOPS_RETENTION_AUDIT_CLEANUP_TIME_UTC`, formatos HH:MM[:SS], validación estricta, defaults 02:15/02:30; documentadas en `.env.example`. Horarios arbitrarios cron de Spring no se interpretan: el esquema Rust configura la hora diaria equivalente.
+- Incluye el wiring anterior de CSRF global, JWT subject normalizado, telemetría inicial UNKNOWN, métricas pool/RAM y dashboard compatible Rust/Java.
+- Validación final: `cargo test --manifest-path apps/aiops/server/Cargo.toml --locked --offline` PASS: 85 unitarias, 0 fallidas, 1 unit de DB ignorada y 1 integración DB ignorada; doctests PASS (0). `cargo fmt --check` PASS. `cargo check --locked --offline` PASS antes de última edición Auth; la suite final recompiló ese código. JSON Grafana, rutas de módulos Maven y renombrado legacy PASS. `git diff --check` de archivos de código/configuración PASS.
+- Primer intento de suite: unitarias 83 PASS, doctest FAIL por lectura concurrente de Auth durante edición; corrida final secuencial anterior reemplaza ese resultado. No se arrancaron servicios ni se repitieron pruebas DB/navegador/Java.
+- Etapa 003 sigue 44%; la cobertura 17/17 operaciones REST portadas mide endpoints, no aceptación integral. No declarar cierre del producto ni activar recuperación/modelos inelegibles. Próxima acción: revisión de diff y recorrido integrado Rust si se solicita validación runtime.
+
+## 2026-11-24 19:21:33 -05:00 — commits y revisión de Maven raíz
+
+- Instrucción del usuario: crear varios commits y publicar en main; luego revisar Maven raíz. Rama `codex/monorepo-layout-review`, worktree principal. No se incluyeron cuatro cambios preexistentes en `apps/laboratorio/client`.
+- Commits de esta sesión: `e929eb1` renombrado Spring legacy (142 archivos con hash Git idéntico); `c5d2737` adaptadores Rust/runtime; `45765e8` refresco de cliente; `d3171fe` organización ML; `35b60f8` contratos/arquitectura. Suite Rust final previa PASS 85, 0 fail, 2 DB omitidas; cliente previo PASS 16/build. No se repitieron por no cambiar su código en este tramo.
+- Revisión ML sin entrenamiento: runner 3/3 PASS; otros tres módulos de tests no importan en WSL por Python 3.14 fuera del rango del proyecto y numpy/pandas ausentes. No declarar suite ML PASS; no instalar dependencias ni entrenar en esta tarea. Revisión de rutas/imports y diff sin secretos, PASS.
+- Revisión Maven: `pom.xml` raíz sigue siendo padre y agregador de Auth/Productos/Pedidos Java y `aiops/legacy`; cada laboratorio usa `../../../pom.xml`. `mvnw.cmd` lo usan los tres lanzadores Windows y Build-LaboratoryImages documenta empaquetado con wrapper; `mvnw` es su equivalente Unix/WSL. Ambos wrappers leen `tooling/maven-wrapper/wrapper/maven-wrapper.properties`. Conservar los tres archivos raíz y configuración wrapper; eliminarlos rompería flujo actual del laboratorio. AIOps Rust usa Cargo independientemente.
+- Publicación: pendiente ejecutar push normal de HEAD a refs/heads/main tras este commit documental; no force ni modificación de protecciones. Las evidencias de etapa 003 mantienen 44%, no aceptación integral.
