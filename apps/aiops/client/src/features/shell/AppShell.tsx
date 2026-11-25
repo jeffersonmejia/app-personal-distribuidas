@@ -1,7 +1,9 @@
 import { NavLink, Outlet } from 'react-router'
+import { useState } from 'react'
 import { NotificationCenter } from '../notifications/NotificationCenter'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
+import { applyColorScheme, type ColorScheme } from '../../shared/theme/initializeTheme'
 
 const destinations = [
   { to: '/', label: 'Inicio', icon: 'home', end: true },
@@ -22,20 +24,41 @@ function NavigationIcon({ name }: { name: string }) {
   }
 }
 
+function ColorSchemeToggle() {
+  const [scheme, setScheme] = useState<ColorScheme>(
+    document.documentElement.dataset.colorScheme === 'dark' ? 'dark' : 'light',
+  )
+  const toggle = () => {
+    const next: ColorScheme = scheme === 'light' ? 'dark' : 'light'
+    applyColorScheme(next)
+    setScheme(next)
+    try {
+      localStorage.setItem('aiops.color-scheme', next)
+    } catch {
+      // Keep the active theme for this page even when preference storage is unavailable.
+    }
+  }
+  return <button className="button button-secondary theme-toggle" type="button" aria-label="Tema oscuro"
+    aria-pressed={scheme === 'dark'} onClick={toggle}>
+    Oscuro
+  </button>
+}
+
 export function AppShell() {
   const { session, signOut } = useAuth()
   const { connection } = useLiveEvents()
   return <div className="app-frame">
+    <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
     <header className="app-header">
       <div className="brand-lockup"><span className="brand-mark" aria-hidden="true">A</span><div><h1 className="brand-title">AIOps</h1><span>Operaciones distribuidas</span></div></div>
-      <div className="header-actions"><span className={`connection-state connection-${connection}`} role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true" />{connection === 'connected' ? 'Eventos en vivo' : connection === 'offline' ? 'Sin sesión en vivo' : connection === 'connecting' ? 'Conectando' : 'Reconectando'}</span>
+      <div className="header-actions"><ColorSchemeToggle /><span className={`connection-state connection-${connection}`} role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true" />{connection === 'connected' ? 'Eventos en vivo' : connection === 'offline' ? 'Sin sesión en vivo' : connection === 'connecting' ? 'Conectando' : 'Reconectando'}</span>
         {session && <><NotificationCenter /><span className="user-chip">{session.username}<small>{session.role}</small></span><button className="button button-quiet" onClick={() => void signOut()}>Salir</button></>}
       </div>
     </header>
     <div className="workspace"><nav className="primary-nav" aria-label="Secciones principales">
       {destinations.map((item) => <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link${isActive ? ' nav-active' : ''}`}><span className="nav-icon" aria-hidden="true"><NavigationIcon name={item.icon} /></span><span>{item.label}</span></NavLink>)}
     </nav>
-      <main className="main-content"><Outlet /></main>
+      <main id="main-content" className="main-content" tabIndex={-1}><Outlet /></main>
     </div>
   </div>
 }

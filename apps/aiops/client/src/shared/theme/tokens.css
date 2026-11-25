@@ -10,3 +10,7 @@
 html[data-color-scheme='light'] {
   color-scheme: light;
 }
+
+html[data-color-scheme='dark'] {
+  color-scheme: dark;
+}

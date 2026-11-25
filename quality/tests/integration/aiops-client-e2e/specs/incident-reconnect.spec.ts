@@ -55,6 +55,7 @@ test('Rust delivers a typed incident event and the React client reconnects and r
   let incidentListRequests = 0
   let incidentListResponses = 0
   let resolvedIncidentListResponses = 0
+  let currentIncidentId: string | undefined
   let reconnectTicketGateArmed = false
   let reconnectTicketBlocked = false
   let ticketRouteRequests = 0
@@ -117,7 +118,7 @@ test('Rust delivers a typed incident event and the React client reconnects and r
     if (path === '/api/v1/incidents' && response.status() === 200) {
       incidentListResponses += 1
       void response.json().then((body: IncidentPageResponse) => {
-        if (body.items.some((incident) => incident.serviceId === 'laboratory-products' && incident.status === 'RESUELTO')) {
+        if (body.items.some((incident) => incident.id === currentIncidentId && incident.status === 'RESUELTO')) {
           resolvedIncidentListResponses += 1
         }
       }).catch(() => undefined)
@@ -161,6 +162,7 @@ test('Rust delivers a typed incident event and the React client reconnects and r
     await setFixtureState(page, 'DOWN')
     await expect.poll(() => receivedEvents.some((event) => event.payload?.status === 'DETECTADO')).toBeTruthy()
     const detectedEvent = receivedEvents.find((event) => event.payload.status === 'DETECTADO')!
+    currentIncidentId = detectedEvent.incidentId
     expect(Object.keys(detectedEvent).sort()).toEqual(['correlationId', 'incidentId', 'occurredAt', 'payload', 'schemaVersion', 'type'])
     expect(Object.keys(detectedEvent.payload).sort()).toEqual(['status'])
     expect(detectedEvent.type).toBe('incident.status.v1')
@@ -169,8 +171,13 @@ test('Rust delivers a typed incident event and the React client reconnects and r
     expect(detectedEvent.incidentId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
     expect(detectedEvent.correlationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
     expect(Number.isNaN(Date.parse(detectedEvent.occurredAt))).toBe(false)
-    await expect(page.getByRole('link', { name: 'Productos no responde' })).toBeVisible()
-    await expect(page.locator('.incident-card').filter({ hasText: 'laboratory-products' }).getByText('DETECTADO', { exact: true })).toBeVisible()
+    const currentIncidentLink = page.getByRole('main').locator(`a[href="/incidents/${detectedEvent.incidentId}"]`)
+    const currentIncidentCard = page.getByRole('main').locator('.incident-card').filter({
+      has: page.locator(`a[href="/incidents/${detectedEvent.incidentId}"]`),
+    })
+    await expect(currentIncidentLink).toHaveText('Productos no responde')
+    await expect(currentIncidentLink).toBeVisible()
+    await expect(currentIncidentCard.getByText('DETECTADO', { exact: true })).toBeVisible()
 
     const ticketCountBeforeReconnect = ticketValues.length
     const socketCountBeforeReconnect = await page.evaluate(() => window.__aiopsTestSockets?.length ?? 0)
@@ -201,7 +208,7 @@ test('Rust delivers a typed incident event and the React client reconnects and r
     await expect.poll(() => incidentListRequests).toBeGreaterThan(listRequestsBeforeReconnect)
     await expect.poll(() => incidentListResponses).toBeGreaterThan(0)
     await expect.poll(() => resolvedIncidentListResponses).toBeGreaterThan(0)
-    await expect(page.locator('.incident-card').filter({ hasText: 'laboratory-products' }).getByText('RESUELTO', { exact: true })).toBeVisible()
+    await expect(currentIncidentCard.getByText('RESUELTO', { exact: true })).toBeVisible()
 
     await expect.poll(() => typeof adminCsrfToken === 'string' && adminCsrfToken.length > 0).toBe(true)
     expect(bearerForReadback).toBeTruthy()

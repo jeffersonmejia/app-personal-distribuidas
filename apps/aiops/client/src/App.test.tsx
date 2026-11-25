@@ -5,6 +5,10 @@ import App from './App'
 
 afterEach(() => vi.unstubAllGlobals())
 
+vi.mock('./shared/theme/initializeTheme', () => ({
+  applyColorScheme: (scheme: 'light' | 'dark') => { document.documentElement.dataset.colorScheme = scheme },
+}))
+
 describe('application authentication bootstrap', () => {
   it('rotates refresh at most once when React StrictMode replays effects', async () => {
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {

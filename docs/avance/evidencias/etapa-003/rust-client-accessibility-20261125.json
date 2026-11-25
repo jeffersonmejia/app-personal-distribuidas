@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "runId": "stage003-events-20261125013229-a85c7201",
+  "finishedAtUtc": "2026-11-25T01:35:09.5669621+00:00",
+  "verdict": "PASS",
+  "backend": "Rust AIOps with disposable PostgreSQL",
+  "telemetry": "synthetic_fixture",
+  "viewports": [
+    {"name": "desktop", "width": 1440, "height": 1000, "incidentTestsPassed": 1, "incidentSuiteSeconds": 15.7, "accessibilityTestsPassed": 2, "accessibilitySuiteSeconds": 12.2},
+    {"name": "mobile", "width": 390, "height": 844, "incidentTestsPassed": 1, "incidentSuiteSeconds": 15.5, "accessibilityTestsPassed": 2, "accessibilitySuiteSeconds": 10.8}
+  ],
+  "checks": [
+    "authenticated login, typed incident frame, fresh reconnect ticket, authoritative REST recovery",
+    "notification read state is independent for ADMIN and OPERADOR",
+    "skip link receives first Tab and focuses main with visible outline",
+    "Inicio, Servicios, Incidentes, Ajustes and IA navigate by keyboard with accessible names",
+    "real theme control switches light/dark; four token text/background pairs meet contrast >= 4.5",
+    "graph has an accessible textual exploration alternative",
+    "notification panel closes with Escape and restores trigger focus",
+    "incident detail comes from observed persisted incident; timeline and back link are named",
+    "no horizontal document overflow at either viewport"
+  ],
+  "cleanup": {"ownedComposeResourcesRemoved": true, "testListenersAbsentAfterRun": [8080, 9090, 5173, 55441]},
+  "limitations": [
+    "Automated Chromium checks, not a screen-reader session or full WCAG conformance certification.",
+    "Fixture telemetry verifies real API/browser behavior, not real producers or graph telemetry.",
+    "No ML evaluation, performance acceptance or recovery-action approval."
+  ]
+}

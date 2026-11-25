@@ -94,4 +94,19 @@ describe('notification history', () => {
     expect(getNotifications).toHaveBeenLastCalledWith('memory-token', 1)
     expect(screen.getByRole('button', { name: 'Siguiente' })).toHaveProperty('disabled', true)
   })
+
+  it('closes the notification panel on Escape and restores focus to its trigger', async () => {
+    renderCenter()
+    const trigger = screen.getByRole('button', { name: /notificaciones/i })
+    expect(document.getElementById(trigger.getAttribute('aria-controls')!)).not.toBeNull()
+    fireEvent.click(trigger)
+    await screen.findByText('Aviso 0')
+    screen.getByRole('button', { name: 'Marcar como leída' }).focus()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('region', { name: 'Historial de notificaciones' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  })
 })
