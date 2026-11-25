@@ -23,12 +23,14 @@ public class OrderProductsRestAdapter implements ProductCatalogPort {
     private final RestClient products;
     private final io.github.resilience4j.circuitbreaker.CircuitBreaker circuitBreaker;
     private final io.github.resilience4j.retry.Retry retry;
+    private final ProductsDependencyMetrics dependencyMetrics;
 
     public OrderProductsRestAdapter(RestClient products, CircuitBreakerRegistry circuitBreakers,
-            RetryRegistry retries) {
+            RetryRegistry retries, ProductsDependencyMetrics dependencyMetrics) {
         this.products = products;
         this.circuitBreaker = circuitBreakers.circuitBreaker("products");
         this.retry = retries.retry("products");
+        this.dependencyMetrics = dependencyMetrics;
     }
 
     @Override
@@ -55,6 +57,7 @@ public class OrderProductsRestAdapter implements ProductCatalogPort {
     }
 
     private ProductSnapshot fetch(UUID productId, UUID correlationId, String accessToken) {
+        var successfulDependencyResponse = false;
         try {
             var response = products.get().uri("/api/v1/products/{productId}", productId)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
@@ -64,9 +67,13 @@ public class OrderProductsRestAdapter implements ProductCatalogPort {
                     || response.currency() == null) {
                 throw new ProductsServiceUnavailableException();
             }
-            return new ProductSnapshot(response.id(), response.sku(), response.name(),
+            var snapshot = new ProductSnapshot(response.id(), response.sku(), response.name(),
                     new BigDecimal(response.unitPrice()), response.currency());
+            successfulDependencyResponse = true;
+            return snapshot;
         } catch (HttpClientErrorException.NotFound exception) {
+            // A 404 is a healthy dependency response even though it fails the caller's business request.
+            successfulDependencyResponse = true;
             throw new ProductUnavailableException();
         } catch (HttpServerErrorException exception) {
             throw new RetryableProductsCallException(exception);
@@ -74,6 +81,8 @@ public class OrderProductsRestAdapter implements ProductCatalogPort {
             throw new RetryableProductsCallException(exception);
         } catch (RestClientException | NumberFormatException exception) {
             throw new ProductsServiceUnavailableException();
+        } finally {
+            dependencyMetrics.recordAttempt(successfulDependencyResponse);
         }
     }
 
