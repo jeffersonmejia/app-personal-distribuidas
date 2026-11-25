@@ -18,7 +18,9 @@ OPENRCA_FEATURES = [
 WINDOW_SECONDS = 30
 STRIDE_SECONDS = 5
 BIN_SECONDS = 5
-CPU_METRIC = "k8s.pod.cpu_limit_utilization"
+# This pinned OpenRCA snapshot exposes the node-capacity ratio across systems.
+# The CPU-limit ratio is absent for most cases and would erase held-out systems.
+CPU_METRIC = "k8s.pod.cpu.node.utilization"
 SPAN_STATUS = "attr.http.response.status_code"
 
 

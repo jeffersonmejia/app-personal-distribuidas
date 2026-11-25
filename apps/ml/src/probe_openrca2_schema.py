@@ -52,7 +52,7 @@ def main() -> None:
             summary["time_range"] = [str(frame["time"].min()), str(frame["time"].max())]
             chosen = frame[frame["metric"].isin([
                 "hubble_http_request_duration_p95_seconds",
-                "k8s.pod.cpu_limit_utilization",
+                "k8s.pod.cpu.node.utilization",
                 "k8s.pod.memory_limit_utilization",
                 "k8s.container.ready",
             ])]

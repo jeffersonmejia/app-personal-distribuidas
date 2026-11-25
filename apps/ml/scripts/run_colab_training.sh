@@ -35,7 +35,7 @@ colab --auth=adc install -s ml -r "$ml_project/requirements-colab.txt"
 run_id="$(date -u +%Y%m%dT%H%M%SZ)"
 remote_output_dir="/content/ml-runs/colab/$run_id"
 local_output_dir="$ml_project/runs/colab/$run_id"
-source_hash="$(sha256sum "$ml_project/train_synthetic.py" | cut -d ' ' -f1)"
+source_hash="$(sha256sum "$ml_project/src/train_synthetic.py" | cut -d ' ' -f1)"
 mkdir -p "$ml_project/runs/colab"
 mkdir "$local_output_dir"
 
@@ -43,7 +43,7 @@ colab --auth=adc exec -s ml --timeout 0 \
   --env "AIOPS_ML_SOURCE_SHA256=$source_hash" \
   --env "AIOPS_ML_HARDWARE=$hardware_record" \
   --env "AIOPS_ML_OUTPUT_DIR=$remote_output_dir" \
-  -f "$ml_project/train_synthetic.py"
+  -f "$ml_project/src/train_synthetic.py"
 
 for artifact in \
   manifest.json \
@@ -57,7 +57,7 @@ done
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/aiops-ml-validation-env"
 export UV_LINK_MODE=copy
 uv sync --locked --project "$ml_project"
-uv run --project "$ml_project" --no-sync python -B "$ml_project/validate_artifacts.py" "$local_output_dir"
+uv run --project "$ml_project" --no-sync python -B "$ml_project/src/validate_artifacts.py" "$local_output_dir"
 
 colab --auth=adc log -s ml -o "$local_output_dir/AIOps_ML_Desarrollo_Sintetico.ipynb"
 printf 'Downloaded synthetic-only artifacts and notebook to %s\n' "$local_output_dir"

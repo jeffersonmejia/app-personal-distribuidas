@@ -23,6 +23,7 @@ from typing import Any, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ML_DIR = REPO_ROOT / "apps" / "ml"
+ML_SRC_DIR = ML_DIR / "src"
 SOURCE_NAMES = ("evaluate_openrca2.py", "openrca2_features.py", "train_hybrid.py")
 REQUIREMENTS = ML_DIR / "requirements-colab.txt"
 OUTPUT_ROOT = ML_DIR / "runs" / "colab-orchestrator"
@@ -134,7 +135,7 @@ def auth_preflight() -> dict[str, Any]:
     cred = Path.home() / ".config" / "gcloud" / "application_default_credentials.json"
     if not cred.is_file():
         raise RunnerError(
-            "Google ADC credentials not found. In WSL2, run `python3 apps/ml/tools/colab_openrca2.py auth --login` "
+            "Google ADC credentials not found. In WSL2, run `python3 tooling/scripts/ml/colab_openrca2.py auth --login` "
             "to request Colab's required scopes, then retry. No token is stored by this script."
         )
     gcloud = shutil.which("gcloud")
@@ -142,14 +143,14 @@ def auth_preflight() -> dict[str, Any]:
         p = subprocess.run([gcloud, "auth", "application-default", "print-access-token"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if p.returncode:
-            raise RunnerError("ADC credentials exist but are not usable; run `python3 apps/ml/tools/colab_openrca2.py auth --login`.")
+            raise RunnerError("ADC credentials exist but are not usable; run `python3 tooling/scripts/ml/colab_openrca2.py auth --login`.")
     # Confirm the token also carries Colab's required scopes. Do not expose the
     # response (which can include account/session metadata) in persisted logs.
     p = invoke(["sessions"], check=False, capture=True)
     if p.returncode:
         raise RunnerError(
             "Colab ADC preflight failed (often missing Colab scopes). Run "
-            "`python3 apps/ml/tools/colab_openrca2.py auth --login`, then retry."
+            "`python3 tooling/scripts/ml/colab_openrca2.py auth --login`, then retry."
         )
     return {"adc_file_present": True, "adc_token_check": "PASS" if gcloud else "FILE_PRESENT_GCLOUD_UNAVAILABLE",
             "colab_api_auth": "PASS"}
@@ -183,9 +184,15 @@ def status(session: str) -> tuple[str, dict[str, str]]:
     return output.strip(), hw
 
 
+def session_list_contains(output: str, session: str) -> bool:
+    pattern = rf"(?m)^\s*(?:\[{re.escape(session)}\]|{re.escape(session)})(?=\s|\||$)"
+    return re.search(pattern, output) is not None
+
+
 def session_exists(session: str) -> bool:
     p = invoke(["sessions"], check=False, capture=True)
-    return p.returncode == 0 and re.search(rf"(?m)^\s*{re.escape(session)}\s*$", (p.stdout or "")) is not None
+    output = (p.stdout or "") + "\n" + (p.stderr or "")
+    return p.returncode == 0 and session_list_contains(output, session)
 
 
 def create_session_if_requested(session: str, gpu: str | None, high_mem: bool, create: bool) -> None:
@@ -204,10 +211,8 @@ def create_session_if_requested(session: str, gpu: str | None, high_mem: bool, c
 def probe_hardware(session: str, run_dir: Path, remote_dir: str) -> dict[str, Any]:
     probe = run_dir / "runtime_probe.py"
     probe.write_text(PROBE_SOURCE, encoding="utf-8")
-    # Keep the helper in /content so upload does not depend on a not-yet-created output directory.
-    remote_probe = f"/content/runtime_probe_{run_dir.name}.py"
-    invoke(["upload", "-s", session, str(probe), remote_probe])
-    p = invoke(["exec", "-s", session, "--timeout", "120", "-f", remote_probe], capture=True)
+    # `colab exec -f` reads a local file and sends its source to the remote runtime.
+    p = invoke(["exec", "-s", session, "--timeout", "120", "-f", str(probe)], capture=True)
     output = (p.stdout or "") + (p.stderr or "")
     # Colab logs can wrap output; select the last JSON object matching our keys.
     found = None
@@ -253,7 +258,7 @@ def create_run(session: str, run_id: str, create_session: bool, gpu: str | None,
         lock.unlink(missing_ok=True)
         session_lock.unlink(missing_ok=True)
         raise RunnerError(f"Run ID {run_id} already has saved evidence at {run_dir}; use `resume` to recover or choose a new ID.") from exc
-    source_hashes = {name: digest(ML_DIR / name) for name in SOURCE_NAMES}
+    source_hashes = {name: digest(ML_SRC_DIR / name) for name in SOURCE_NAMES}
     state = {
         "run_id": run_id, "session": session, "created_at_utc": now(), "updated_at_utc": now(),
         "status": "PREPARING", "stage": "auth_preflight", "remote_output_dir": f"{REMOTE_ROOT}/{run_id}",
@@ -299,7 +304,7 @@ def validate_result(run_dir: Path) -> dict[str, Any]:
     if not manifest_path.is_file():
         return {"result": "NO_MANIFEST", "reason": "The remote evaluator did not produce a downloadable manifest."}
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    local_hashes = {name: digest(ML_DIR / name) for name in SOURCE_NAMES}
+    local_hashes = {name: digest(ML_SRC_DIR / name) for name in SOURCE_NAMES}
     remote_hashes = manifest.get("source_files_sha256")
     cv = manifest.get("cross_validation") or {}
     diagnosis = cv.get("diagnosis") or {}
@@ -334,7 +339,7 @@ def validate_result(run_dir: Path) -> dict[str, Any]:
         result["artifact_validation"] = "NOT_RUN_UV_NOT_INSTALLED"
         return result
     output = run_dir / "validation.json"
-    cmd = [uv, "run", "--project", str(ML_DIR), "python", str(ML_DIR / "validate_openrca2_artifacts.py"), str(run_dir), "--output", str(output)]
+    cmd = [uv, "run", "--project", str(ML_DIR), "python", str(ML_SRC_DIR / "validate_openrca2_artifacts.py"), str(run_dir), "--output", str(output)]
     p = subprocess.run(cmd, cwd=REPO_ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     (run_dir / "validation-output.txt").write_text(p.stdout, encoding="utf-8")
     result["artifact_validation"] = "PASS" if p.returncode == 0 else "FAIL"
@@ -383,7 +388,7 @@ def run(args: argparse.Namespace) -> int:
         invoke(["install", "-s", args.session, "-r", str(REQUIREMENTS)])
         remote_dir = f"{REMOTE_ROOT}/{run_id}"
         for name in SOURCE_NAMES:
-            invoke(["upload", "-s", args.session, str(ML_DIR / name), f"/content/{name}"])
+            invoke(["upload", "-s", args.session, str(ML_SRC_DIR / name), f"/content/{name}"])
         (run_dir / "remote_output_dir.txt").write_text(remote_dir + "\n", encoding="utf-8")
         # Reassert source provenance inside the remote evaluator's manifest and capture live progress.
         hardware_record = "; ".join(f"{k}={v}" for k, v in hw.items())
@@ -391,12 +396,11 @@ def run(args: argparse.Namespace) -> int:
         append_event(run_dir, "training_started", remote_output_dir=remote_dir,
                      source_files_sha256=load_state(run_dir)["source_files_sha256"])
         env = ["--env", f"AIOPS_ML_OUTPUT_DIR={remote_dir}", "--env", f"AIOPS_ML_HARDWARE={hardware_record}", "--env", "PYTHONUNBUFFERED=1"]
-        # -f executes the uploaded evaluator; Python unbuffered mode is applied through a tiny launcher.
+        # `exec -f` reads a local file; its source runs remotely. The evaluator itself
+        # was uploaded above, so the launcher can refer to its /content path.
         launcher = run_dir / "launch_evaluator.py"
         launcher.write_text("import runpy\nrunpy.run_path('/content/evaluate_openrca2.py', run_name='__main__')\n", encoding="utf-8")
-        remote_launcher = f"/content/launch_evaluator_{run_id}.py"
-        invoke(["upload", "-s", args.session, str(launcher), remote_launcher])
-        evaluator_rc = invoke_stream(["exec", "-s", args.session, "--timeout", "0", *env, "-f", remote_launcher], run_dir / "training.log")
+        evaluator_rc = invoke_stream(["exec", "-s", args.session, "--timeout", "0", *env, "-f", str(launcher)], run_dir / "training.log")
         update_state(run_dir, evaluator_exit_code=evaluator_rc,
                      evaluator_finished_at_utc=now(), status="EXECUTION_FINISHED" if evaluator_rc == 0 else "EXECUTION_FAILED",
                      stage="download_results")

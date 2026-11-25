@@ -323,7 +323,7 @@ def main() -> None:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path(os.environ.get("AIOPS_ML_OUTPUT_DIR", str(Path(__file__).resolve().parent / "runs/synthetic-development"))),
+        default=Path(os.environ.get("AIOPS_ML_OUTPUT_DIR", str(Path(__file__).resolve().parents[1] / "runs/synthetic-development"))),
     )
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--episodes-per-class", type=int, default=EPISODES_PER_CLASS)

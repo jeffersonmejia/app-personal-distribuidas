@@ -22,7 +22,7 @@ class OpenRCAFeatureWindowsTest(unittest.TestCase):
         self.metrics = pd.DataFrame({
             "time": self.times,
             "service_name": ["svc"] * 8,
-            "metric": ["k8s.pod.cpu_limit_utilization"] * 8,
+            "metric": ["k8s.pod.cpu.node.utilization"] * 8,
             "value": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
         })
 
@@ -60,6 +60,14 @@ class OpenRCAFeatureWindowsTest(unittest.TestCase):
         result = feature_windows(
             self.traces.iloc[:5], self.metrics.iloc[:5],
             case_name="short", system="ts", phase="normal",
+        )
+        self.assertTrue(result.empty)
+
+    def test_does_not_substitute_cpu_limit_ratio_for_node_cpu_ratio(self) -> None:
+        metrics = self.metrics.copy()
+        metrics["metric"] = "k8s.pod.cpu_limit_utilization"
+        result = feature_windows(
+            self.traces, metrics, case_name="wrong-cpu-signal", system="ts", phase="normal",
         )
         self.assertTrue(result.empty)
 
