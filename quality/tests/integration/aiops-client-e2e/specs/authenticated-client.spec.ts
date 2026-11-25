@@ -11,7 +11,7 @@ async function expectNoHorizontalOverflow(page: import('@playwright/test').Page)
   expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth)
 }
 
-test('authenticates against Spring, connects WebSocket, and renders the five AIOps views', async ({ page }) => {
+test('authenticates against the Rust AIOps runtime, connects WebSocket, and renders the five views', async ({ page }) => {
   test.skip(!username || !password, 'Set ephemeral AIOPS_E2E_USERNAME and AIOPS_E2E_PASSWORD values.')
 
   const apiResponses: Array<{ path: string; status: number }> = []

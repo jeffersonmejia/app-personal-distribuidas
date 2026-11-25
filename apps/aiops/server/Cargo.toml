@@ -13,6 +13,15 @@ path = "src/main.rs"
 name = "aiops-server"
 path = "src/bin/server.rs"
 
+[[bin]]
+name = "stage003-fixture"
+path = "src/bin/stage003_fixture.rs"
+required-features = ["stage003-test-fixture"]
+
+[features]
+default = []
+stage003-test-fixture = []
+
 [dependencies]
 async-trait = "0.1.92"
 axum = { version = "0.8.9", features = ["json", "ws"] }
