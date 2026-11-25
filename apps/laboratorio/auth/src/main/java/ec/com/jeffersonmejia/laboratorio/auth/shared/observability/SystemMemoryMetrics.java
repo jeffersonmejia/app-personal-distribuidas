@@ -14,6 +14,13 @@ public class SystemMemoryMetrics {
     private final MemorySource source = MemorySource.create();
 
     public SystemMemoryMetrics(MeterRegistry registry) {
+        // Whole-heap measurements avoid summing per-pool maxima that can be -1
+        // (undefined), or overlap across JVM garbage collector implementations.
+        var heap = ManagementFactory.getMemoryMXBean();
+        Gauge.builder("aiops_jvm_heap_used_bytes", heap, bean -> bean.getHeapMemoryUsage().getUsed())
+                .strongReference(true).register(registry);
+        Gauge.builder("aiops_jvm_heap_max_bytes", heap, bean -> bean.getHeapMemoryUsage().getMax())
+                .strongReference(true).register(registry);
         if (source != null) {
             Gauge.builder("system_memory_total_bytes", source, MemorySource::totalBytes).register(registry);
             Gauge.builder("system_memory_used_bytes", source, MemorySource::usedBytes).register(registry);
