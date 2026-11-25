@@ -4,7 +4,10 @@
 //! are development observations and can never be used as decision-eligible
 //! output.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 use ort::{
     environment::Environment,
@@ -26,6 +29,10 @@ const INPUT_FEATURE_COUNT: usize = 14;
 const OUTPUT_LABEL_COUNT: usize = 6;
 const MODEL_FILE: &str = "diagnosis_rf_dev_synthetic.onnx";
 const MANIFEST_FILE: &str = "manifest.json";
+
+// ONNX Runtime allows one environment per process. Both tasks and repeated
+// registry inspection share its lifetime; sessions retain a cheap cloned handle.
+static CPU_ENVIRONMENT: OnceLock<Result<Environment, String>> = OnceLock::new();
 
 #[derive(Debug, Error)]
 pub enum OnnxDiagnosisError {
@@ -168,7 +175,11 @@ struct OnnxClassifier {
 
 impl OnnxClassifier {
     fn load(bytes: &[u8], class_count: usize) -> Result<Self, OnnxDiagnosisError> {
-        let environment = ort::init().build().map_err(runtime_error)?;
+        let environment = CPU_ENVIRONMENT
+            .get_or_init(|| ort::init().build().map_err(|error| error.to_string()))
+            .as_ref()
+            .map(Clone::clone)
+            .map_err(|error| OnnxDiagnosisError::Runtime(error.clone()))?;
         let session = Session::builder(&environment)
             .map_err(runtime_error)?
             .commit_from_memory(bytes)

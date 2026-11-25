@@ -110,7 +110,16 @@ impl DiagnosisFeatureInput {
                 .map(|sample| required(name, get(sample)))
                 .collect::<Result<Vec<_>, _>>()
         };
-        let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len() as f64;
+        // Incremental averaging preserves a constant observation exactly and
+        // avoids a rounded sum making its mean exceed its observed maximum.
+        let mean = |values: &[f64]| {
+            values
+                .iter()
+                .enumerate()
+                .fold(0.0, |average, (index, value)| {
+                    average + (value - average) / (index + 1) as f64
+                })
+        };
         let max = |values: &[f64]| values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let min = |values: &[f64]| values.iter().copied().fold(f64::INFINITY, f64::min);
         let rps = values("requests_per_second_mean", |s| s.requests_per_second)?;
