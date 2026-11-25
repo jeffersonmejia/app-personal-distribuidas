@@ -42,6 +42,16 @@ pub trait IncidentReader: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<IncidentDetail>, IncidentReadError>;
 }
 
+pub struct IncidentCounts {
+    pub active: u32,
+    pub resolved_24h: u32,
+}
+
+#[async_trait]
+pub trait IncidentMetrics: Send + Sync {
+    async fn counts(&self) -> Result<IncidentCounts, IncidentReadError>;
+}
+
 #[async_trait]
 pub trait NotificationReader: Send + Sync {
     async fn find_for_user(

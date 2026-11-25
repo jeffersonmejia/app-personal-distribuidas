@@ -92,7 +92,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Process CPU usage",
-      "description": "JVM process CPU ratio reported by Micrometer.",
+      "description": "Process CPU ratio reported by the Rust exporter or Java Micrometer.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -111,8 +111,8 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "JVM heap usage",
-      "description": "Heap used as a percentage of the JVM-reported maximum.",
+      "title": "Service memory usage",
+      "description": "Memory used as a percentage of the host or finite cgroup limit.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -122,8 +122,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * sum by (application) (jvm_memory_used_bytes{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",area=\"heap\"}) / clamp_min(sum by (application) (jvm_memory_max_bytes{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",area=\"heap\"}), 1)",
-          "legendFormat": "{{application}} heap",
+          "expr": "100 * system_memory_usage_ratio{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "legendFormat": "{{application}} memory",
           "range": true
         }
       ]
@@ -131,8 +131,8 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Hikari active connections",
-      "description": "Active connections in the AIOps Hikari pool.",
+      "title": "Database active connections",
+      "description": "Checked-out PostgreSQL connections in Rust and Hikari pools.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -142,8 +142,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "hikaricp_connections_active{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
-          "legendFormat": "{{application}} {{pool}}",
+          "expr": "db_pool_connections_active{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"} or hikaricp_connections_active{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "legendFormat": "{{application}}",
           "range": true
         }
       ]

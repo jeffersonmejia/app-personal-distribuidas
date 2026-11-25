@@ -76,6 +76,7 @@ impl LatencyQuantile {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstantMetric {
     ServiceUpByJob,
+    ServiceScrapeTimestampByJob,
     RequestsPerSecondByApplication,
     ServerErrorsPerSecondByApplication,
     LatencyByApplication(LatencyQuantile),
@@ -89,6 +90,7 @@ impl InstantMetric {
     pub fn expression(self) -> String {
         match self {
             Self::ServiceUpByJob => format!("up{{{JOB_SELECTOR}}}"),
+            Self::ServiceScrapeTimestampByJob => format!("timestamp(up{{{JOB_SELECTOR}}})"),
             Self::RequestsPerSecondByApplication => format!(
                 "sum by (application) (rate(http_server_requests_seconds_count{{{APPLICATION_SELECTOR}}}[1m]))"
             ),
@@ -116,7 +118,7 @@ impl InstantMetric {
 
     pub const fn label_name(self) -> &'static str {
         match self {
-            Self::ServiceUpByJob => "job",
+            Self::ServiceUpByJob | Self::ServiceScrapeTimestampByJob => "job",
             _ => "application",
         }
     }
@@ -191,17 +193,17 @@ impl RangeWindow {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrometheusOperation {
-    Instant(InstantMetric),
+    Instant(InstantMetric, i64),
     Range(RangeMetric, RangeWindow),
 }
 
 impl PrometheusOperation {
     pub fn path_and_query(self) -> String {
         match self {
-            Self::Instant(metric) => {
+            Self::Instant(metric, evaluated_at) => {
                 format!(
-                    "/api/v1/query?query={}",
-                    percent_encode(&metric.expression())
+                    "/api/v1/query?query={}&time={evaluated_at}",
+                    percent_encode(&metric.expression()),
                 )
             }
             Self::Range(metric, window) => format!(

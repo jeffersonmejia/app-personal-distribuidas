@@ -7,13 +7,12 @@ use std::{
 };
 
 use axum::{
-    Router,
+    Json, Router,
     extract::{Request, State},
-    http::{HeaderName, HeaderValue},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, SecondsFormat, Utc};
 use deadpool_postgres::{Config as PgPoolConfig, PoolConfig, Runtime};
 use uuid::Uuid;
 
@@ -31,7 +30,7 @@ use crate::features::{
         },
         presentation::{
             AuthApplicationDependencies, AuthApplicationHttpAdapter, AuthHttpState,
-            Hs256TokenVerifier, auth_router, require_authenticated,
+            Hs256TokenVerifier, auth_router, require_authenticated, require_csrf,
         },
     },
     incidents::{
@@ -55,7 +54,8 @@ use crate::features::{
         application::ports::{
             ModelRegistry, ModelRegistryError, PredictionSource, PredictionSourceError,
         },
-        domain::{ModelList, PredictionResponse},
+        domain::{ModelList, ModelMetadata, ModelTask, PredictionResponse},
+        infrastructure::onnx_diagnosis::{OnnxDiagnosisModel, OnnxPredictionModel},
         presentation::{IntelligenceHttpState, observed_at_rfc3339, router as intelligence_router},
     },
     observability::{
@@ -71,11 +71,39 @@ use crate::features::{
 
 const DEFAULT_BIND: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
 
-struct InactiveModelRegistry;
+struct DevelopmentModelRegistry {
+    diagnosis: ModelMetadata,
+    prediction: ModelMetadata,
+}
 
-impl ModelRegistry for InactiveModelRegistry {
+impl DevelopmentModelRegistry {
+    fn load_bundled_artifact() -> Self {
+        let artifact_directory =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/development-only");
+        let model_path = artifact_directory.join("diagnosis_rf_dev_synthetic.onnx");
+        let manifest_path = artifact_directory.join("manifest.json");
+        let diagnosis = if model_path.is_file() && manifest_path.is_file() {
+            // Loading the adapter validates the ONNX schema. The catalog keeps only metadata.
+            match OnnxDiagnosisModel::load_paths(&model_path, &manifest_path) {
+                Ok(model) => model.metadata().clone(),
+                Err(_) => ModelMetadata::invalid("diagnosis-rf-development", ModelTask::Diagnosis),
+            }
+        } else {
+            ModelMetadata::unavailable("diagnosis-rf", ModelTask::Diagnosis)
+        };
+        let prediction = OnnxPredictionModel::bundled_metadata(&artifact_directory);
+        Self {
+            diagnosis,
+            prediction,
+        }
+    }
+}
+
+impl ModelRegistry for DevelopmentModelRegistry {
     fn list(&self) -> Result<ModelList, ModelRegistryError> {
-        Ok(ModelList::unavailable_defaults())
+        Ok(ModelList {
+            items: vec![self.diagnosis.clone(), self.prediction.clone()],
+        })
     }
 }
 
@@ -83,7 +111,7 @@ struct InactivePredictionSource;
 
 impl PredictionSource for InactivePredictionSource {
     fn current_prediction(&self) -> Result<PredictionResponse, PredictionSourceError> {
-        Ok(PredictionResponse::unknown(None))
+        Err(PredictionSourceError::Unavailable)
     }
 }
 
@@ -131,9 +159,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let database_url = env::var("AIOPS_DATABASE_URL")
         .map_err(|_| "AIOPS_DATABASE_URL must contain the local PostgreSQL connection URL")?;
     let pool = create_local_pool(&database_url)?;
-    crate::runtime::migrations::apply(&pool)
-        .await
-        .map_err(|_| "AIOps database migration validation failed")?;
+    crate::runtime::migrations::apply(&pool).await?;
 
     let auth_repository = Arc::new(PostgresAuthRepository::new(pool.clone()));
     let hasher = Arc::new(BcryptPasswordHasher);
@@ -153,7 +179,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             access_tokens: token_issuer,
             refresh_tokens: auth_repository.clone(),
             refresh_values: Arc::new(SecureRefreshTokenValueGenerator),
-            users: auth_repository,
+            users: auth_repository.clone(),
             clock: Arc::new(SystemClock),
         },
     ));
@@ -161,9 +187,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "AIOps JWT verification key is unavailable or invalid")?;
     let auth_state = AuthHttpState::new(auth_api, Arc::new(verifier));
 
+    let incident_reader = Arc::new(PostgresIncidentReader::new(pool.clone()));
     let collector = PrometheusHttpAdapter::new(
         PrometheusEndpoint::default_local(),
         PrometheusHttpConfig::default(),
+        incident_reader.clone(),
     )
     .map_err(|_| "AIOps Prometheus collector configuration is invalid")?;
     let telemetry_source = Arc::new(collector.clone());
@@ -173,6 +201,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|_| "AIOps Prometheus exporter configuration is invalid")?,
     );
     runtime_metrics.start_system_metrics();
+    runtime_metrics.start_database_pool_metrics(pool.clone());
 
     let ticket_grants = InMemoryEventTicketGrantStore::default();
     let tickets = Arc::new(EventTicketService::new(
@@ -189,8 +218,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let origins = allowed_origins()?;
     let protected_incidents = incident_router(IncidentHttpState {
-        incidents: Arc::new(PostgresIncidentReader::new(pool.clone())),
-        notifications: Arc::new(PostgresNotificationReader::new(pool)),
+        incidents: incident_reader.clone(),
+        notifications: Arc::new(PostgresNotificationReader::new(pool.clone())),
         tickets: tickets.clone(),
     })
     .route_layer(middleware::from_fn_with_state(
@@ -198,8 +227,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         require_authenticated,
     ));
     let telemetry_for_prediction = collector.clone();
+    let model_registry =
+        tokio::task::spawn_blocking(DevelopmentModelRegistry::load_bundled_artifact).await?;
     let protected_intelligence = intelligence_router(IntelligenceHttpState::new(
-        Arc::new(InactiveModelRegistry),
+        Arc::new(model_registry),
         Arc::new(InactivePredictionSource),
         move || {
             telemetry_for_prediction
@@ -216,6 +247,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app =
         Router::new()
             .merge(prometheus_exporter_router(runtime_metrics.clone()))
+            .merge(health_router(pool.clone()))
             .nest("/api/v1/auth", auth_router(auth_state.clone()))
             .merge(protected_incidents)
             .merge(protected_intelligence)
@@ -226,6 +258,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Arc::new(ticket_grants),
                 origins.clone(),
                 events,
+                auth_repository.clone(),
             )))
             .layer(middleware::from_fn_with_state(
                 Arc::new(origins.into_iter().collect::<HashSet<_>>()),
@@ -235,9 +268,28 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 runtime_metrics,
                 observe_request,
             ))
+            .layer(middleware::from_fn(require_csrf))
             .layer(middleware::from_fn(security_headers));
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
+    let operational_cleanup = super::retention::daily_time_from_env(
+        "AIOPS_RETENTION_CLEANUP_TIME_UTC",
+        chrono::NaiveTime::from_hms_opt(2, 15, 0).expect("valid UTC time"),
+    )?;
+    let audit_cleanup = super::retention::daily_time_from_env(
+        "AIOPS_RETENTION_AUDIT_CLEANUP_TIME_UTC",
+        chrono::NaiveTime::from_hms_opt(2, 30, 0).expect("valid UTC time"),
+    )?;
+    let _operational_retention =
+        super::retention::start_daily_job("operational_history", operational_cleanup, move || {
+            let repository = incident_reader.clone();
+            async move { repository.purge_expired_history().await }
+        });
+    let _audit_retention =
+        super::retention::start_daily_job("audit_history", audit_cleanup, move || {
+            let repository = auth_repository.clone();
+            async move { repository.purge_expired_audit_events().await.map(|_| ()) }
+        });
     tracing::info!(address = %bind, "AIOps Rust control-plane server listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
@@ -245,6 +297,39 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
     Ok(())
+}
+
+fn health_router(pool: deadpool_postgres::Pool) -> Router {
+    Router::new()
+        .route("/actuator/health", axum::routing::get(health))
+        .with_state(pool)
+}
+
+async fn health(State(pool): State<deadpool_postgres::Pool>, headers: HeaderMap) -> Response {
+    let database_ready = match pool.get().await {
+        Ok(client) => client.query_one("SELECT 1", &[]).await.is_ok(),
+        Err(_) => false,
+    };
+    if database_ready {
+        return (StatusCode::OK, Json(serde_json::json!({ "status": "UP" }))).into_response();
+    }
+
+    let correlation_id = headers
+        .get("x-correlation-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .unwrap_or_else(Uuid::new_v4);
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        Json(serde_json::json!({
+            "title": "Service unavailable",
+            "status": StatusCode::SERVICE_UNAVAILABLE.as_u16(),
+            "code": "HEALTH_CHECK_FAILED",
+            "correlationId": correlation_id,
+        })),
+    )
+        .into_response()
 }
 
 fn create_local_pool(
@@ -344,14 +429,47 @@ fn allowed_origins() -> Result<Vec<String>, Box<dyn std::error::Error>> {
     Ok(origins)
 }
 
-async fn security_headers(request: Request, next: Next) -> Response {
-    let correlation_id = request
-        .headers()
-        .get("x-correlation-id")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .unwrap_or_else(Uuid::new_v4);
-    let mut response = next.run(request).await;
+async fn security_headers(mut request: Request, next: Next) -> Response {
+    let correlation_id = match request.headers().get("x-correlation-id") {
+        None => Uuid::new_v4(),
+        Some(value) => match value
+            .to_str()
+            .ok()
+            .and_then(|value| Uuid::parse_str(value).ok())
+        {
+            Some(correlation_id) => correlation_id,
+            None => {
+                let correlation_id = Uuid::new_v4();
+                let mut response = (
+                    StatusCode::BAD_REQUEST,
+                    [(header::CONTENT_TYPE, "application/problem+json")],
+                    Json(serde_json::json!({
+                        "type": "about:blank",
+                        "title": "Invalid correlation identifier",
+                        "status": StatusCode::BAD_REQUEST.as_u16(),
+                        "detail": "X-Correlation-Id must contain a UUID.",
+                        "instance": request.uri().path(),
+                        "code": "INVALID_CORRELATION_ID",
+                        "correlationId": correlation_id,
+                    })),
+                )
+                    .into_response();
+                response.headers_mut().insert(
+                    "x-correlation-id",
+                    HeaderValue::from_str(&correlation_id.to_string())
+                        .expect("UUID is a valid header"),
+                );
+                return response;
+            }
+        },
+    };
+    request.headers_mut().insert(
+        "x-correlation-id",
+        HeaderValue::from_str(&correlation_id.to_string()).expect("UUID is a valid header"),
+    );
+    let path = request.uri().path().to_owned();
+    let response = next.run(request).await;
+    let mut response = normalize_problem(response, &path, correlation_id).await;
     let headers = response.headers_mut();
     headers.insert(
         "x-correlation-id",
@@ -366,13 +484,62 @@ async fn security_headers(request: Request, next: Next) -> Response {
     headers.insert("cache-control", HeaderValue::from_static("no-store"));
     headers.insert(
         "content-security-policy",
-        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
     );
     headers.insert(
         HeaderName::from_static("permissions-policy"),
         HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
     response
+}
+
+/// Preserve application error details while completing the shared Problem contract.
+async fn normalize_problem(response: Response, path: &str, correlation_id: Uuid) -> Response {
+    if !response.status().is_client_error() && !response.status().is_server_error() {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let status = parts.status;
+    let bytes = axum::body::to_bytes(body, 64 * 1024).await.ok();
+    let existing = bytes
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok());
+    let mut problem = existing
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    let default_code = match status {
+        StatusCode::BAD_REQUEST => "INVALID_REQUEST",
+        StatusCode::UNAUTHORIZED => "AUTHENTICATION_REQUIRED",
+        StatusCode::FORBIDDEN => "ACCESS_DENIED",
+        StatusCode::NOT_FOUND => "NOT_FOUND",
+        StatusCode::METHOD_NOT_ALLOWED => "METHOD_NOT_ALLOWED",
+        StatusCode::SERVICE_UNAVAILABLE => "SERVICE_UNAVAILABLE",
+        _ => "INTERNAL_ERROR",
+    };
+    problem
+        .entry("type")
+        .or_insert(serde_json::json!("about:blank"));
+    problem.entry("title").or_insert(serde_json::json!(
+        status.canonical_reason().unwrap_or("Request failed")
+    ));
+    problem
+        .entry("detail")
+        .or_insert(serde_json::json!("The request could not be completed."));
+    problem
+        .entry("code")
+        .or_insert(serde_json::json!(default_code));
+    problem.insert("status".into(), serde_json::json!(status.as_u16()));
+    problem.insert("instance".into(), serde_json::json!(path));
+    problem.insert("correlationId".into(), serde_json::json!(correlation_id));
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/problem+json"),
+    );
+    Response::from_parts(
+        parts,
+        axum::body::Body::from(serde_json::Value::Object(problem).to_string()),
+    )
 }
 
 async fn cors(
@@ -412,7 +579,7 @@ async fn cors(
         );
         headers.insert(
             axum::http::header::ACCESS_CONTROL_ALLOW_METHODS,
-            HeaderValue::from_static("GET, POST, PUT, DELETE, OPTIONS"),
+            HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
         );
         headers.insert(
             axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
@@ -420,7 +587,11 @@ async fn cors(
         );
         headers.insert(
             axum::http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static("x-correlation-id"),
+            HeaderValue::from_static("x-correlation-id, location"),
+        );
+        headers.insert(
+            axum::http::header::ACCESS_CONTROL_MAX_AGE,
+            HeaderValue::from_static("600"),
         );
         headers.insert(axum::http::header::VARY, HeaderValue::from_static("Origin"));
     }
@@ -435,19 +606,12 @@ fn spawn_incident_monitor(
 ) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
             let Ok(snapshot) = telemetry.latest_snapshot() else {
                 continue;
             };
-            let Some(timestamp) = snapshot
-                .overview
-                .observed_at_unix_ms
-                .and_then(DateTime::<Utc>::from_timestamp_millis)
-            else {
-                continue;
-            };
-            let observed_at = timestamp.to_rfc3339_opts(SecondsFormat::Millis, true);
             let services: Vec<_> = snapshot
                 .topology
                 .nodes
@@ -462,7 +626,7 @@ fn spawn_incident_monitor(
                         ObservationState::Down => IncidentObservationState::Down,
                         ObservationState::Unknown => IncidentObservationState::Unknown,
                     },
-                    observed_at: Some(observed_at.clone()),
+                    observed_at: observed_at_rfc3339(node.observed_at_unix_ms),
                     requests_per_second: node.requests_per_second,
                     http_p95_milliseconds: node.http_p95_milliseconds,
                     http5xx_rate: node.http5xx_rate,
@@ -478,6 +642,52 @@ mod tests {
     use deadpool_postgres::tokio_postgres::Config;
 
     use super::validate_database_target;
+
+    #[tokio::test]
+    async fn problem_contract_preserves_code_and_sets_request_identity() {
+        use axum::{Json, http::StatusCode, response::IntoResponse};
+        let id = uuid::Uuid::new_v4();
+        let response = (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "code": "BOOTSTRAP_ALREADY_USED", "detail": "Already consumed",
+                "instance": "/old", "correlationId": uuid::Uuid::new_v4(),
+            })),
+        )
+            .into_response();
+        let response = super::normalize_problem(response, "/api/v1/auth/bootstrap", id).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/problem+json"
+        );
+        let body = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["code"], "BOOTSTRAP_ALREADY_USED");
+        assert_eq!(body["instance"], "/api/v1/auth/bootstrap");
+        assert_eq!(body["correlationId"], id.to_string());
+        assert_eq!(body["status"], 409);
+    }
+
+    #[tokio::test]
+    async fn framework_error_text_is_not_exposed_as_problem_detail() {
+        use axum::{http::StatusCode, response::IntoResponse};
+        let response = (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "private infrastructure error",
+        )
+            .into_response();
+        let response =
+            super::normalize_problem(response, "/api/v1/incidents", uuid::Uuid::new_v4()).await;
+        let body = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["code"], "INTERNAL_ERROR");
+        assert!(!body.to_string().contains("private infrastructure"));
+    }
 
     fn valid_target() -> Config {
         let mut config = Config::new();

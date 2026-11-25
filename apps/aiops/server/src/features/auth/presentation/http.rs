@@ -279,7 +279,10 @@ impl AccessTokenVerifier for Hs256TokenVerifier {
         let claims = decode::<AccessClaims>(token, &self.key, &validation)
             .map_err(|_| AuthError::InvalidCredentials)?
             .claims;
-        if claims.iss != self.issuer || claims.uid.is_nil() || claims.sub != claims.name {
+        if claims.iss != self.issuer
+            || claims.uid.is_nil()
+            || claims.sub != claims.name.to_ascii_lowercase()
+        {
             return Err(AuthError::InvalidCredentials);
         }
         let role = match claims.role.as_str() {
@@ -424,7 +427,7 @@ fn correlation_id(headers: &HeaderMap) -> Result<Uuid, ApiError> {
             .ok()
             .and_then(|value| Uuid::parse_str(value).ok())
             .filter(|id| !id.is_nil())
-            .ok_or_else(|| ApiError::bad_request("invalid_correlation_id", Uuid::new_v4())),
+            .ok_or_else(|| ApiError::bad_request(Uuid::new_v4())),
     }
 }
 
@@ -442,14 +445,14 @@ async fn bootstrap(
         .and_then(|v| v.to_str().ok())
     {
         Some(secret) if (32..=128).contains(&secret.len()) => secret,
-        _ => return ApiError::bad_request("invalid_bootstrap_request", id).into_response(),
+        _ => return ApiError::bad_request(id).into_response(),
     };
     let Json(request) = match request {
         Ok(request) => request,
-        Err(_) => return ApiError::bad_request("invalid_bootstrap_request", id).into_response(),
+        Err(_) => return ApiError::bad_request(id).into_response(),
     };
     if !valid_username(&request.username) || !(14..=72).contains(&request.password.len()) {
-        return ApiError::bad_request("invalid_bootstrap_request", id).into_response();
+        return ApiError::bad_request(id).into_response();
     }
     match state
         .api
@@ -509,10 +512,10 @@ async fn login(
     }
     let Json(request) = match request {
         Ok(request) => request,
-        Err(_) => return ApiError::bad_request("invalid_login_request", id).into_response(),
+        Err(_) => return ApiError::bad_request(id).into_response(),
     };
     if !valid_username(&request.username) || !(14..=72).contains(&request.password.len()) {
-        return ApiError::bad_request("invalid_login_request", id).into_response();
+        return ApiError::bad_request(id).into_response();
     }
     match state
         .api
@@ -533,7 +536,7 @@ async fn refresh(State(state): State<AuthHttpState>, headers: HeaderMap) -> Resp
         return error.into_response();
     }
     let Some(token) = cookie_value(&headers, REFRESH_COOKIE) else {
-        return ApiError::unauthorized(id).into_response();
+        return ApiError::invalid_authentication(id).into_response();
     };
     match state.api.refresh(&token, id).await {
         Ok(session) => session_response(session, id),
@@ -597,13 +600,13 @@ async fn create_user(
     }
     let Json(request) = match request {
         Ok(request) => request,
-        Err(_) => return ApiError::bad_request("invalid_create_user_request", id).into_response(),
+        Err(_) => return ApiError::bad_request(id).into_response(),
     };
     let Some(role) = parse_role(&request.role) else {
-        return ApiError::bad_request("invalid_create_user_request", id).into_response();
+        return ApiError::bad_request(id).into_response();
     };
     if !valid_username(&request.username) || !(14..=72).contains(&request.password.len()) {
-        return ApiError::bad_request("invalid_create_user_request", id).into_response();
+        return ApiError::bad_request(id).into_response();
     }
     match state
         .api
@@ -640,7 +643,7 @@ async fn deactivate_user(
     }
     let axum::extract::Path(user_id) = match user_id {
         Ok(user_id) => user_id,
-        Err(_) => return ApiError::bad_request("invalid_user_id", id).into_response(),
+        Err(_) => return ApiError::bad_request(id).into_response(),
     };
     match state.api.deactivate_user(user_id, actor.id, id).await {
         Ok(user) => json_with_correlation(StatusCode::OK, ManagedUserResponse::from(user), id),
@@ -665,9 +668,9 @@ pub async fn require_authenticated(
                 request.extensions_mut().insert(user);
                 next.run(request).await
             }
-            Err(error) => ApiError::from_auth(error, correlation_id).into_response(),
+            Err(error) => ApiError::from_auth_middleware(error, correlation_id).into_response(),
         },
-        None => ApiError::unauthorized(correlation_id).into_response(),
+        None => ApiError::authentication_required(correlation_id).into_response(),
     }
 }
 
@@ -689,9 +692,9 @@ pub async fn require_admin(
                 next.run(request).await
             }
             Ok(_) => ApiError::forbidden(correlation_id).into_response(),
-            Err(error) => ApiError::from_auth(error, correlation_id).into_response(),
+            Err(error) => ApiError::from_auth_middleware(error, correlation_id).into_response(),
         },
-        None => ApiError::unauthorized(correlation_id).into_response(),
+        None => ApiError::authentication_required(correlation_id).into_response(),
     }
 }
 
@@ -709,6 +712,18 @@ async fn route_not_found() -> Response {
 
 /// Reusable route middleware for state-changing browser requests across features.
 pub async fn require_csrf(request: Request<Body>, next: Next) -> Response {
+    let method = request.method();
+    let path = request.uri().path();
+    if matches!(
+        *method,
+        axum::http::Method::GET
+            | axum::http::Method::HEAD
+            | axum::http::Method::OPTIONS
+            | axum::http::Method::TRACE
+    ) || (method == axum::http::Method::POST && path == "/api/v1/auth/bootstrap")
+    {
+        return next.run(request).await;
+    }
     let id = correlation_from_request(&request);
     if let Err(error) = validate_csrf(request.headers(), id) {
         return error.into_response();
@@ -885,22 +900,32 @@ struct ApiError {
 }
 
 impl ApiError {
-    fn bad_request(code: &'static str, correlation_id: Uuid) -> Self {
+    fn bad_request(correlation_id: Uuid) -> Self {
         Self::new(
             StatusCode::BAD_REQUEST,
-            code,
-            "Solicitud no válida",
-            "La solicitud no cumple el contrato de la API.",
+            "INVALID_REQUEST",
+            "Invalid request",
+            "The request does not satisfy the required input constraints.",
             correlation_id,
         )
     }
 
-    fn unauthorized(correlation_id: Uuid) -> Self {
+    fn authentication_required(correlation_id: Uuid) -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "No autenticado",
-            "Se requiere una credencial válida.",
+            "AUTHENTICATION_REQUIRED",
+            "Authentication required",
+            "A valid access token is required.",
+            correlation_id,
+        )
+    }
+
+    fn invalid_authentication(correlation_id: Uuid) -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_AUTHENTICATION",
+            "Authentication failed",
+            "The supplied credentials or refresh token are invalid.",
             correlation_id,
         )
     }
@@ -908,9 +933,9 @@ impl ApiError {
     fn forbidden(correlation_id: Uuid) -> Self {
         Self::new(
             StatusCode::FORBIDDEN,
-            "forbidden",
-            "Acceso denegado",
-            "La solicitud no tiene autorización válida.",
+            "ACCESS_DENIED",
+            "Access denied",
+            "The actor is not allowed to perform this operation.",
             correlation_id,
         )
     }
@@ -918,39 +943,85 @@ impl ApiError {
     fn not_found(correlation_id: Uuid) -> Self {
         Self::new(
             StatusCode::NOT_FOUND,
-            "not_found",
-            "No encontrado",
-            "El recurso solicitado no existe.",
+            "NOT_FOUND",
+            "Not found",
+            "The requested resource was not found.",
             correlation_id,
         )
     }
 
     fn from_auth(error: AuthError, correlation_id: Uuid) -> Self {
         match error {
-            AuthError::BootstrapRejected => Self::forbidden(correlation_id),
+            AuthError::BootstrapRejected => Self::new(
+                StatusCode::FORBIDDEN,
+                "BOOTSTRAP_REJECTED",
+                "Bootstrap rejected",
+                "The bootstrap authorization was rejected.",
+                correlation_id,
+            ),
             AuthError::InvalidCredentials | AuthError::InvalidRefreshToken => {
-                Self::unauthorized(correlation_id)
+                Self::invalid_authentication(correlation_id)
             }
-            AuthError::BootstrapAlreadyUsed
-            | AuthError::UserAlreadyExists
-            | AuthError::LastActiveAdministrator => Self::new(
+            AuthError::BootstrapAlreadyUsed => Self::new(
                 StatusCode::CONFLICT,
-                "conflict",
-                "Conflicto",
-                "La operación entra en conflicto con el estado actual.",
+                "BOOTSTRAP_ALREADY_USED",
+                "Bootstrap already used",
+                "The initial administrator has already been created.",
+                correlation_id,
+            ),
+            AuthError::UserAlreadyExists => Self::new(
+                StatusCode::CONFLICT,
+                "USERNAME_ALREADY_EXISTS",
+                "Username already exists",
+                "A user with the supplied username already exists.",
+                correlation_id,
+            ),
+            AuthError::LastActiveAdministrator => Self::new(
+                StatusCode::CONFLICT,
+                "LAST_ADMINISTRATOR_PROTECTED",
+                "Last administrator is protected",
+                "The last active administrator cannot be deactivated.",
                 correlation_id,
             ),
             AuthError::InvalidPassword | AuthError::InvalidUsername => {
-                Self::bad_request("invalid_auth_request", correlation_id)
+                Self::bad_request(correlation_id)
             }
-            AuthError::UserNotFound => Self::not_found(correlation_id),
-            AuthError::BootstrapUnavailable | AuthError::Storage | AuthError::Token => Self::new(
+            AuthError::BootstrapUnavailable => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "service_unavailable",
-                "Servicio no disponible",
-                "No se pudo completar la operación.",
+                "BOOTSTRAP_UNAVAILABLE",
+                "Bootstrap unavailable",
+                "Bootstrap authorization is not configured.",
                 correlation_id,
             ),
+            AuthError::UserNotFound => Self::new(
+                StatusCode::NOT_FOUND,
+                "USER_NOT_FOUND",
+                "User not found",
+                "The requested user does not exist.",
+                correlation_id,
+            ),
+            AuthError::Storage => Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SERVICE_UNAVAILABLE",
+                "Service unavailable",
+                "The request could not be completed.",
+                correlation_id,
+            ),
+            AuthError::Token => Self::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+                "Internal server error",
+                "The request could not be completed.",
+                correlation_id,
+            ),
+        }
+    }
+
+    fn from_auth_middleware(error: AuthError, correlation_id: Uuid) -> Self {
+        if error == AuthError::Storage {
+            Self::from_auth(error, correlation_id)
+        } else {
+            Self::authentication_required(correlation_id)
         }
     }
 

@@ -1,9 +1,10 @@
 use std::{
     collections::HashSet,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use async_trait::async_trait;
 use axum::{
     Router,
     extract::{
@@ -29,12 +30,29 @@ const EVENT_PATH: &str = "/api/v1/events/incidents";
 const EVENT_PROTOCOL: &str = "aiops.events.v1";
 const TICKET_PROTOCOL_PREFIX: &str = "aiops-ticket.";
 const MAX_SOCKET_MESSAGE_BYTES: usize = 64 * 1024;
+const ACCOUNT_CHECK_INTERVAL: Duration = Duration::from_secs(15);
+
+#[async_trait]
+pub trait SocketAccountStatus: Send + Sync {
+    async fn is_active(&self, user_id: Uuid) -> Result<bool, ()>;
+}
+
+#[async_trait]
+impl SocketAccountStatus
+    for crate::features::auth::infrastructure::postgres::PostgresAuthRepository
+{
+    async fn is_active(&self, user_id: Uuid) -> Result<bool, ()> {
+        use crate::features::auth::application::ports::AioPsUserAdministration;
+        self.is_user_active(user_id).await.map_err(|_| ())
+    }
+}
 
 #[derive(Clone)]
 pub struct IncidentWebSocketState {
     tickets: Arc<dyn EventTicketGrantStore>,
     allowed_origins: Arc<HashSet<String>>,
     events: broadcast::Sender<IncidentStatusEvent>,
+    accounts: Arc<dyn SocketAccountStatus>,
 }
 
 impl IncidentWebSocketState {
@@ -42,6 +60,7 @@ impl IncidentWebSocketState {
         tickets: Arc<dyn EventTicketGrantStore>,
         allowed_origins: impl IntoIterator<Item = String>,
         events: broadcast::Sender<IncidentStatusEvent>,
+        accounts: Arc<dyn SocketAccountStatus>,
     ) -> Self {
         let allowed_origins = allowed_origins
             .into_iter()
@@ -52,6 +71,7 @@ impl IncidentWebSocketState {
             tickets,
             allowed_origins: Arc::new(allowed_origins),
             events,
+            accounts,
         }
     }
 }
@@ -110,13 +130,21 @@ async fn upgrade_incident_stream(
             return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
+    match state.accounts.is_active(user_id).await {
+        Ok(true) => {}
+        Ok(false) => return axum::http::StatusCode::UNAUTHORIZED.into_response(),
+        Err(()) => return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
 
     // Consuming the ticket binds this upgrade to the issuing user. It grants only this socket;
     // the user ID is deliberately not exposed to the client or put in event payloads.
+    // Subscribe before completing the handshake so events emitted while the
+    // upgrade is in flight are retained by the bounded broadcast channel.
+    let receiver = state.events.subscribe();
     ws.protocols([EVENT_PROTOCOL])
         .max_message_size(MAX_SOCKET_MESSAGE_BYTES)
         .max_frame_size(MAX_SOCKET_MESSAGE_BYTES)
-        .on_upgrade(move |socket| serve_events(socket, state.events.subscribe(), user_id))
+        .on_upgrade(move |socket| serve_events(socket, receiver, user_id, state.accounts.clone()))
 }
 
 fn validate_handshake(
@@ -162,11 +190,17 @@ fn validate_handshake(
 async fn serve_events(
     socket: WebSocket,
     mut receiver: broadcast::Receiver<IncidentStatusEvent>,
-    _user_id: Uuid,
+    user_id: Uuid,
+    accounts: Arc<dyn SocketAccountStatus>,
 ) {
     let (mut sink, mut stream) = socket.split();
+    let mut account_check = tokio::time::interval(ACCOUNT_CHECK_INTERVAL);
+    account_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
+            _ = account_check.tick() => {
+                if !matches!(accounts.is_active(user_id).await, Ok(true)) { break; }
+            }
             incoming = stream.next() => {
                 match incoming {
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
@@ -178,6 +212,7 @@ async fn serve_events(
             event = receiver.recv() => {
                 match event {
                     Ok(event) => {
+                        if !matches!(accounts.is_active(user_id).await, Ok(true)) { break; }
                         let payload = match serde_json::to_string(&event) {
                             Ok(payload) => payload,
                             Err(_) => break,
@@ -199,11 +234,34 @@ async fn serve_events(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::{
+        collections::HashSet,
+        sync::Arc,
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
 
+    use async_trait::async_trait;
     use axum::http::{HeaderMap, HeaderValue, header};
+    use futures_util::StreamExt;
+    use tokio::{net::TcpListener, sync::broadcast};
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use uuid::Uuid;
 
-    use super::{EVENT_PROTOCOL, validate_handshake};
+    use super::{
+        BroadcastIncidentEventPublisher, EVENT_PROTOCOL, IncidentWebSocketState, router,
+        validate_handshake,
+    };
+    use crate::features::incidents::{
+        application::{
+            ports::{EventTicketGrantStore, IncidentObservationStore, IncidentStoreError},
+            services::IncidentMonitor,
+        },
+        domain::{
+            IncidentObservation, IncidentStatus, IncidentStatusEvent, ObservationState,
+            ServiceObservation,
+        },
+        infrastructure::InMemoryEventTicketGrantStore,
+    };
 
     fn headers(origin: &str, protocols: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -258,5 +316,183 @@ mod tests {
             ),
             Err(axum::http::StatusCode::UNAUTHORIZED)
         );
+    }
+
+    #[derive(Clone)]
+    struct FixedEventStore(IncidentStatusEvent);
+
+    #[async_trait]
+    impl IncidentObservationStore for FixedEventStore {
+        async fn observe(
+            &self,
+            _observation: &IncidentObservation,
+        ) -> Result<Option<IncidentStatusEvent>, IncidentStoreError> {
+            Ok(Some(self.0.clone()))
+        }
+
+        async fn resolve(
+            &self,
+            _service_id: &str,
+            _observed_at: &str,
+        ) -> Result<Option<IncidentStatusEvent>, IncidentStoreError> {
+            Ok(None)
+        }
+    }
+
+    fn observed_service() -> ServiceObservation {
+        ServiceObservation {
+            service_id: "orders".into(),
+            service_name: "Orders".into(),
+            kind: "SERVICE".into(),
+            state: ObservationState::Down,
+            observed_at: Some("2026-11-24T17:00:00Z".into()),
+            requests_per_second: Some(0.0),
+            http_p95_milliseconds: None,
+            http5xx_rate: None,
+        }
+    }
+
+    fn event(id: u128, status: IncidentStatus) -> IncidentStatusEvent {
+        IncidentStatusEvent::new(
+            Uuid::from_u128(id),
+            Uuid::from_u128(id + 100),
+            status,
+            "2026-11-24T17:00:00Z",
+        )
+    }
+
+    async fn grant_ticket(grants: &InMemoryEventTicketGrantStore, ticket: &str, user: Uuid) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_millis() as u64;
+        grants
+            .grant(ticket, user, now + 30_000)
+            .await
+            .expect("ticket grant");
+    }
+
+    struct ActiveAccount;
+
+    #[async_trait]
+    impl super::SocketAccountStatus for ActiveAccount {
+        async fn is_active(&self, _user_id: Uuid) -> Result<bool, ()> {
+            Ok(true)
+        }
+    }
+
+    async fn wait_for_receivers(sender: &broadcast::Sender<IncidentStatusEvent>, expected: usize) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while sender.receiver_count() != expected {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("WebSocket receiver count");
+    }
+
+    #[tokio::test]
+    async fn incident_monitor_event_reaches_socket_and_a_fresh_ticket_reconnects() {
+        let grants = InMemoryEventTicketGrantStore::default();
+        let user_id = Uuid::from_u128(99);
+        grant_ticket(&grants, "first-ticket", user_id).await;
+
+        let (events, _) = broadcast::channel(8);
+        let publisher = BroadcastIncidentEventPublisher::new(events.clone());
+        let state = IncidentWebSocketState::new(
+            Arc::new(grants.clone()),
+            ["http://127.0.0.1:5173".to_owned()],
+            events.clone(),
+            Arc::new(ActiveAccount),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(state))
+                .await
+                .expect("WebSocket test server");
+        });
+
+        let mut request = format!("ws://{address}/api/v1/events/incidents")
+            .into_client_request()
+            .expect("valid WebSocket request");
+        request.headers_mut().insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://127.0.0.1:5173"),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            HeaderValue::from_static("aiops.events.v1, aiops-ticket.first-ticket"),
+        );
+        let (mut first_socket, response) = tokio_tungstenite::connect_async(request)
+            .await
+            .expect("first authenticated WebSocket connection");
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::SWITCHING_PROTOCOLS
+        );
+        assert_eq!(
+            response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
+            EVENT_PROTOCOL
+        );
+        wait_for_receivers(&events, 1).await;
+
+        let first_event = event(1, IncidentStatus::Detectado);
+        IncidentMonitor::new(FixedEventStore(first_event.clone()), publisher.clone())
+            .accept(&[observed_service()])
+            .await;
+        let first_message = tokio::time::timeout(Duration::from_secs(2), first_socket.next())
+            .await
+            .expect("first event delivery timeout")
+            .expect("first socket remains open")
+            .expect("first event frame")
+            .into_text()
+            .expect("text event frame");
+        let received: IncidentStatusEvent =
+            serde_json::from_str(first_message.as_str()).expect("contract event JSON");
+        assert_eq!(received, first_event);
+
+        first_socket.close(None).await.expect("close first socket");
+        wait_for_receivers(&events, 0).await;
+        grant_ticket(&grants, "second-ticket", user_id).await;
+
+        let mut request = format!("ws://{address}/api/v1/events/incidents")
+            .into_client_request()
+            .expect("valid reconnect request");
+        request.headers_mut().insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://127.0.0.1:5173"),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            HeaderValue::from_static("aiops.events.v1, aiops-ticket.second-ticket"),
+        );
+        let (mut second_socket, response) = tokio_tungstenite::connect_async(request)
+            .await
+            .expect("fresh-ticket WebSocket reconnect");
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::SWITCHING_PROTOCOLS
+        );
+        wait_for_receivers(&events, 1).await;
+
+        let second_event = event(2, IncidentStatus::EnDiagnostico);
+        IncidentMonitor::new(FixedEventStore(second_event.clone()), publisher)
+            .accept(&[observed_service()])
+            .await;
+        let second_message = tokio::time::timeout(Duration::from_secs(2), second_socket.next())
+            .await
+            .expect("reconnected event delivery timeout")
+            .expect("second socket remains open")
+            .expect("second event frame")
+            .into_text()
+            .expect("text event frame");
+        let received: IncidentStatusEvent =
+            serde_json::from_str(second_message.as_str()).expect("contract event JSON");
+        assert_eq!(received, second_event);
+
+        server.abort();
     }
 }

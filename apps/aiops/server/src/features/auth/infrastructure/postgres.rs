@@ -22,6 +22,19 @@ impl PostgresAuthRepository {
     pub fn new(pool: Pool) -> Self {
         Self { pool }
     }
+
+    pub async fn purge_expired_audit_events(&self) -> Result<u64, AuthError> {
+        self.client()
+            .await?
+            .execute(
+                "DELETE FROM aiops.audit_events
+                 WHERE occurred_at < statement_timestamp() - interval '8760 hours'",
+                &[],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)
+    }
+
     async fn client(&self) -> Result<deadpool_postgres::Object, AuthError> {
         self.pool.get().await.map_err(|_| AuthError::Storage)
     }

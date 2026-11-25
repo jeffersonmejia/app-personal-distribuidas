@@ -8,12 +8,13 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::{sync::Semaphore, task::JoinHandle, time::MissedTickBehavior};
 
+use crate::features::incidents::application::ports::IncidentMetrics;
 use crate::features::observability::{
     application::ports::{TelemetryReadError, TelemetrySnapshotSource},
     domain::{
-        MetricPoint, ObservationState, TelemetryOverview, TelemetrySnapshot, collection_state,
-        default_service_nodes, default_topology_edges, error_rate, heap_usage_ratio,
-        latency_milliseconds, max_metric, service_state,
+        MetricPoint, ObservationState, STALE_AFTER_MS, ServiceTopology, TelemetryOverview,
+        TelemetrySnapshot, collection_state, default_service_nodes, default_topology_edges,
+        error_rate, heap_usage_ratio, latency_milliseconds, max_metric, service_state,
     },
 };
 
@@ -26,13 +27,16 @@ const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CONCURRENT_QUERIES: usize = 4;
 const HISTORY_SECONDS: i64 = 30 * 60;
 const HISTORY_STEP_SECONDS: u64 = 3;
-const UNKNOWN_RECOVERY_STATUS: &str = "UNKNOWN";
+const RECOVERY_NOT_IMPLEMENTED: &str = "NOT_IMPLEMENTED";
 
 #[derive(Clone, Debug)]
 pub struct PrometheusHttpConfig {
     pub connect_timeout: Duration,
     pub request_timeout: Duration,
-    pub poll_interval: Duration,
+    /// Snapshot sampling interval used by the diagnosis and prediction windows.
+    pub snapshot_interval: Duration,
+    /// Slower refresh interval for history and database counters.
+    pub aggregate_interval: Duration,
     pub max_response_bytes: usize,
 }
 
@@ -41,7 +45,8 @@ impl Default for PrometheusHttpConfig {
         Self {
             connect_timeout: Duration::from_secs(1),
             request_timeout: Duration::from_secs(3),
-            poll_interval: Duration::from_secs(3),
+            snapshot_interval: Duration::from_secs(1),
+            aggregate_interval: Duration::from_secs(3),
             max_response_bytes: MAX_RESPONSE_BYTES,
         }
     }
@@ -67,16 +72,19 @@ pub struct PrometheusHttpAdapter {
     config: PrometheusHttpConfig,
     query_slots: Arc<Semaphore>,
     latest: Arc<RwLock<Option<TelemetrySnapshot>>>,
+    incident_metrics: Arc<dyn IncidentMetrics>,
 }
 
 impl PrometheusHttpAdapter {
     pub fn new(
         endpoint: PrometheusEndpoint,
         config: PrometheusHttpConfig,
+        incident_metrics: Arc<dyn IncidentMetrics>,
     ) -> Result<Self, PrometheusHttpError> {
         if config.connect_timeout.is_zero()
             || config.request_timeout.is_zero()
-            || config.poll_interval.is_zero()
+            || config.snapshot_interval.is_zero()
+            || config.aggregate_interval.is_zero()
             || config.max_response_bytes == 0
             || config.max_response_bytes > MAX_RESPONSE_BYTES
         {
@@ -95,7 +103,8 @@ impl PrometheusHttpAdapter {
             client,
             config,
             query_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_QUERIES)),
-            latest: Arc::new(RwLock::new(None)),
+            latest: Arc::new(RwLock::new(Some(unknown_snapshot()))),
+            incident_metrics,
         })
     }
 
@@ -103,21 +112,122 @@ impl PrometheusHttpAdapter {
     /// synchronously to application code while network I/O remains asynchronous.
     pub fn start_polling(&self) -> JoinHandle<()> {
         let adapter = self.clone();
+        let history_adapter = Self {
+            query_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_QUERIES)),
+            ..self.clone()
+        };
+        let counts_adapter = self.clone();
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(adapter.config.poll_interval);
-            interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
-            loop {
-                interval.tick().await;
-                match adapter.collect_snapshot().await {
-                    Ok(snapshot) => {
-                        if let Ok(mut latest) = adapter.latest.write() {
-                            *latest = Some(snapshot);
+            let history_loop = async move {
+                let mut interval = tokio::time::interval(history_adapter.config.aggregate_interval);
+                interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                loop {
+                    interval.tick().await;
+                    if let Err(error) = history_adapter.refresh_history().await {
+                        tracing::warn!(?error, "Prometheus history collection failed");
+                    }
+                }
+            };
+            let counts_loop = async move {
+                let mut interval = tokio::time::interval(counts_adapter.config.aggregate_interval);
+                interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                loop {
+                    interval.tick().await;
+                    let counts = tokio::time::timeout(
+                        counts_adapter.config.request_timeout,
+                        counts_adapter.incident_metrics.counts(),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok);
+                    if let Ok(mut latest) = counts_adapter.latest.write()
+                        && let Some(snapshot) = latest.as_mut()
+                    {
+                        snapshot.overview.active_incident_count =
+                            counts.as_ref().map(|value| value.active);
+                        snapshot.overview.resolved_incident_count_24h =
+                            counts.as_ref().map(|value| value.resolved_24h);
+                    }
+                }
+            };
+            let snapshot_loop = async move {
+                let mut interval = tokio::time::interval(adapter.config.snapshot_interval);
+                interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                loop {
+                    interval.tick().await;
+                    match adapter.collect_snapshot().await {
+                        Ok(mut snapshot) => {
+                            if let Ok(mut latest) = adapter.latest.write() {
+                                if let Some(previous) = latest.as_ref() {
+                                    snapshot.overview.active_incident_count =
+                                        previous.overview.active_incident_count;
+                                    snapshot.overview.resolved_incident_count_24h =
+                                        previous.overview.resolved_incident_count_24h;
+                                    snapshot.overview.request_history =
+                                        previous.overview.request_history.clone();
+                                    snapshot.overview.error_history =
+                                        previous.overview.error_history.clone();
+                                    snapshot.overview.latency_history =
+                                        previous.overview.latency_history.clone();
+                                    snapshot.overview.latency_p50_history =
+                                        previous.overview.latency_p50_history.clone();
+                                    snapshot.overview.latency_p99_history =
+                                        previous.overview.latency_p99_history.clone();
+                                }
+                                *latest = Some(snapshot);
+                            }
+                        }
+                        Err(error) => {
+                            tracing::warn!(?error, "Prometheus snapshot collection failed")
                         }
                     }
-                    Err(error) => tracing::warn!(?error, "Prometheus snapshot collection failed"),
                 }
-            }
+            };
+            tokio::select! { _ = history_loop => {}, _ = counts_loop => {}, _ = snapshot_loop => {} }
         })
+    }
+
+    async fn refresh_history(&self) -> Result<(), PrometheusHttpError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| PrometheusHttpError::ClockUnavailable)?
+            .as_secs();
+        let now = i64::try_from(now).map_err(|_| PrometheusHttpError::ClockUnavailable)?;
+        let start = now
+            .checked_sub(HISTORY_SECONDS)
+            .ok_or(PrometheusHttpError::ClockUnavailable)?;
+        let range = RangeWindow::new(start, now, HISTORY_STEP_SECONDS)
+            .map_err(|_| PrometheusHttpError::InvalidConfig)?;
+        let (requests, errors, p50, p95, p99) = tokio::join!(
+            self.query_range(RangeMetric::RequestsPerSecondByApplication, range),
+            self.query_range(RangeMetric::ServerErrorRate, range),
+            self.query_range(RangeMetric::Latency(LatencyQuantile::P50), range),
+            self.query_range(RangeMetric::Latency(LatencyQuantile::P95), range),
+            self.query_range(RangeMetric::Latency(LatencyQuantile::P99), range),
+        );
+        let history_or_empty = |result: Result<Vec<RangeSeries>, PrometheusHttpError>| {
+            result.unwrap_or_else(|error| {
+                tracing::warn!(?error, "Prometheus history query failed");
+                Vec::new()
+            })
+        };
+        let mut latest = self
+            .latest
+            .write()
+            .map_err(|_| PrometheusHttpError::SnapshotInvalid)?;
+        if let Some(snapshot) = latest.as_mut() {
+            snapshot.overview.request_history =
+                aggregate_history(history_or_empty(requests), RangeAggregation::Sum);
+            snapshot.overview.error_history =
+                aggregate_history(history_or_empty(errors), RangeAggregation::Sum);
+            snapshot.overview.latency_p50_history =
+                latency_history_milliseconds(history_or_empty(p50), LatencyQuantile::P50);
+            snapshot.overview.latency_history =
+                latency_history_milliseconds(history_or_empty(p95), LatencyQuantile::P95);
+            snapshot.overview.latency_p99_history =
+                latency_history_milliseconds(history_or_empty(p99), LatencyQuantile::P99);
+        }
+        Ok(())
     }
 
     pub async fn collect_snapshot(&self) -> Result<TelemetrySnapshot, PrometheusHttpError> {
@@ -130,14 +240,11 @@ impl PrometheusHttpAdapter {
         let now_unix_ms = now_unix_seconds
             .checked_mul(1_000)
             .ok_or(PrometheusHttpError::ClockUnavailable)?;
-        let start = now_unix_seconds
-            .checked_sub(HISTORY_SECONDS)
-            .ok_or(PrometheusHttpError::ClockUnavailable)?;
-        let range = RangeWindow::new(start, now_unix_seconds, HISTORY_STEP_SECONDS)
-            .map_err(|_| PrometheusHttpError::InvalidConfig)?;
+        let query_instant = |metric| self.query_vector(metric, now_unix_seconds);
 
         let (
             up,
+            scrape_timestamps,
             requests,
             server_errors,
             latency_p50,
@@ -147,57 +254,78 @@ impl PrometheusHttpAdapter {
             system_memory,
             heap_used,
             heap_max,
-        ) = tokio::try_join!(
-            self.query_vector(InstantMetric::ServiceUpByJob),
-            self.query_vector(InstantMetric::RequestsPerSecondByApplication),
-            self.query_vector(InstantMetric::ServerErrorsPerSecondByApplication),
-            self.query_vector(InstantMetric::LatencyByApplication(LatencyQuantile::P50)),
-            self.query_vector(InstantMetric::LatencyByApplication(LatencyQuantile::P95)),
-            self.query_vector(InstantMetric::LatencyByApplication(LatencyQuantile::P99)),
-            self.query_vector(InstantMetric::ProcessCpuByApplication),
-            self.query_vector(InstantMetric::SystemMemoryRatioByApplication),
-            self.query_vector(InstantMetric::HeapUsedBytesByApplication),
-            self.query_vector(InstantMetric::HeapMaxBytesByApplication),
-        )?;
+        ) = tokio::join!(
+            query_instant(InstantMetric::ServiceUpByJob),
+            query_instant(InstantMetric::ServiceScrapeTimestampByJob),
+            query_instant(InstantMetric::RequestsPerSecondByApplication),
+            query_instant(InstantMetric::ServerErrorsPerSecondByApplication),
+            query_instant(InstantMetric::LatencyByApplication(LatencyQuantile::P50)),
+            query_instant(InstantMetric::LatencyByApplication(LatencyQuantile::P95)),
+            query_instant(InstantMetric::LatencyByApplication(LatencyQuantile::P99)),
+            query_instant(InstantMetric::ProcessCpuByApplication),
+            query_instant(InstantMetric::SystemMemoryRatioByApplication),
+            query_instant(InstantMetric::HeapUsedBytesByApplication),
+            query_instant(InstantMetric::HeapMaxBytesByApplication),
+        );
+        let up = up?;
+        let scrape_timestamps = scrape_timestamps?;
+        let errors_available = server_errors.is_ok();
+        let latency_available = latency_p95.is_ok();
+        let metric_or_empty = |result: Result<Vec<MetricSample>, PrometheusHttpError>| {
+            result.unwrap_or_else(|error| {
+                tracing::warn!(?error, "Prometheus instant metric query failed");
+                Vec::new()
+            })
+        };
 
-        let (request_history, error_history, p50_history, p95_history, p99_history) = tokio::try_join!(
-            self.query_range(RangeMetric::RequestsPerSecondByApplication, range),
-            self.query_range(RangeMetric::ServerErrorRate, range),
-            self.query_range(RangeMetric::Latency(LatencyQuantile::P50), range),
-            self.query_range(RangeMetric::Latency(LatencyQuantile::P95), range),
-            self.query_range(RangeMetric::Latency(LatencyQuantile::P99), range),
-        )?;
-
-        build_snapshot(
+        let mut snapshot = build_snapshot(
             now_unix_ms,
-            up,
-            requests,
-            server_errors,
-            latency_p50,
-            latency_p95,
-            latency_p99,
-            process_cpu,
-            system_memory,
-            heap_used,
-            heap_max,
-            request_history,
-            error_history,
-            p50_history,
-            p95_history,
-            p99_history,
-        )
+            use_scrape_timestamps(up, &scrape_timestamps),
+            metric_or_empty(requests),
+            metric_or_empty(server_errors),
+            metric_or_empty(latency_p50),
+            metric_or_empty(latency_p95),
+            metric_or_empty(latency_p99),
+            metric_or_empty(process_cpu),
+            metric_or_empty(system_memory),
+            metric_or_empty(heap_used),
+            metric_or_empty(heap_max),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        )?;
+        if !errors_available {
+            snapshot.overview.http5xx_rate = None;
+            for node in &mut snapshot.topology.nodes {
+                node.http5xx_rate = None;
+            }
+        }
+        if !errors_available || !latency_available {
+            for node in &mut snapshot.topology.nodes {
+                if node.state == ObservationState::Up {
+                    node.state = ObservationState::Unknown;
+                }
+            }
+            snapshot.overview.collection_status = collection_state(&snapshot.topology.nodes);
+        }
+        Ok(snapshot)
     }
 
     async fn query_vector(
         &self,
         metric: InstantMetric,
+        evaluated_at: i64,
     ) -> Result<Vec<MetricSample>, PrometheusHttpError> {
         let _permit = self
             .query_slots
             .acquire()
             .await
             .map_err(|_| PrometheusHttpError::RequestFailed)?;
-        let response = self.send(PrometheusOperation::Instant(metric)).await?;
+        let response = self
+            .send(PrometheusOperation::Instant(metric, evaluated_at))
+            .await?;
         parse_vector_response(&response)
     }
 
@@ -251,6 +379,39 @@ impl PrometheusHttpAdapter {
     }
 }
 
+fn unknown_snapshot() -> TelemetrySnapshot {
+    let nodes = default_service_nodes();
+    TelemetrySnapshot {
+        overview: TelemetryOverview {
+            collection_status: collection_state(&nodes),
+            observed_at_unix_ms: None,
+            metrics_age_seconds: None,
+            requests_per_second: None,
+            http5xx_rate: None,
+            http_p50_milliseconds: None,
+            http_p95_milliseconds: None,
+            http_p99_milliseconds: None,
+            process_cpu_usage_ratio: None,
+            system_memory_usage_ratio: None,
+            jvm_heap_usage_ratio: None,
+            active_incident_count: None,
+            resolved_incident_count_24h: None,
+            recovery_count_24h: None,
+            recovery_data_status: RECOVERY_NOT_IMPLEMENTED.to_owned(),
+            request_history: Vec::new(),
+            error_history: Vec::new(),
+            latency_history: Vec::new(),
+            latency_p50_history: Vec::new(),
+            latency_p99_history: Vec::new(),
+        },
+        topology: ServiceTopology {
+            observed_at_unix_ms: None,
+            nodes,
+            edges: default_topology_edges(),
+        },
+    }
+}
+
 impl TelemetrySnapshotSource for PrometheusHttpAdapter {
     fn latest_snapshot(&self) -> Result<TelemetrySnapshot, TelemetryReadError> {
         let snapshot = self
@@ -272,27 +433,51 @@ fn refresh_snapshot_age(
         .as_millis();
     let now_unix_ms =
         i64::try_from(now_unix_ms).map_err(|_| PrometheusHttpError::ClockUnavailable)?;
-    let Some(observed_at) = snapshot.overview.observed_at_unix_ms else {
-        snapshot.overview.collection_status = ObservationState::Unknown;
-        snapshot.overview.metrics_age_seconds = None;
-        for node in &mut snapshot.topology.nodes {
-            node.state = ObservationState::Unknown;
-        }
-        return Ok(snapshot);
-    };
-    let age_ms = now_unix_ms.saturating_sub(observed_at).max(0);
-    snapshot.overview.metrics_age_seconds = Some((age_ms / 1_000) as u64);
-    if age_ms > 15_000 {
-        for node in &mut snapshot.topology.nodes {
-            if node
+    snapshot.overview.metrics_age_seconds = snapshot
+        .overview
+        .observed_at_unix_ms
+        .map(|observed_at| (now_unix_ms.saturating_sub(observed_at).max(0) / 1_000) as u64);
+    let snapshot_stale = snapshot
+        .overview
+        .observed_at_unix_ms
+        .is_none_or(|observed_at| now_unix_ms.saturating_sub(observed_at) > STALE_AFTER_MS);
+    let service_stale = snapshot.topology.nodes.iter().any(|node| {
+        !node.is_database()
+            && node
                 .observed_at_unix_ms
-                .is_none_or(|node_observed| now_unix_ms.saturating_sub(node_observed) > 15_000)
-            {
-                node.state = ObservationState::Unknown;
-            }
+                .is_none_or(|observed_at| now_unix_ms.saturating_sub(observed_at) > STALE_AFTER_MS)
+    });
+    if snapshot_stale || service_stale {
+        snapshot.overview.requests_per_second = None;
+        snapshot.overview.http5xx_rate = None;
+        snapshot.overview.http_p50_milliseconds = None;
+        snapshot.overview.http_p95_milliseconds = None;
+        snapshot.overview.http_p99_milliseconds = None;
+        snapshot.overview.process_cpu_usage_ratio = None;
+        snapshot.overview.system_memory_usage_ratio = None;
+        snapshot.overview.jvm_heap_usage_ratio = None;
+        if snapshot_stale {
+            snapshot.overview.active_incident_count = None;
+            snapshot.overview.resolved_incident_count_24h = None;
         }
-        snapshot.overview.collection_status = collection_state(&snapshot.topology.nodes);
     }
+    for node in &mut snapshot.topology.nodes {
+        if node
+            .observed_at_unix_ms
+            .is_none_or(|observed_at| now_unix_ms.saturating_sub(observed_at) > STALE_AFTER_MS)
+        {
+            node.state = ObservationState::Unknown;
+            node.requests_per_second = None;
+            node.http5xx_rate = None;
+            node.http_p50_milliseconds = None;
+            node.http_p95_milliseconds = None;
+            node.http_p99_milliseconds = None;
+            node.process_cpu_usage_ratio = None;
+            node.system_memory_usage_ratio = None;
+            node.jvm_heap_usage_ratio = None;
+        }
+    }
+    snapshot.overview.collection_status = collection_state(&snapshot.topology.nodes);
     Ok(snapshot)
 }
 
@@ -355,9 +540,11 @@ fn parse_vector_response(body: &[u8]) -> Result<Vec<MetricSample>, PrometheusHtt
     parse_response(body, "vector")?
         .result
         .into_iter()
-        .map(|result| {
-            let value = result.value.ok_or(PrometheusHttpError::InvalidResponse)?;
-            parse_sample(result.metric, &value)
+        .filter_map(|result| {
+            let Some(value) = result.value else {
+                return Some(Err(PrometheusHttpError::InvalidResponse));
+            };
+            parse_sample(result.metric, &value).transpose()
         })
         .collect()
 }
@@ -370,7 +557,7 @@ fn parse_range_response(body: &[u8]) -> Result<Vec<RangeSeries>, PrometheusHttpE
             let values = result.values.ok_or(PrometheusHttpError::InvalidResponse)?;
             let samples = values
                 .iter()
-                .map(|value| parse_sample(result.metric.clone(), value))
+                .filter_map(|value| parse_sample(result.metric.clone(), value).transpose())
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(RangeSeries {
                 labels: result.metric,
@@ -383,7 +570,7 @@ fn parse_range_response(body: &[u8]) -> Result<Vec<RangeSeries>, PrometheusHttpE
 fn parse_sample(
     labels: HashMap<String, String>,
     value: &[Value; 2],
-) -> Result<MetricSample, PrometheusHttpError> {
+) -> Result<Option<MetricSample>, PrometheusHttpError> {
     let timestamp_seconds = value[0]
         .as_f64()
         .filter(|timestamp| timestamp.is_finite() && *timestamp >= 0.0)
@@ -399,13 +586,14 @@ fn parse_sample(
         .parse::<f64>()
         .map_err(|_| PrometheusHttpError::InvalidResponse)?;
     if !parsed_value.is_finite() {
-        return Err(PrometheusHttpError::InvalidResponse);
+        // PromQL uses NaN for histogram quantiles with no observations.
+        return Ok(None);
     }
-    Ok(MetricSample {
+    Ok(Some(MetricSample {
         labels,
         timestamp_unix_ms: timestamp_millis.round() as i64,
         value: parsed_value,
-    })
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -480,7 +668,10 @@ fn build_snapshot(
         observed_at_unix_ms: observed_at,
         metrics_age_seconds,
         requests_per_second: total_requests,
-        http5xx_rate: error_rate(total_requests, total_errors),
+        http5xx_rate: error_rate(
+            total_requests.filter(|requests| *requests > 0.0),
+            total_errors,
+        ),
         http_p50_milliseconds: max_metric(&nodes, |node| node.http_p50_milliseconds),
         http_p95_milliseconds: max_metric(&nodes, |node| node.http_p95_milliseconds),
         http_p99_milliseconds: max_metric(&nodes, |node| node.http_p99_milliseconds),
@@ -490,24 +681,15 @@ fn build_snapshot(
         active_incident_count: None,
         resolved_incident_count_24h: None,
         recovery_count_24h: None,
-        recovery_data_status: UNKNOWN_RECOVERY_STATUS.to_owned(),
+        recovery_data_status: RECOVERY_NOT_IMPLEMENTED.to_owned(),
         request_history: aggregate_history(
             request_history,
             RangeMetric::RequestsPerSecondByApplication.aggregation(),
         ),
         error_history: aggregate_history(error_history, RangeMetric::ServerErrorRate.aggregation()),
-        latency_history: aggregate_history(
-            p95_history,
-            RangeMetric::Latency(LatencyQuantile::P95).aggregation(),
-        ),
-        latency_p50_history: aggregate_history(
-            p50_history,
-            RangeMetric::Latency(LatencyQuantile::P50).aggregation(),
-        ),
-        latency_p99_history: aggregate_history(
-            p99_history,
-            RangeMetric::Latency(LatencyQuantile::P99).aggregation(),
-        ),
+        latency_history: latency_history_milliseconds(p95_history, LatencyQuantile::P95),
+        latency_p50_history: latency_history_milliseconds(p50_history, LatencyQuantile::P50),
+        latency_p99_history: latency_history_milliseconds(p99_history, LatencyQuantile::P99),
     };
 
     Ok(TelemetrySnapshot {
@@ -536,12 +718,47 @@ fn latest_labeled<'a>(
         .max_by_key(|sample| sample.timestamp_unix_ms)
 }
 
+fn use_scrape_timestamps(
+    up: Vec<MetricSample>,
+    scrape_timestamps: &[MetricSample],
+) -> Vec<MetricSample> {
+    up.into_iter()
+        .filter_map(|mut scrape| {
+            let job = scrape.labels.get("job")?;
+            let instance = scrape.labels.get("instance")?;
+            let timestamp = scrape_timestamps.iter().find(|sample| {
+                sample.labels.get("job") == Some(job)
+                    && sample.labels.get("instance") == Some(instance)
+            })?;
+            let millis = (timestamp.value * 1_000.0).round();
+            if !(0.0..i64::MAX as f64).contains(&millis) {
+                return None;
+            }
+            scrape.timestamp_unix_ms = millis as i64;
+            Some(scrape)
+        })
+        .collect()
+}
+
 fn sum_values(samples: &[MetricSample]) -> Option<f64> {
     if samples.is_empty() {
         return None;
     }
     let total = samples.iter().map(|sample| sample.value).sum::<f64>();
     total.is_finite().then_some(total.max(0.0))
+}
+
+fn latency_history_milliseconds(
+    series: Vec<RangeSeries>,
+    quantile: LatencyQuantile,
+) -> Vec<MetricPoint> {
+    aggregate_history(series, RangeMetric::Latency(quantile).aggregation())
+        .into_iter()
+        .filter_map(|point| {
+            let milliseconds = latency_milliseconds(Some(point.value))?;
+            MetricPoint::new(point.timestamp_unix_ms, milliseconds).ok()
+        })
+        .collect()
 }
 
 fn aggregate_history(series: Vec<RangeSeries>, aggregation: RangeAggregation) -> Vec<MetricPoint> {
@@ -605,10 +822,9 @@ mod tests {
             ),
             Err(PrometheusHttpError::InvalidResponse)
         );
-        assert_eq!(
-            parse_vector_response(br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"NaN"]}]}}"#),
-            Err(PrometheusHttpError::InvalidResponse)
-        );
+        let samples = parse_vector_response(br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"NaN"]}]}}"#)
+            .expect("a missing PromQL value does not invalidate the response");
+        assert!(samples.is_empty());
     }
 
     #[test]
@@ -653,7 +869,7 @@ mod tests {
         );
         assert_eq!(snapshot.overview.requests_per_second, None);
         assert_eq!(snapshot.overview.http5xx_rate, None);
-        assert_eq!(snapshot.overview.recovery_data_status, "UNKNOWN");
+        assert_eq!(snapshot.overview.recovery_data_status, "NOT_IMPLEMENTED");
         assert!(snapshot.overview.request_history.is_empty());
         assert!(
             snapshot
@@ -678,10 +894,22 @@ mod tests {
         let snapshot = build_snapshot(
             1_700_000_000_000,
             vec![sample(&[("job", "aiops-app")], 1_700_000_000_000, 1.0)],
+            vec![sample(
+                &[("application", "aiops-app")],
+                1_700_000_000_000,
+                1.0,
+            )],
+            vec![sample(
+                &[("application", "aiops-app")],
+                1_700_000_000_000,
+                0.0,
+            )],
             vec![],
-            vec![],
-            vec![],
-            vec![],
+            vec![sample(
+                &[("application", "aiops-app")],
+                1_700_000_000_000,
+                0.05,
+            )],
             vec![],
             vec![],
             vec![],

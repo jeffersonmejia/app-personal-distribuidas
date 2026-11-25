@@ -1,5 +1,7 @@
 use std::fmt;
 
+pub const STALE_AFTER_MS: i64 = 15_000;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObservationState {
     Up,
@@ -199,7 +201,7 @@ pub fn service_state(
     let (Some(scrape_value), Some(observed_at)) = (scrape_value, observed_at_unix_ms) else {
         return ObservationState::Unknown;
     };
-    if now_unix_ms.saturating_sub(observed_at) > 15_000 {
+    if now_unix_ms.saturating_sub(observed_at) > STALE_AFTER_MS {
         return ObservationState::Unknown;
     }
     if scrape_value < 0.5 {
@@ -209,6 +211,9 @@ pub fn service_state(
         || http_p95_milliseconds.is_some_and(|latency| latency > 500.0)
     {
         return ObservationState::Degraded;
+    }
+    if http5xx_rate.is_none() || http_p95_milliseconds.is_none() {
+        return ObservationState::Unknown;
     }
     ObservationState::Up
 }
@@ -362,7 +367,7 @@ mod tests {
             ObservationState::Unknown
         );
         assert_eq!(
-            service_state(Some(1.0), Some(5_000), 20_000, None, None),
+            service_state(Some(1.0), Some(5_000), 20_000, Some(0.0), Some(1.0)),
             ObservationState::Up
         );
     }

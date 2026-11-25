@@ -145,9 +145,10 @@ impl AccessTokenIssuer for Hs256AccessTokenIssuer {
             AioPsRole::Admin => "ADMIN",
             AioPsRole::Operador => "OPERADOR",
         };
+        let subject = user.username.to_ascii_lowercase();
         let claims = Claims {
             iss: &self.issuer,
-            sub: &user.username,
+            sub: &subject,
             iat: issued_at,
             exp: expires_at,
             uid: user.id,

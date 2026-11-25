@@ -1,4 +1,6 @@
 use std::{
+    fs,
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -12,7 +14,7 @@ use axum::{
     routing::get,
 };
 use prometheus::{Encoder, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry, TextEncoder};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{CpuRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 const APPLICATION_LABEL: &str = "aiops-app";
 const HTTP_LATENCY_BUCKETS_SECONDS: &[f64] = &[
@@ -24,7 +26,14 @@ pub struct PrometheusMetrics {
     registry: Registry,
     request_duration_seconds: HistogramVec,
     process_cpu_usage: GaugeVec,
+    system_memory_total_bytes: GaugeVec,
+    system_memory_used_bytes: GaugeVec,
     system_memory_usage_ratio: GaugeVec,
+    system_memory_cgroup_limited: GaugeVec,
+    database_pool_connections_active: GaugeVec,
+    database_pool_connections_idle: GaugeVec,
+    database_pool_connections_waiting: GaugeVec,
+    database_pool_connections_max: GaugeVec,
 }
 
 impl PrometheusMetrics {
@@ -49,21 +58,102 @@ impl PrometheusMetrics {
         )?;
         registry.register(Box::new(process_cpu_usage.clone()))?;
 
+        let system_memory_total_bytes = system_memory_gauge(
+            "system_memory_total_bytes",
+            "Total memory available to the AIOps service in bytes, respecting a finite cgroup limit.",
+        )?;
+        registry.register(Box::new(system_memory_total_bytes.clone()))?;
+
+        let system_memory_used_bytes = system_memory_gauge(
+            "system_memory_used_bytes",
+            "Memory used by the AIOps service environment in bytes.",
+        )?;
+        registry.register(Box::new(system_memory_used_bytes.clone()))?;
+
         let system_memory_usage_ratio = GaugeVec::new(
             Opts::new(
                 "system_memory_usage_ratio",
-                "Fraction of host RAM currently used.",
+                "Fraction of memory available to the AIOps service currently used.",
             ),
             &["application"],
         )?;
         registry.register(Box::new(system_memory_usage_ratio.clone()))?;
 
+        let system_memory_cgroup_limited = GaugeVec::new(
+            Opts::new(
+                "system_memory_cgroup_limited",
+                "Whether memory metrics use a finite cgroup v2 limit (1) or host memory (0).",
+            ),
+            &["application"],
+        )?;
+        registry.register(Box::new(system_memory_cgroup_limited.clone()))?;
+
+        let database_pool_connections_active = pool_gauge(
+            "db_pool_connections_active",
+            "PostgreSQL connections currently checked out from the AIOps pool.",
+        )?;
+        registry.register(Box::new(database_pool_connections_active.clone()))?;
+
+        let database_pool_connections_idle = pool_gauge(
+            "db_pool_connections_idle",
+            "PostgreSQL connections currently available in the AIOps pool.",
+        )?;
+        registry.register(Box::new(database_pool_connections_idle.clone()))?;
+
+        let database_pool_connections_waiting = pool_gauge(
+            "db_pool_connections_waiting",
+            "Requests currently waiting for a PostgreSQL connection from the AIOps pool.",
+        )?;
+        registry.register(Box::new(database_pool_connections_waiting.clone()))?;
+
+        let database_pool_connections_max = pool_gauge(
+            "db_pool_connections_max",
+            "Configured maximum number of PostgreSQL connections in the AIOps pool.",
+        )?;
+        registry.register(Box::new(database_pool_connections_max.clone()))?;
+
         Ok(Self {
             registry,
             request_duration_seconds,
             process_cpu_usage,
+            system_memory_total_bytes,
+            system_memory_used_bytes,
             system_memory_usage_ratio,
+            system_memory_cgroup_limited,
+            database_pool_connections_active,
+            database_pool_connections_idle,
+            database_pool_connections_waiting,
+            database_pool_connections_max,
         })
+    }
+
+    pub fn start_database_pool_metrics(self: &Arc<Self>, pool: deadpool_postgres::Pool) {
+        let metrics = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                let status = pool.status();
+                let labels = [APPLICATION_LABEL];
+                metrics
+                    .database_pool_connections_active
+                    .with_label_values(&labels)
+                    .set(status.size.saturating_sub(status.available) as f64);
+                metrics
+                    .database_pool_connections_idle
+                    .with_label_values(&labels)
+                    .set(status.available as f64);
+                metrics
+                    .database_pool_connections_waiting
+                    .with_label_values(&labels)
+                    .set(status.waiting as f64);
+                metrics
+                    .database_pool_connections_max
+                    .with_label_values(&labels)
+                    .set(status.max_size as f64);
+            }
+        });
     }
 
     pub fn observe_request(&self, method: &Method, status: StatusCode, elapsed: Duration) {
@@ -85,6 +175,7 @@ impl PrometheusMetrics {
         tokio::spawn(async move {
             let pid = Pid::from_u32(std::process::id());
             let mut system = System::new();
+            system.refresh_cpu_list(CpuRefreshKind::nothing());
             let mut has_cpu_baseline = false;
 
             loop {
@@ -96,8 +187,8 @@ impl PrometheusMetrics {
                 );
 
                 if let Some(process) = system.process(pid) {
-                    if has_cpu_baseline {
-                        let logical_cpus = system.cpus().len().max(1) as f64;
+                    if has_cpu_baseline && !system.cpus().is_empty() {
+                        let logical_cpus = system.cpus().len() as f64;
                         let cpu_ratio =
                             (f64::from(process.cpu_usage()) / 100.0 / logical_cpus).clamp(0.0, 1.0);
                         metrics
@@ -108,20 +199,65 @@ impl PrometheusMetrics {
                     has_cpu_baseline = true;
                 }
 
-                let total_memory = system.total_memory();
-                if total_memory > 0 {
-                    let memory_ratio =
-                        (system.used_memory() as f64 / total_memory as f64).clamp(0.0, 1.0);
+                if let Some((total_memory, used_memory, cgroup_limited)) = memory_sample(&system) {
+                    let memory_ratio = (used_memory as f64 / total_memory as f64).clamp(0.0, 1.0);
+                    metrics
+                        .system_memory_total_bytes
+                        .with_label_values(&[APPLICATION_LABEL])
+                        .set(total_memory as f64);
+                    metrics
+                        .system_memory_used_bytes
+                        .with_label_values(&[APPLICATION_LABEL])
+                        .set(used_memory as f64);
                     metrics
                         .system_memory_usage_ratio
                         .with_label_values(&[APPLICATION_LABEL])
                         .set(memory_ratio);
+                    metrics
+                        .system_memory_cgroup_limited
+                        .with_label_values(&[APPLICATION_LABEL])
+                        .set(if cgroup_limited { 1.0 } else { 0.0 });
                 }
 
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         });
     }
+}
+
+fn pool_gauge(name: &str, help: &str) -> Result<GaugeVec, prometheus::Error> {
+    GaugeVec::new(Opts::new(name, help), &["application"])
+}
+
+fn system_memory_gauge(name: &str, help: &str) -> Result<GaugeVec, prometheus::Error> {
+    GaugeVec::new(Opts::new(name, help), &["application"])
+}
+
+fn memory_sample(system: &System) -> Option<(u64, u64, bool)> {
+    if let Some((used, limit)) = read_cgroup_memory() {
+        return Some((limit, used.min(limit), true));
+    }
+
+    let total = system.total_memory();
+    (total > 0).then(|| (total, system.used_memory().min(total), false))
+}
+
+fn read_cgroup_memory() -> Option<(u64, u64)> {
+    const CURRENT: &str = "/sys/fs/cgroup/memory.current";
+    const MAX: &str = "/sys/fs/cgroup/memory.max";
+
+    let current = fs::read_to_string(Path::new(CURRENT))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let max_raw = fs::read_to_string(Path::new(MAX)).ok()?;
+    let max_raw = max_raw.trim();
+    if max_raw == "max" {
+        return None;
+    }
+    let limit = max_raw.parse::<u64>().ok()?;
+    (limit > 0).then_some((current, limit))
 }
 
 pub fn router(metrics: Arc<PrometheusMetrics>) -> Router {

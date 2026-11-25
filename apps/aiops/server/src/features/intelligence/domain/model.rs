@@ -39,6 +39,13 @@ impl ModelMetadata {
         }
     }
 
+    pub fn invalid(id: impl Into<String>, task: ModelTask) -> Self {
+        Self {
+            status: ModelStatus::Invalid,
+            ..Self::unavailable(id, task)
+        }
+    }
+
     /// Reports metadata for development artifacts without making them decision eligible.
     pub fn development(
         id: impl Into<String>,
