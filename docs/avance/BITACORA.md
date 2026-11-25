@@ -1061,3 +1061,11 @@
 ## 2026-11-24 19:21:55 -05:00 — publicación confirmada
 
 `git push origin HEAD:main` PASS: `9cd392a..a61a906`. `git ls-remote origin refs/heads/main` confirmó `a61a90621f65a536c77807ac002695cd648bdd87`, idéntico a HEAD. Se publicaron seis commits de esta sesión más los doce locales previos, sin force ni bypass. Revisión posterior de Maven raíz confirma que `pom.xml`, `mvnw` y `mvnw.cmd` se conservan por el laboratorio Java y legacy. Quedan únicamente cuatro archivos WIP preexistentes del cliente del laboratorio, fuera de estos commits. Este registro se guarda en un commit documental adicional y se publica con push normal.
+
+## 2026-11-24 19:23:08 -05:00 — verificar y publicar cliente del laboratorio
+
+- Usuario autoriza revisar, commit y push de los cuatro archivos pendientes y solicita worktree limpio. Rama `codex/monorepo-layout-review`, base `7da6033`.
+- Cambios revisados: identidad visible Pedidos, login con formulario e ilustración para escritorio, ajustes responsive/reduced-motion y tema inicial claro que respeta preferencia guardada. No hay cambios de backend Java ni de contratos.
+- `npm test -- --reporter=dot`: primer intento FAIL por expectativa antigua de H1 `Tus pedidos`; se corrigió `src/App.test.tsx` para el encabezado `Iniciar sesión`. Reejecución PASS 2 archivos/6 pruebas. Test de sesión en memoria y autenticación conserva assertions de JWT no persistido y bearer al catálogo.
+- `npm run build` PASS 60 módulos. `npm run lint` PASS sin warnings. `git diff --check` PASS. No se ejecutó navegador E2E ni auditoría visual; validación limitada a código, build y regresiones existentes.
+- Se agrupa en un commit semántico el cliente y esta evidencia; después se ejecuta push normal a main y se comprueba hash remoto y status sin modificaciones. No se altera protección ni se usa force.

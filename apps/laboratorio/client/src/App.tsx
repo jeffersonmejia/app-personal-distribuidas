@@ -184,32 +184,46 @@ function App() {
   if (!token) {
     return <main className={styles.loginPage}>
       <section className={styles.loginCard} aria-labelledby="login-heading">
-        <div className={styles.brandMark} aria-hidden="true">L</div>
-        <p className={styles.eyebrow}>LABORATORIO DISTRIBUIDO</p>
-        <h1 id="login-heading">Tus pedidos,<br />en un solo lugar.</h1>
-        <p className={styles.muted}>Ingresa con tu cuenta del laboratorio para consultar el catálogo y tus pedidos.</p>
+        <h1 id="login-heading">Iniciar sesión</h1>
         <form className={styles.loginForm} onSubmit={onLogin}>
           <label htmlFor="username">Usuario</label>
-          <input id="username" name="username" autoComplete="username" minLength={3} maxLength={64} required />
+          <span className={styles.loginInputWrap}><svg className={styles.loginInputIcon} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg><input id="username" name="username" autoComplete="username" minLength={3} maxLength={64} required /></span>
           <label htmlFor="password">Contraseña</label>
-          <input id="password" name="password" type="password" autoComplete="current-password" maxLength={72} required />
+          <span className={styles.loginInputWrap}><svg className={styles.loginInputIcon} viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2.5" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg><input id="password" name="password" type="password" autoComplete="current-password" maxLength={72} required /></span>
           {actionError && <p className={styles.error} role="alert">{actionError}</p>}
           <button className={styles.primaryButton} type="submit" disabled={loading}>
-            {loading ? 'Ingresando…' : 'Entrar'} <span aria-hidden="true">→</span>
+            {loading ? 'Ingresando…' : 'Entrar'}
           </button>
         </form>
-        <p className={styles.securityNote}>La sesión se guarda solo en memoria y vence en 15 minutos.</p>
       </section>
-      <button className={styles.themeButton} onClick={toggleTheme} aria-label={`Cambiar a tema ${scheme === 'light' ? 'oscuro' : 'claro'}`}>
-        {scheme === 'light' ? '☾' : '☀'} <span>{scheme === 'light' ? 'Tema oscuro' : 'Tema claro'}</span>
-      </button>
+      <aside className={styles.loginAside} aria-label="Gestión de pedidos">
+        <div className={styles.loginAsideContent}>
+          <svg className={styles.orderIllustration} viewBox="0 0 440 300" role="img" aria-label="Ilustración de una bolsa y un pedido listo">
+            <circle cx="220" cy="150" r="132" fill="none" stroke="#3A3A3C" strokeWidth="1" />
+            <circle cx="220" cy="150" r="104" fill="none" stroke="#2D2D30" strokeWidth="1" />
+            <rect x="90" y="72" width="128" height="164" rx="20" fill="#18181A" stroke="#444448" strokeWidth="1.5" />
+            <path d="M132 123h44l-4 69h-36l-4-69Z" fill="none" stroke="#F5F5F7" strokeWidth="2.5" strokeLinejoin="round" />
+            <path d="M142 124v-9a12 12 0 0 1 24 0v9" fill="none" stroke="#F5F5F7" strokeWidth="2.5" strokeLinecap="round" />
+            <path d="M143 151h22M143 163h22" stroke="#85858A" strokeWidth="2" strokeLinecap="round" />
+            <rect x="222" y="54" width="128" height="190" rx="20" fill="#202023" stroke="#55555A" strokeWidth="1.5" />
+            <circle cx="286" cy="109" r="26" fill="#F5F5F7" />
+            <path d="m274 109 8 8 16-17" fill="none" stroke="#171719" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M251 158h70M251 174h70M251 190h48" stroke="#85858A" strokeWidth="2" strokeLinecap="round" />
+            <path d="M83 251h275" stroke="#5B5B60" strokeWidth="1" strokeLinecap="round" />
+          </svg>
+          <div className={styles.loginAsideCopy}>
+            <h2>Todo tu pedido, bajo control.</h2>
+            <p>Encuentra lo que necesitas, reúne tus productos y consulta cada pedido desde un solo lugar.</p>
+          </div>
+        </div>
+      </aside>
     </main>
   }
 
   return <div className={styles.appShell}>
     <header className={styles.topBar}>
-      <a className={styles.brand} href="#catalog" onClick={() => setView('catalog')} aria-label="Inicio del laboratorio">
-        <span className={styles.brandMarkSmall} aria-hidden="true">L</span><span>Laboratorio</span>
+      <a className={styles.brand} href="#catalog" onClick={() => setView('catalog')} aria-label="Inicio de Pedidos">
+        <span className={styles.brandMarkSmall} aria-hidden="true">P</span><span>Pedidos</span>
       </a>
       <div className={styles.accountActions}>
         <button className={styles.themeButtonCompact} onClick={toggleTheme} aria-label={`Cambiar a tema ${scheme === 'light' ? 'oscuro' : 'claro'}`}>
@@ -225,7 +239,7 @@ function App() {
         <div>
           <p className={styles.eyebrow}>ESPACIO DE COMPRAS</p>
           <h1>{view === 'catalog' ? 'Explora el catálogo' : view === 'cart' ? 'Tu pedido' : 'Tus pedidos'}</h1>
-          <p className={styles.muted}>{view === 'catalog' ? 'Productos de prueba disponibles en el laboratorio.' : view === 'cart' ? 'Revisa los artículos antes de confirmar.' : 'Consulta el detalle de tus compras anteriores.'}</p>
+          <p className={styles.muted}>{view === 'catalog' ? 'Encuentra productos y agrégalos a tu pedido.' : view === 'cart' ? 'Revisa los artículos antes de confirmar.' : 'Consulta el detalle de tus compras anteriores.'}</p>
         </div>
         <div className={styles.rolePill}>{user?.role === 'ADMIN' ? 'Administrador' : 'Usuario'}</div>
       </section>
@@ -237,7 +251,7 @@ function App() {
       {view === 'catalog' && <section aria-label="Catálogo de productos" className={styles.productGrid}>
         {!loading && products.length === 0 && <div className={styles.emptyState}><span className={styles.emptyIcon} aria-hidden="true">▦</span><h2>El catálogo está vacío</h2><p>Cuando haya productos disponibles, aparecerán aquí.</p></div>}
         {products.map((product) => <article className={styles.productCard} key={product.id}>
-          <div className={styles.productArtwork} aria-hidden="true"><span>{product.name.trim().slice(0, 1).toUpperCase()}</span><span className={styles.testStamp}>LAB</span></div>
+            <div className={styles.productArtwork} aria-hidden="true"><span>{product.name.trim().slice(0, 1).toUpperCase()}</span><span className={styles.testStamp}>PEDIDOS</span></div>
           <div className={styles.productInfo}>
             <div className={styles.productMeta}><span>{product.sku}</span>{product.testData && <span className={styles.testBadge}>Dato de prueba</span>}</div>
             <h2>{product.name}</h2>

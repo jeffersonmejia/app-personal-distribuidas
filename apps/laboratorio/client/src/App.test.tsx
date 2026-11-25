@@ -29,7 +29,7 @@ describe('laboratory client sign-in screen', () => {
 
     act(() => root?.render(<App />))
 
-    expect(container.querySelector('h1')?.textContent).toContain('Tus pedidos')
+    expect(container.querySelector('h1')?.textContent).toBe('Iniciar sesión')
     expect(container.querySelector('input[name="username"]')).not.toBeNull()
     expect(container.querySelector('input[name="password"]')).not.toBeNull()
     expect(container.querySelector('form button[type="submit"]')?.textContent).toContain('Entrar')

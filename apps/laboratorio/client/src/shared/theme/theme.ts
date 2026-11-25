@@ -13,5 +13,5 @@ export function applyColorScheme(scheme: ColorScheme): void {
 export function initialColorScheme(): ColorScheme {
   const stored = window.localStorage.getItem('lab-color-scheme')
   if (stored === 'light' || stored === 'dark') return stored
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return 'light'
 }

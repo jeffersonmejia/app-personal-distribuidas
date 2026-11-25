@@ -9,25 +9,34 @@
 }
 
 .loginPage {
-  min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: 2rem 1rem;
-  background:
-    radial-gradient(ellipse at 15% 10%, var(--md-sys-color-primary-container), transparent 38%),
-    var(--md-sys-color-surface);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 1rem;
+  background: #FFFFFF;
+  color: #1C1C1E;
+  --md-sys-color-surface: #FFFFFF;
+  --md-sys-color-on-surface: #1C1C1E;
+  --md-sys-color-surface-container-low: #FFFFFF;
+  --md-sys-color-on-surface-variant: #636366;
+  --md-sys-color-outline-variant: #D1D1D6;
+  --md-sys-color-primary: #111113;
+  --md-sys-color-on-primary: #FFFFFF;
+  --md-sys-color-error: #B3261E;
 }
 
 .loginCard {
+  display: grid;
   width: min(100%, 28rem);
-  padding: clamp(1.5rem, 6vw, 3rem);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 2rem;
-  background: var(--md-sys-color-surface-container-low);
-  box-shadow: 0 1.5rem 4rem color-mix(in srgb, var(--md-sys-color-shadow) 12%, transparent);
+  gap: 0.55rem;
+  padding: clamp(1.25rem, 6vw, 2rem);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  animation: loginEnter 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.brandMark,
 .brandMarkSmall {
   display: grid;
   place-items: center;
@@ -37,23 +46,17 @@
   letter-spacing: -0.06em;
 }
 
-.brandMark { width: 3.25rem; height: 3.25rem; margin-bottom: 2rem; border-radius: 1.125rem; font-size: 1.5rem; }
 .brandMarkSmall { width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; font-size: 1.1rem; }
 .eyebrow { margin: 0 0 0.65rem; color: var(--md-sys-color-primary); font-size: 0.69rem; font-weight: 800; letter-spacing: 0.14em; }
-.loginCard h1 { margin: 0; font-size: clamp(2.1rem, 9vw, 3.2rem); letter-spacing: -0.06em; line-height: 1.04; }
+.loginCard h1 { margin: 0.15rem 0 0; font-size: clamp(2rem, 7vw, 2.5rem); letter-spacing: -0.045em; line-height: 1.1; }
 .muted { color: var(--md-sys-color-on-surface-variant); line-height: 1.6; }
-.loginCard > .muted { margin: 1rem 0 2rem; }
-.loginForm { display: grid; gap: 0.65rem; }
-.loginForm label { margin-top: 0.55rem; font-size: 0.85rem; font-weight: 700; }
-.loginForm input {
-  min-height: 3.25rem;
-  padding: 0 0.9rem;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 0.9rem;
-  color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface);
-}
-.loginForm input:focus { border-color: var(--md-sys-color-primary); }
+.loginCard h1 + .loginForm { margin-top: 1.15rem; }
+.loginForm { display: grid; gap: 0.45rem; }
+.loginForm label { margin-top: 0.2rem; color: #1C1C1E; font-size: 0.85rem; font-weight: 650; }
+.loginInputWrap { display: flex; align-items: center; gap: 0.65rem; min-height: 2.9rem; padding: 0 0.8rem; border: 0; border-radius: 0.75rem; background: #F2F2F2; }
+.loginInputWrap:focus-within { outline: 2px solid #636366; outline-offset: 0; }
+.loginInputIcon { width: 1.15rem; height: 1.15rem; flex: none; fill: none; stroke: #3A3A3C; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.loginInputWrap input { width: 100%; min-width: 0; min-height: 2.75rem; padding: 0; border: 0; outline: 0; background: transparent; color: #1C1C1E; font-size: 16px; }
 .primaryButton,
 .secondaryButton {
   min-height: 3.25rem;
@@ -70,26 +73,16 @@
   cursor: pointer;
   transition: filter 140ms ease, transform 140ms ease;
 }
-.primaryButton { margin-top: 0.75rem; }
+.primaryButton { margin-top: 0.55rem; border-radius: 0.75rem; background: #111113; color: #FFFFFF; }
 .primaryButton:hover:not(:disabled), .secondaryButton:hover { filter: brightness(1.08); transform: translateY(-1px); }
 .primaryButton:disabled { opacity: 0.65; cursor: wait; }
 .secondaryButton { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
-.securityNote { margin: 1.2rem 0 0; color: var(--md-sys-color-on-surface-variant); font-size: 0.77rem; text-align: center; }
 .error { margin: 0.35rem 0; color: var(--md-sys-color-error); font-size: 0.875rem; }
-.themeButton {
-  position: fixed;
-  top: 1rem;
-  right: 1rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0 0.95rem;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 999px;
-  color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container);
-  cursor: pointer;
+.loginAside { display: none; }
+
+@keyframes loginEnter {
+  from { opacity: 0; transform: translateY(0.65rem) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .topBar {
@@ -180,6 +173,21 @@
 .bottomNav .navActive { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
 .navIcon { font-size: 1rem; }
 .cartCount { position: absolute; top: 0.35rem; right: 0.45rem; min-width: 1.15rem; padding: 0.1rem 0.2rem; border-radius: 999px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font-size: 0.63rem; text-align: center; }
+
+@media (min-width: 64rem) {
+  .loginPage { height: 100vh; height: 100dvh; min-height: 0; grid-template-columns: minmax(28rem, 38%) minmax(0, 1fr); align-items: stretch; gap: 0; overflow: hidden; padding: 0; }
+  .loginCard { width: min(100%, 30rem); height: 100%; justify-self: center; align-content: center; padding: clamp(1.5rem, 3vw, 3rem); }
+  .loginAside { display: grid; width: 100%; height: 100%; min-height: 0; padding: clamp(2rem, 5vw, 5rem); place-items: center; overflow: hidden; background: radial-gradient(ellipse at 55% 32%, #29292D 0%, #19191B 48%, #101012 100%); color: #FFFFFF; }
+  .loginAsideContent { display: grid; width: min(100%, 44rem); gap: clamp(1.5rem, 4vh, 3rem); }
+  .orderIllustration { display: block; width: min(100%, 29rem); max-height: min(42vh, 22rem); justify-self: center; }
+  .loginAsideCopy { max-width: 38rem; }
+  .loginAsideCopy h2 { margin: 0; color: #FFFFFF; font-size: clamp(1.8rem, 3vw, 2.8rem); letter-spacing: -0.035em; line-height: 1.12; }
+  .loginAsideCopy p { max-width: 34rem; margin: 0.8rem 0 0; color: #C7C7CC; font-size: 1rem; line-height: 1.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loginCard { animation: none; }
+}
 
 @media (max-width: 48rem) {
   .topBar { height: 4rem; padding: 0 0.9rem; }
