@@ -1,6 +1,6 @@
 # 003-005 — ejecutar e2e eventos
 
-Estado: **PENDIENTE** · Prioridad: **P0 / orden 005**
+Estado: **VERIFICADO** · Prioridad: **P0 / orden 005**
 
 Dependencias: 004. Responsable: Integrador.
 
@@ -23,3 +23,9 @@ No requiere ML.
 ## Validación y evidencia
 
 Playwright con runtime y auth reales; registrar cuáles señales vienen de fixture.
+
+## Evidencia de cierre
+
+Commit `1f6719f`: fixture Rust gated por `stage003-test-fixture`, runner `tooling/scripts/Test-Stage003Client.ps1`, spec permanente `incident-reconnect.spec.ts`. Ejecutado contra API Rust, PostgreSQL aislado y Vite: desktop 1440×1000 PASS 1/1 (12,7 s), móvil 390×844 PASS 1/1 (12,9 s). Valida bootstrap/login, evento tipado exacto, UI, reconexión con ticket nuevo y REST autoritativo tras perder RESUELTO; además ADMIN/OPERADOR marcan lectura sin afectar al otro usuario. Tokens y passwords solo en memoria, sin traces/screenshots.
+
+La telemetría es fixture sintético; persistencia/auth/eventos/API/browser son reales. No acredita fuentes de telemetría real, rendimiento, inferencia ML ni umbrales de detección/recuperación. El runner retiró contenedores/volúmenes/red/procesos propios; puertos 8080/9090/5173/55441 libres tras finalizar. Reporte depurado en `docs/avance/evidencias/etapa-003/rust-browser-events-20261125.json`.

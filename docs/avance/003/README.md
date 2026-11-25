@@ -1,6 +1,6 @@
 # Etapa 003 — microtareas de ejecución
 
-Base: commit `094d6c1`, worktree principal, rama `codex/monorepo-layout-review`. Estado de etapa: **44% (4/9 P0)** según [ESTADO](../ESTADO.md) y [CRITERIOS](../CRITERIOS.md). El índice organiza trabajo; no reemplaza esas fuentes ni convierte progreso de código en aceptación.
+Base: commit `094d6c1`, worktree principal, rama `codex/monorepo-layout-review`. Estado de etapa: **56% (5/9 P0)** según [ESTADO](../ESTADO.md) y [CRITERIOS](../CRITERIOS.md). El índice organiza trabajo; no reemplaza esas fuentes ni convierte progreso de código en aceptación.
 
 ## Orden y dependencias
 
@@ -9,9 +9,9 @@ Base: commit `094d6c1`, worktree principal, rama `codex/monorepo-layout-review`.
 | [003-001](001_base-y-criterios.md) | base y criterios | VERIFICADO | ninguna |
 | [003-002](002_ventanas-por-servicio.md) | ventanas por servicio | VERIFICADO | 001 |
 | [003-003](003_contrato-de-senales.md) | contrato de senales | VERIFICADO | 001 |
-| [003-004](004_programar-e2e-eventos.md) | programar e2e eventos | PENDIENTE | 001 |
-| [003-005](005_ejecutar-e2e-eventos.md) | ejecutar e2e eventos | PENDIENTE | 004 |
-| [003-006](006_productores-y-telemetria-real.md) | productores y telemetria real | PENDIENTE | 003 |
+| [003-004](004_programar-e2e-eventos.md) | programar e2e eventos | VERIFICADO | 001 |
+| [003-005](005_ejecutar-e2e-eventos.md) | ejecutar e2e eventos | VERIFICADO | 004 |
+| [003-006](006_productores-y-telemetria-real.md) | productores y telemetria real | EN_PROGRESO | 003 |
 | [003-007](007_accesibilidad-y-grafo.md) | accesibilidad y grafo | PENDIENTE | 005, 006 |
 | [003-008](008_integrar-onnx-desarrollo.md) | integrar onnx desarrollo | PENDIENTE | 002, 003, 006 |
 | [003-009](009_diagnostico-hibrido.md) | diagnostico hibrido | PENDIENTE | 006, 008 |
@@ -38,6 +38,6 @@ Base: commit `094d6c1`, worktree principal, rama `codex/monorepo-layout-review`.
 | Diagnóstico híbrido | 006, 008, 009 |
 | Notificaciones WebSocket integradas con React | 004, 005 |
 
-## Registro inicial
+## Avance vigente
 
-001 (organización), 002 (buffer Rust, 7/7 tests) y 003 (contrato de señales) terminadas: **3/11 microtareas**. Diseño E2E documentado para 004, implementación pendiente. La etapa conserva **44% (4/9 P0)**. Siguiente tarea: 004; en paralelo puede prepararse instrumentación 006 según contrato 003.
+**5/11 microtareas** terminadas: 001–005. 004/005 tienen E2E desktop y móvil PASS, entrega/reconexión y lectura independiente ADMIN/OPERADOR. Etapa: **56% (5/9 P0)** al cerrar notificaciones WebSocket; quedan cuatro criterios de etapa pendientes. 006 en progreso (pool implementado, productores y verificación real pendientes). Próxima acción: 006; 008/009 dependen de sus señales, 007 también requiere grafo con datos reales. 010 depende de los artefactos/evaluación del usuario si hace falta nuevo modelo.

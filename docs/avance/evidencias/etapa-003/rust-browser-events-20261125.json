@@ -1,0 +1,61 @@
+{
+  "checked_at_utc": "2026-11-25T00:47:36Z",
+  "commit_code": "1f6719f",
+  "pool_code_commit": "2a86787",
+  "runner": "tooling/scripts/Test-Stage003Client.ps1",
+  "spec": "quality/tests/integration/aiops-client-e2e/specs/incident-reconnect.spec.ts",
+  "runtime": "Rust AIOps + disposable PostgreSQL + React/Vite + Chromium",
+  "telemetry": "synthetic_fixture",
+  "ml_training": false,
+  "ml_statistical_evaluation": false,
+  "runs": [
+    {
+      "id": "stage003-e2e-20261125004551-29a65e95",
+      "viewport": [
+        1440,
+        1000
+      ],
+      "passed": 1,
+      "failed": 0,
+      "test_seconds": 12.7
+    },
+    {
+      "id": "stage003-e2e-20261125004642-d6374ffd",
+      "viewport": [
+        390,
+        844
+      ],
+      "passed": 1,
+      "failed": 0,
+      "test_seconds": 12.9
+    }
+  ],
+  "assertions": [
+    "real bootstrap and login",
+    "typed event schema and aiops.events.v1",
+    "persisted incident rendered in React",
+    "fresh single-use ticket after disconnect",
+    "resolution persisted during disconnected interval with no received resolution event",
+    "REST refresh and resolved UI after reconnect",
+    "independent ADMIN/OPERADOR notification read state"
+  ],
+  "rust_suite": {
+    "library_passed": 95,
+    "fixture_passed": 6,
+    "failed": 0,
+    "db_tests_ignored": 2
+  },
+  "cleanup_verified": true,
+  "ports_verified_free": [
+    8080,
+    9090,
+    5173,
+    55441
+  ],
+  "limitations": [
+    "No real telemetry-source acceptance",
+    "No ML quality acceptance",
+    "No detection or recovery SLO measurement",
+    "No full accessibility audit"
+  ]
+}
