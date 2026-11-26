@@ -1,7 +1,7 @@
 use std::{process::Stdio, sync::Arc, time::Duration};
 
 use chrono::Utc;
-use tokio::{process::Command, sync::Mutex, task::JoinSet, time::timeout};
+use tokio::{process::Command, sync::Mutex, time::timeout};
 
 use super::domain::{Application, ContainerObservation, ContainerState, ContainerStatus};
 
@@ -87,30 +87,59 @@ impl WslDockerReader {
         }
     }
 
-    /// Reads at most the three allowlisted applications concurrently.
+    /// Reads the fixed inventory in one WSL process so command startup overhead
+    /// does not create gaps in the one-second observation cadence.
     pub async fn inspect_all(&self) -> Vec<ContainerObservation> {
-        let mut tasks = JoinSet::new();
-        for application in Application::ALL {
-            let reader = self.clone();
-            tasks.spawn(async move { reader.inspect(application).await });
+        if self.verify_rootless().await.is_err() {
+            return Application::ALL
+                .into_iter()
+                .map(ContainerObservation::unknown)
+                .collect();
         }
 
+        let names: Vec<_> = Application::ALL
+            .into_iter()
+            .map(|application| {
+                format!(
+                    "{}{suffix}",
+                    application.name(),
+                    suffix = self.container_suffix
+                )
+            })
+            .collect();
+        let mut docker_args = vec![
+            "inspect".to_owned(),
+            "--format".to_owned(),
+            "{{json .State}}".to_owned(),
+        ];
+        docker_args.extend(names);
+        let docker_args: Vec<_> = docker_args.iter().map(String::as_str).collect();
+        let Ok(output) = run_wsl_docker(&self.distribution, &docker_args).await else {
+            return Application::ALL
+                .into_iter()
+                .map(ContainerObservation::unknown)
+                .collect();
+        };
+
         let mut observations = Vec::with_capacity(Application::ALL.len());
-        while let Some(result) = tasks.join_next().await {
-            match result {
-                Ok(observation) => observations.push(observation),
-                Err(_) => {}
-            }
+        for (application, line) in Application::ALL
+            .into_iter()
+            .zip(output.split(|byte| *byte == b'\n'))
+        {
+            let observation = parse_container_state(line)
+                .map(|state| ContainerObservation::Known {
+                    application,
+                    state,
+                    observed_at: Utc::now(),
+                })
+                .unwrap_or_else(|_| ContainerObservation::unknown(application));
+            observations.push(observation);
         }
-        for application in Application::ALL {
-            if !observations
-                .iter()
-                .any(|observation| observation.application() == application)
-            {
-                observations.push(ContainerObservation::unknown(application));
-            }
+        while observations.len() < Application::ALL.len() {
+            observations.push(ContainerObservation::unknown(
+                Application::ALL[observations.len()],
+            ));
         }
-        observations.sort_by_key(ContainerObservation::application);
         observations
     }
 }
