@@ -12,7 +12,7 @@ fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(git -C "$script_dir" rev-parse --show-toplevel)"
 cd "$repo_root"
-ml_project="$repo_root/apps/ml"
+ml_project="$repo_root/apps/workloads/model"
 
 if ! command -v colab >/dev/null 2>&1; then
   echo "google-colab-cli is missing from PATH in WSL." >&2

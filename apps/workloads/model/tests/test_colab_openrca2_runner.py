@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
-RUNNER_DIR = Path(__file__).resolve().parents[3] / "tooling" / "scripts" / "ml"
+RUNNER_DIR = Path(__file__).resolve().parents[4] / "scripts" / "model"
 sys.path.insert(0, str(RUNNER_DIR))
 
 from colab_openrca2 import session_list_contains
