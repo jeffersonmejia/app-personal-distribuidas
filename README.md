@@ -51,6 +51,17 @@ The ML workload is separate and runs only when requested. HealOps and laboratory
 
 Exact dependency versions are recorded in each component's lockfiles and build manifests.
 
+### Languages by area
+
+| Language | Area | Usage |
+|---|---|---|
+| TypeScript | Frontend — HealOps and laboratory | React web clients. |
+| Rust | Backend — HealOps | Platform API and backend services. |
+| Java | Backend — laboratory | Auth (Quarkus), Products, and Orders (Spring Boot). |
+| SQL | Databases — HealOps and laboratory | PostgreSQL schemas, migrations, and database scripts. |
+| Python | ML — HealOps | Model training, evaluation, artifact validation, and ML orchestration. |
+| PowerShell | Tooling — local operations | Windows startup, bootstrap, and operational scripts. |
+
 ## 4. Local requirements
 
 - Windows 11 with PowerShell and Docker Desktop running.
