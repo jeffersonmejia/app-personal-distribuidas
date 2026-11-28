@@ -46,6 +46,13 @@ pub struct RecoveryCommandDispatcher {
     retry_max_delay_ms: NonZeroU64,
 }
 
+pub struct RecoveryDispatchSettings {
+    pub maximum_response_age_ms: NonZeroU64,
+    pub execution_timeout_ms: NonZeroU64,
+    pub retry_base_delay_ms: NonZeroU64,
+    pub retry_max_delay_ms: NonZeroU64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DispatchReceipt {
     pub permit: DispatchPermit,
@@ -111,20 +118,17 @@ impl RecoveryCommandDispatcher {
         store: Arc<dyn RecoveryDispatchStore>,
         executor: Arc<dyn RecoveryExecutor>,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
-        maximum_response_age_ms: NonZeroU64,
-        execution_timeout_ms: NonZeroU64,
-        retry_base_delay_ms: NonZeroU64,
-        retry_max_delay_ms: NonZeroU64,
+        settings: RecoveryDispatchSettings,
     ) -> Self {
         Self {
             acceptance,
             store,
             executor,
             clock,
-            maximum_response_age_ms,
-            execution_timeout_ms,
-            retry_base_delay_ms,
-            retry_max_delay_ms,
+            maximum_response_age_ms: settings.maximum_response_age_ms,
+            execution_timeout_ms: settings.execution_timeout_ms,
+            retry_base_delay_ms: settings.retry_base_delay_ms,
+            retry_max_delay_ms: settings.retry_max_delay_ms,
         }
     }
 
