@@ -22,7 +22,7 @@ describe('application shell accessibility', () => {
       <Routes><Route element={<AppShell />}><Route index element={<h2>Inicio</h2>} /></Route></Routes>
     </MemoryRouter>)
 
-    expect(screen.getByRole('heading', { level: 1, name: 'AIOps' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'HealOps' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 2, name: 'Inicio' })).toBeTruthy()
     const status = screen.getByRole('status')
     expect(status.getAttribute('aria-live')).toBe('polite')

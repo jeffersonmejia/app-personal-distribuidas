@@ -50,7 +50,7 @@ export function AppShell() {
   return <div className="app-frame">
     <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
     <header className="app-header">
-      <div className="brand-lockup"><span className="brand-mark" aria-hidden="true">A</span><div><h1 className="brand-title">AIOps</h1><span>Operaciones distribuidas</span></div></div>
+      <div className="brand-lockup"><span className="brand-mark" aria-hidden="true">H</span><div><h1 className="brand-title">HealOps</h1><span>Operaciones distribuidas</span></div></div>
       <div className="header-actions"><ColorSchemeToggle /><span className={`connection-state connection-${connection}`} role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true" />{connection === 'connected' ? 'Eventos en vivo' : connection === 'offline' ? 'Sin sesión en vivo' : connection === 'connecting' ? 'Conectando' : 'Reconectando'}</span>
         {session && <><NotificationCenter /><span className="user-chip">{session.username}<small>{session.role}</small></span><button className="button button-quiet" onClick={() => void signOut()}>Salir</button></>}
       </div>

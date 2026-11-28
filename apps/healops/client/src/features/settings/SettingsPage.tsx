@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthContext'
 export function SettingsPage() {
   const { session } = useAuth()
   return <div className="page-stack">
-    <div className="page-heading"><div><p className="eyebrow">Cuenta y configuración</p><h2>Ajustes</h2><p>Disponibilidad según contratos AIOps publicados.</p></div></div>
+    <div className="page-heading"><div><p className="eyebrow">Cuenta y configuración</p><h2>Ajustes</h2><p>Disponibilidad según contratos HealOps publicados.</p></div></div>
     <section className="detail-card"><h3>Cuenta actual</h3><dl className="account-facts">
       <div><dt>Usuario</dt><dd>{session?.username}</dd></div><div><dt>Rol</dt><dd>{session?.role}</dd></div><div><dt>Identificador</dt><dd><code>{session?.userId}</code></dd></div>
     </dl></section>

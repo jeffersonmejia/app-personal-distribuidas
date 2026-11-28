@@ -20,7 +20,7 @@ export function OverviewPage() {
   const resource = useResource(load, lastEvent, 3_000)
 
   return <div className="page-stack">
-    <div className="page-heading"><div><p className="eyebrow">Visión general</p><h2>Inicio</h2><p>Señales observadas del sistema AIOps.</p></div></div>
+    <div className="page-heading"><div><p className="eyebrow">Visión general</p><h2>Inicio</h2><p>Señales observadas de HealOps.</p></div></div>
     <ResourceMessage state={resource} onRetry={resource.reload}>{(overview) => <>
       <section className="overview-status" aria-label="Estado de observabilidad">
         <div><StatePill state={overview.collectionStatus} /><span>{overview.metricsAgeSeconds === null ? 'Antigüedad desconocida' : `Métricas de hace ${overview.metricsAgeSeconds} s`}</span></div>
