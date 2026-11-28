@@ -143,11 +143,11 @@ pub async fn spawn(
             };
             // These typed reasons contain only signal/schema names, never
             // request bodies or credentials. Log changes, not every poll.
-            if let Some(reason) = &failure_reason {
-                if last_failure_reason.as_ref() != Some(reason) {
-                    tracing::warn!(service = ORDERS, reason = %reason,
-                        "Development sample unavailable");
-                }
+            if let Some(reason) = &failure_reason
+                && last_failure_reason.as_ref() != Some(reason)
+            {
+                tracing::warn!(service = ORDERS, reason = %reason,
+                    "Development sample unavailable");
             }
             last_failure_reason = failure_reason;
             let frame = if let Some(sample) = sample {
