@@ -244,6 +244,11 @@ def lint_message(message: str) -> Path:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            reconfigure(encoding="utf-8", errors="replace")
+
     if len(sys.argv) != 1:
         print("This tool has no command-line parameters. Run: python scripts/git/commit.py", file=sys.stderr)
         return 2
