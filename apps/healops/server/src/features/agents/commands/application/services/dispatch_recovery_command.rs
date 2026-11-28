@@ -153,6 +153,7 @@ impl RecoveryCommandDispatcher {
         // Re-read time after durable local acceptance; never trust client time.
         request.now_unix_ms = (self.clock)();
         let command_id = command.command_id;
+        let action = command.action;
         let permit = match self.store.reserve(request).await {
             Ok(permit) => permit,
             Err(error) => {
@@ -216,7 +217,7 @@ impl RecoveryCommandDispatcher {
             ) => CommandState::Unknown,
             DispatchOutcome::Rejected(_) => CommandState::Failed,
             DispatchOutcome::Observed(_)
-                if command.action == RecoveryAction::RestartApprovedContainer =>
+                if action == RecoveryAction::RestartApprovedContainer =>
             {
                 // Restart acknowledgement still requires health/business verification.
                 CommandState::Running
