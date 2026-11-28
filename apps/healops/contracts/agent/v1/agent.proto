@@ -91,7 +91,7 @@ message SignedCommand {
 }
 
 // Signature bytes do not cover Protobuf wire encoding. They use the v1
-// fixed-width canonical layout implemented in apps/aiops/server/src/features/agents/commands/domain/command.rs:
+// fixed-width canonical layout implemented in apps/healops/server/src/features/agents/commands/domain/command.rs:
 // domain `AIOPS_COMMAND\0`, u16 BE version, UUID bytes for command/agent/target,
 // u8 action, UUID bytes for incident/correlation, three u64 BE timestamps/version,
 // 32-byte policy digest, then u16 BE key-id byte length and ASCII key-id bytes.
