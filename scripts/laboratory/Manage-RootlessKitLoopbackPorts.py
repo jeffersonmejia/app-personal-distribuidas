@@ -105,15 +105,15 @@ def verify_driver() -> None:
 
 
 def state_path(repo_root: Path, raw_path: str) -> Path:
-    root = (repo_root / "apps" / "ml" / "runs" / "temp").resolve()
+    root = (repo_root / "apps" / "workloads" / "model" / "runs" / "temp").resolve()
     root.mkdir(parents=True, exist_ok=True)
     path = Path(raw_path).resolve()
     try:
         path.relative_to(root)
     except ValueError as error:
-        raise ForwardError("state path must stay under apps/ml/runs/temp") from error
+        raise ForwardError("state path must stay under apps/workloads/model/runs/temp") from error
     if path == root or path.suffix.lower() != ".json":
-        raise ForwardError("state path must be a JSON file under apps/ml/runs/temp")
+        raise ForwardError("state path must be a JSON file under apps/workloads/model/runs/temp")
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -148,7 +148,7 @@ def write_manifest(path: Path, data: dict[str, Any]) -> None:
 
 
 def lock(repo_root: Path) -> int:
-    root = (repo_root / "apps" / "ml" / "runs" / "temp").resolve()
+    root = (repo_root / "apps" / "workloads" / "model" / "runs" / "temp").resolve()
     root.mkdir(parents=True, exist_ok=True)
     fd = os.open(root / ".rootlesskit-loopback-ports.lock", os.O_CREAT | os.O_RDWR, 0o600)
     os.fchmod(fd, 0o600)

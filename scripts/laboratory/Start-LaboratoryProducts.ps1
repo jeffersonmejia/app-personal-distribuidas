@@ -17,11 +17,11 @@ $requiredSecrets = @(
     'laboratory-auth-public-key.pem'
 )
 if (-not (Test-Path -LiteralPath $environmentFile)) {
-    throw 'Missing .env. Run tooling/scripts/Initialize-LocalSecrets.ps1 first.'
+    throw 'Missing .env. Run scripts/bootstrap/Initialize-LocalSecrets.ps1 first.'
 }
 foreach ($secretName in $requiredSecrets) {
     if (-not (Test-Path -LiteralPath (Join-Path $secretDirectory $secretName))) {
-        throw "Missing local secret file '$secretName'. Run tooling/scripts/Initialize-LocalSecrets.ps1 first."
+        throw "Missing local secret file '$secretName'. Run scripts/bootstrap/Initialize-LocalSecrets.ps1 first."
     }
 }
 
@@ -63,7 +63,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose configuration is invalid.' }
     docker compose --env-file $environmentFile --file compose.yaml up -d --wait laboratory-postgres
     if ($LASTEXITCODE -ne 0) { throw 'Laboratory PostgreSQL did not become healthy.' }
-    .\mvnw.cmd -pl apps\laboratorio\productos spring-boot:run
+    .\apps\mvnw.cmd -f apps\pom.xml -pl workloads\laboratory\products spring-boot:run
     if ($LASTEXITCODE -ne 0) { throw 'Laboratory Products failed to start.' }
 }
 finally {

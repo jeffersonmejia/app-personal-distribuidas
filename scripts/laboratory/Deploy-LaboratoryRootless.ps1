@@ -11,14 +11,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
-$runTempRoot = [System.IO.Path]::GetFullPath((Join-Path $root 'apps\ml\runs\temp'))
+$runTempRoot = [System.IO.Path]::GetFullPath((Join-Path $root 'apps\workloads\model\runs\temp'))
 if ([string]::IsNullOrWhiteSpace($PortForwardStatePath)) {
     $PortForwardStatePath = Join-Path $runTempRoot 'rootlesskit-loopback-ports.json'
 }
 $PortForwardStatePath = [System.IO.Path]::GetFullPath($PortForwardStatePath)
 $relativePortState = [System.IO.Path]::GetRelativePath($runTempRoot, $PortForwardStatePath)
 if ($relativePortState -eq '.' -or $relativePortState.StartsWith('..' + [System.IO.Path]::DirectorySeparatorChar) -or [System.IO.Path]::IsPathRooted($relativePortState)) {
-    throw 'Port forwarding state must stay under apps/ml/runs/temp.'
+    throw 'Port forwarding state must stay under apps/workloads/model/runs/temp.'
 }
 New-Item -ItemType Directory -Path ([System.IO.Path]::GetDirectoryName($PortForwardStatePath)) -Force | Out-Null
 if (Test-Path -LiteralPath $PortForwardStatePath) {

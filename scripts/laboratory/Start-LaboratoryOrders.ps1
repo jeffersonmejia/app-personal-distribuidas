@@ -11,7 +11,7 @@ foreach ($requiredPath in @($environmentFile,
         (Join-Path $secretDirectory 'orders-db-password'),
         (Join-Path $secretDirectory 'laboratory-auth-public-key.pem'))) {
     if (-not (Test-Path -LiteralPath $requiredPath)) {
-        throw "Missing required local configuration '$requiredPath'. Run tooling/scripts/Initialize-LocalSecrets.ps1 first."
+        throw "Missing required local configuration '$requiredPath'. Run scripts/bootstrap/Initialize-LocalSecrets.ps1 first."
     }
 }
 
@@ -53,7 +53,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose configuration is invalid.' }
     docker compose --env-file $environmentFile --file compose.yaml up -d --wait laboratory-postgres
     if ($LASTEXITCODE -ne 0) { throw 'Laboratory PostgreSQL did not become healthy.' }
-    .\mvnw.cmd -pl apps\laboratorio\pedidos spring-boot:run
+    .\apps\mvnw.cmd -f apps\pom.xml -pl workloads\laboratory\orders spring-boot:run
     if ($LASTEXITCODE -ne 0) { throw 'Laboratory Orders failed to start.' }
 }
 finally {
