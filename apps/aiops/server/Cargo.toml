@@ -28,6 +28,7 @@ default = []
 stage003-test-fixture = []
 container-observer = []
 agent-grpc = ["dep:tonic", "dep:tonic-prost", "dep:prost", "dep:tokio-stream", "dep:tonic-prost-build"]
+agent-executor = ["agent-grpc", "dep:bollard"]
 
 [dependencies]
 async-trait = "0.1.92"
@@ -58,6 +59,7 @@ tonic = { version = "=0.14.9", default-features = false, features = ["transport"
 tonic-prost = { version = "=0.14.9", optional = true }
 prost = { version = "=0.14.4", optional = true }
 tokio-stream = { version = "=0.1.19", optional = true }
+bollard = { version = "=0.21.1", default-features = false, features = ["pipe"], optional = true }
 
 [build-dependencies]
 tonic-prost-build = { version = "=0.14.9", optional = true }

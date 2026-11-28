@@ -1,9 +1,12 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::features::agents::identity::domain::AgentId;
+use crate::features::agents::identity::domain::{AgentId, TargetId};
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -23,6 +26,8 @@ pub enum ConfigError {
     InvalidCommandTtl,
     #[error("max_clock_skew_seconds must be between 0 and 300")]
     InvalidClockSkew,
+    #[error("recovery executor configuration is invalid")]
+    InvalidRecoveryConfiguration,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +43,40 @@ pub struct AgentConfig {
     pub max_command_ttl_seconds: u64,
     #[serde(default = "default_clock_skew")]
     pub max_clock_skew_seconds: u64,
+    #[serde(default)]
+    pub recovery: Option<AgentRecoveryConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentRecoveryConfig {
+    pub control_plane_endpoint: String,
+    pub server_name: String,
+    pub ca_certificate_file: PathBuf,
+    pub client_certificate_file: PathBuf,
+    pub client_private_key_file: PathBuf,
+    pub docker_socket_file: PathBuf,
+    pub policy_version: u64,
+    pub policy_digest_sha256: String,
+    pub trusted_command_keys: Vec<AgentTrustedCommandKey>,
+    pub targets: Vec<AgentTargetConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTrustedCommandKey {
+    pub key_id: String,
+    pub public_key_hex: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTargetConfig {
+    pub target_id: TargetId,
+    /// Full immutable 64-character Docker container ID, never a caller name.
+    pub container_id: String,
+    /// Closed RecoveryAction numeric values from agent.proto (1..=3).
+    pub allowed_actions: Vec<i32>,
 }
 
 const fn default_pending_limit() -> usize {
@@ -83,6 +122,77 @@ impl AgentConfig {
         if self.max_clock_skew_seconds > 300 {
             return Err(ConfigError::InvalidClockSkew);
         }
+        if let Some(recovery) = &self.recovery {
+            recovery.validate()?;
+        }
+        Ok(())
+    }
+}
+
+impl AgentRecoveryConfig {
+    fn validate(&self) -> Result<(), ConfigError> {
+        use std::collections::BTreeSet;
+
+        if !self.control_plane_endpoint.starts_with("https://")
+            || self.server_name.trim().is_empty()
+            || self.server_name.len() > 253
+            || self.ca_certificate_file.as_os_str().is_empty()
+            || self.client_certificate_file.as_os_str().is_empty()
+            || self.client_private_key_file.as_os_str().is_empty()
+            || !self.docker_socket_file.is_absolute()
+            || self.policy_version == 0
+            || self.policy_digest_sha256.len() != 64
+            || !self
+                .policy_digest_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            || self.trusted_command_keys.is_empty()
+            || self.targets.is_empty()
+        {
+            return Err(ConfigError::InvalidRecoveryConfiguration);
+        }
+
+        let mut key_ids = BTreeSet::new();
+        for key in &self.trusted_command_keys {
+            if key.key_id.is_empty()
+                || key.key_id.len() > 64
+                || !key
+                    .key_id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+                || key.public_key_hex.len() != 64
+                || !key
+                    .public_key_hex
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
+                || !key_ids.insert(&key.key_id)
+            {
+                return Err(ConfigError::InvalidRecoveryConfiguration);
+            }
+        }
+
+        let mut target_ids = BTreeSet::new();
+        let mut container_ids = BTreeSet::new();
+        for target in &self.targets {
+            if target.target_id.is_nil()
+                || target.container_id.len() != 64
+                || !target
+                    .container_id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                || target.allowed_actions.is_empty()
+                || target
+                    .allowed_actions
+                    .iter()
+                    .any(|action| !(1..=3).contains(action))
+                || target.allowed_actions.iter().collect::<BTreeSet<_>>().len()
+                    != target.allowed_actions.len()
+                || !target_ids.insert(target.target_id)
+                || !container_ids.insert(&target.container_id)
+            {
+                return Err(ConfigError::InvalidRecoveryConfiguration);
+            }
+        }
         Ok(())
     }
 }
@@ -100,6 +210,7 @@ mod tests {
             max_concurrent_commands: 1,
             max_command_ttl_seconds: 60,
             max_clock_skew_seconds: 30,
+            recovery: None,
         }
     }
 
