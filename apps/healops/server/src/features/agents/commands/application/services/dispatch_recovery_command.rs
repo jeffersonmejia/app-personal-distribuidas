@@ -216,9 +216,7 @@ impl RecoveryCommandDispatcher {
                 ExecutorError::OutcomeUnknown | ExecutorError::InvalidResponse,
             ) => CommandState::Unknown,
             DispatchOutcome::Rejected(_) => CommandState::Failed,
-            DispatchOutcome::Observed(_)
-                if action == RecoveryAction::RestartApprovedContainer =>
-            {
+            DispatchOutcome::Observed(_) if action == RecoveryAction::RestartApprovedContainer => {
                 // Restart acknowledgement still requires health/business verification.
                 CommandState::Running
             }
