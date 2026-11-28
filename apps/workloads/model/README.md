@@ -33,11 +33,11 @@ mkdir -p "$local_output"
 colab --auth=adc download -s ml "$remote_output/manifest.json" "$local_output/manifest.json"
 colab --auth=adc download -s ml "$remote_output/diagnosis_rf_openrca2.onnx" "$local_output/diagnosis_rf_openrca2.onnx"
 colab --auth=adc download -s ml "$remote_output/prediction_rf_openrca2.onnx" "$local_output/prediction_rf_openrca2.onnx"
-uv run --project apps/ml python apps/ml/src/validate_openrca2_artifacts.py "$local_output" --output "docs/avance/evidencias/etapa-003/openrca2-validation-$run_id.json"
+uv run --project apps/ml python apps/ml/src/validate_openrca2_artifacts.py "$local_output" --output "quality/evidence/model/openrca2-validation-$run_id.json"
 colab --auth=adc log -s ml -o "$local_output/AIOps_ML_OpenRCA2.ipynb"
 colab --auth=adc stop -s ml
 ```
 
-Si el evaluador termina con `NO_EVALUABLE_FOLDS`, descargar el `manifest.json` y el cuaderno de logs; no descargar ONNX que no se hayan generado. Detener Colab después de preservar la evidencia. Los artefactos y cuadernos locales quedan bajo `apps/ml/runs/` (ignorado por Git); los manifiestos y validaciones depurados se guardan en `docs/avance/evidencias/etapa-003/`.
+Si el evaluador termina con `NO_EVALUABLE_FOLDS`, descargar el `manifest.json` y el cuaderno de logs; no descargar ONNX que no se hayan generado. Detener Colab después de preservar la evidencia. Los artefactos y cuadernos locales quedan bajo `apps/ml/runs/` (ignorado por Git); los manifiestos y validaciones depurados se guardan en `quality/evidence/model/`.
 
 `src/validate_openrca2_artifacts.py` comprueba checksums de código y modelos, schema y metadatos ONNX, ONNX checker e inferencia con ONNX Runtime CPU. También contrasta métricas con los umbrales P0, cobertura de clases y cobertura por sistema. La validación técnica no convierte candidatos en modelos aptos para producción.

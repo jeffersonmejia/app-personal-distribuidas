@@ -135,7 +135,7 @@ foreach ($name in $scenarios) {
     }
 }
 
-$evidenceDirectory = Join-Path $root 'docs/avance/evidencias/etapa-002'
+$evidenceDirectory = Join-Path $root 'quality/evidence/laboratory'
 New-Item -ItemType Directory -Force -Path $evidenceDirectory | Out-Null
 $reportPath = Join-Path $evidenceDirectory ("fault-checks-$([datetimeoffset]::UtcNow.ToString('yyyyMMdd-HHmmssZ')).json")
 [System.IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json -Depth 8), [System.Text.UTF8Encoding]::new($false))
