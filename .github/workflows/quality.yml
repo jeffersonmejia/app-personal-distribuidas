@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: apps/healops/server
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy
@@ -33,15 +33,15 @@ jobs:
     name: Java quality
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Java 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
       - name: Run laboratory Maven tests
         working-directory: apps
-        run: ./mvnw --batch-mode --no-transfer-progress test
+        run: bash ./mvnw --batch-mode --no-transfer-progress test
 
   frontend:
     name: Frontend quality (${{ matrix.name }})
@@ -58,9 +58,9 @@ jobs:
       run:
         working-directory: ${{ matrix.directory }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Install dependencies
@@ -79,9 +79,9 @@ jobs:
       run:
         working-directory: apps/workloads/model
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install uv
@@ -89,4 +89,6 @@ jobs:
       - name: Install locked model dependencies
         run: uv sync --locked
       - name: Run model tests
+        env:
+          PYTHONPATH: src
         run: uv run --locked python -m unittest discover -s tests -v
