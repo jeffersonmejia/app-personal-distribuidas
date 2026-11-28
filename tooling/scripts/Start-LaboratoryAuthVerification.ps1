@@ -41,10 +41,13 @@ docker run -d --name laboratory-auth-verification --network host --restart unles
   --mount "type=bind,source=$secret_dir/laboratory-auth-private-key.pem,target=/run/secrets/laboratory-auth-private-key.pem,readonly" \
   --mount "type=bind,source=$secret_dir/laboratory-auth-public-key.pem,target=/run/secrets/laboratory-auth-public-key.pem,readonly" \
   -e LAB_AUTH_DB_URL="jdbc:postgresql://127.0.0.1:$2/auth_stage002_verify?connectTimeout=3&socketTimeout=5" \
-  -e LAB_AUTH_DB_USERNAME=auth_service -e LAB_AUTH_BOOTSTRAP_SECRET_FILE=/run/secrets/laboratory-auth-bootstrap-key \
+  -e LAB_AUTH_DB_USERNAME=auth_service -e LAB_AUTH_DB_PASSWORD_FILE=/run/secrets/spring.datasource.password \
+  -e LAB_AUTH_BOOTSTRAP_SECRET_FILE=/run/secrets/laboratory-auth-bootstrap-key \
   -e LAB_AUTH_JWT_PRIVATE_KEY_FILE=/run/secrets/laboratory-auth-private-key.pem \
-  -e LAB_AUTH_JWT_PUBLIC_KEY_FILE=/run/secrets/laboratory-auth-public-key.pem -e LAB_AUTH_SERVER_PORT="$3" \
-  app-personal-distribuidas/laboratory-auth:local --server.address=127.0.0.1
+  -e LAB_AUTH_JWT_PUBLIC_KEY_FILE=/run/secrets/laboratory-auth-public-key.pem \
+  -e LAB_AUTH_JWT_PUBLIC_KEY_LOCATION=file:/run/secrets/laboratory-auth-public-key.pem \
+  -e LAB_AUTH_QUARKUS_SERVER_ADDRESS=127.0.0.1 -e LAB_AUTH_QUARKUS_SERVER_PORT="$3" \
+  app-personal-distribuidas/laboratory-auth:local
 for attempt in $(seq 1 60); do
   if docker exec laboratory-auth-verification curl --silent --fail "http://127.0.0.1:$3/actuator/health/readiness" >/dev/null; then
     docker ps --filter name=laboratory-auth-verification --format '{{.Names}} {{.Status}}'

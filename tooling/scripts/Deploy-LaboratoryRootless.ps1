@@ -108,11 +108,14 @@ auth_id=$(docker run -d --name "$auth_name" --network host --restart unless-stop
   --mount "type=bind,source=$secret_dir/laboratory-auth-private-key.pem,target=/run/secrets/laboratory-auth-private-key.pem,readonly" \
   --mount "type=bind,source=$secret_dir/laboratory-auth-public-key.pem,target=/run/secrets/laboratory-auth-public-key.pem,readonly" \
   -e LAB_AUTH_DB_URL='jdbc:postgresql://127.0.0.1:55436/auth_db?connectTimeout=3&socketTimeout=5' \
-  -e LAB_AUTH_DB_USERNAME=auth_service -e LAB_AUTH_BOOTSTRAP_SECRET_FILE=/run/secrets/laboratory-auth-bootstrap-key \
+  -e LAB_AUTH_DB_USERNAME=auth_service -e LAB_AUTH_DB_PASSWORD_FILE=/run/secrets/spring.datasource.password \
+  -e LAB_AUTH_BOOTSTRAP_SECRET_FILE=/run/secrets/laboratory-auth-bootstrap-key \
   -e LAB_AUTH_JWT_PRIVATE_KEY_FILE=/run/secrets/laboratory-auth-private-key.pem \
   -e LAB_AUTH_JWT_PUBLIC_KEY_FILE=/run/secrets/laboratory-auth-public-key.pem \
+  -e LAB_AUTH_JWT_PUBLIC_KEY_LOCATION=file:/run/secrets/laboratory-auth-public-key.pem \
+  -e LAB_AUTH_QUARKUS_SERVER_ADDRESS=127.0.0.1 -e LAB_AUTH_QUARKUS_SERVER_PORT=18081 \
   -e LAB_AUTH_CORS_ALLOWED_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' \
-  app-personal-distribuidas/laboratory-auth:local --server.address=127.0.0.1)
+  app-personal-distribuidas/laboratory-auth:local)
 created_names+=("$auth_name")
 created_ids+=("$auth_id")
 evaluation_args=()

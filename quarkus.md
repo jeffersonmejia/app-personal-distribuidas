@@ -6,8 +6,8 @@ Los tres microservicios del laboratorio —Auth, Productos y Pedidos— pasarán
 
 ## Estado
 
-Planificado. Esta nota registra la dirección acordada; todavía no se han iniciado cambios de código ni de infraestructura para la migración.
+Migración Auth en progreso; Productos y Pedidos continúan planificados. Los detalles de Auth están en `quarkus_auth.md`; esta nota conserva la decisión general del laboratorio.
 
 ## Alcance
 
-La decisión aplica a los servicios del laboratorio. AIOps permanece en Rust y fuera de este cambio. Antes de migrar, se debe definir y verificar la compatibilidad de persistencia, seguridad, configuración, contratos HTTP, observabilidad y despliegue de cada servicio.
+La decisión aplica a los servicios del laboratorio. AIOps permanece en Rust y fuera de este cambio. Antes de migrar cada servicio, se debe definir y verificar la compatibilidad de persistencia, seguridad, configuración, contratos HTTP, observabilidad y despliegue.
