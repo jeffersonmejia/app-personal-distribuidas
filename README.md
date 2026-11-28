@@ -11,6 +11,7 @@ This monorepo contains **HealOps**, a platform for observing and diagnosing dist
 5. [Set up and run the platform](#5-set-up-and-run-the-platform)
 6. [ML workload](#6-ml-workload)
 7. [Documentation](#7-documentation)
+8. [Quality](#8-quality)
 
 ## 1. Project overview
 
@@ -115,3 +116,14 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 
 - [General architecture](docs/arquitectura/plataforma.md)
 - [ML workload guide](apps/workloads/model/README.md)
+
+## 8. Quality
+
+GitHub Actions and SonarQube serve different, complementary purposes:
+
+| Tool | Purpose | Current status |
+|---|---|---|
+| GitHub Actions | Runs change-oriented checks: Rust formatting, Clippy and tests; Java tests; frontend lint, tests and builds; and ML model tests. | Defined in `.github/workflows/quality.yml` for pull requests and pushes to `main` and `development`. GitHub branch protection must require these job checks before they block a merge. |
+| SonarQube | Provides centralized static analysis and tracks code health indicators such as bugs, vulnerabilities, code smells, duplication and imported coverage. | `quality/sonarqube/` is currently a placeholder; scanner configuration and an analysis workflow are not set up yet. |
+
+In short, GitHub Actions checks whether a change passes its automated build and test steps. SonarQube adds a project-level view of maintainability and code risks over time. SonarQube can consume coverage reports produced by tests, but it does not replace those tests or create coverage by itself.
