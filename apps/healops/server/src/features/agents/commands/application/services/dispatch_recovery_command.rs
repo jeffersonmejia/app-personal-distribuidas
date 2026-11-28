@@ -152,6 +152,7 @@ impl RecoveryCommandDispatcher {
         }
         // Re-read time after durable local acceptance; never trust client time.
         request.now_unix_ms = (self.clock)();
+        let command_id = command.command_id;
         let permit = match self.store.reserve(request).await {
             Ok(permit) => permit,
             Err(error) => {
@@ -224,7 +225,7 @@ impl RecoveryCommandDispatcher {
         };
         if state != CommandState::Running {
             self.acceptance
-                .transition(command.command_id, state, (self.clock)())
+                .transition(command_id, state, (self.clock)())
                 .await
                 .map_err(|_| DispatchCommandError::ReconciliationRequired)?;
         }
