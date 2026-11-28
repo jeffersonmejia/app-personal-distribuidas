@@ -1,73 +1,109 @@
 # Plataforma Autónoma de Diagnóstico y Recuperación de Sistemas Distribuidos
 
-Monorepo para la plataforma AIOps y su laboratorio real de Auth, Productos y Pedidos, con bases segregadas y flujo de pedidos idempotente.
+Monorepo para **HealOps**, una plataforma de observabilidad y diagnóstico de sistemas distribuidos, y un **laboratorio** de servicios de autenticación, productos y pedidos. Incluye un workload de modelos ML y la infraestructura local para ejecutar y observar los servicios.
 
-| Tecnología | Uso verificado |
+## Tabla de contenido
+
+1. [Panorama del proyecto](#1-panorama-del-proyecto)
+2. [Arquitectura y componentes](#2-arquitectura-y-componentes)
+3. [Tecnologías](#3-tecnologías)
+4. [Requisitos locales](#4-requisitos-locales)
+5. [Preparar y ejecutar la plataforma](#5-preparar-y-ejecutar-la-plataforma)
+6. [Modelo ML](#6-modelo-ml)
+7. [Documentación](#7-documentación)
+
+## 1. Panorama del proyecto
+
+El repositorio reúne dos áreas funcionales independientes:
+
+- **HealOps:** backend Rust y cliente React para observar servicios, consultar incidentes y apoyar su diagnóstico.
+- **Laboratorio:** Auth (Quarkus), Productos y Pedidos (Spring Boot), además de un cliente React. Permite validar autenticación, catálogo y flujo de pedidos en un entorno controlado.
+
+El workload de ML está separado y se ejecuta únicamente cuando se solicita. Las bases de datos de HealOps y del laboratorio también están segregadas.
+
+## 2. Arquitectura y componentes
+
+| Ruta | Responsabilidad |
 |---|---|
-| Java 25, Spring Boot 4.1.2 | AIOps y servicios Auth, Productos y Pedidos |
-| PostgreSQL 18.7, Flyway, JPA | Persistencia local segregada por servicio |
-| React 19, TypeScript 7, Vite 8 | Cliente AIOps y cliente del laboratorio |
-| Docker Engine rootless 29.9.3, WSL2 | Contenedores del laboratorio |
+| `apps/healops/server/` | API y servicios de HealOps en Rust. |
+| `apps/healops/client/` | Interfaz web de HealOps en React. |
+| `apps/healops/contracts/` | Contratos compartidos de HealOps, incluidos OpenAPI y eventos. |
+| `apps/healops/legacy/` | Backend Spring anterior de HealOps, conservado como legado. |
+| `apps/workloads/laboratory/auth/` | Servicio de identidad del laboratorio en Quarkus. |
+| `apps/workloads/laboratory/products/` | Servicio de productos en Spring Boot. |
+| `apps/workloads/laboratory/orders/` | Servicio de pedidos en Spring Boot. |
+| `apps/workloads/laboratory/client/` | Cliente web del laboratorio. |
+| `apps/workloads/model/` | Entrenamiento y evaluación de modelos ML. |
+| `infrastructure/` | PostgreSQL, Prometheus, Grafana y configuración de infraestructura. |
+| `scripts/` | Scripts de inicialización, ejecución, calidad y soporte del modelo. |
+| `quality/` | Pruebas de integración y recursos para evaluación de calidad. |
+| `docs/` | Documentación de arquitectura, etapas, decisiones y avances. |
 
-| SOLID | Ejemplo y ubicación |
+## 3. Tecnologías
+
+| Componente | Tecnologías principales |
 |---|---|
-| S | `laboratorio/pedidos/src/main/java/ec/com/jeffersonmejia/laboratorio/pedidos/features/orders/application/services/OrderApplicationService.java` concentra casos de uso de pedidos. |
-| O | `laboratorio/productos/src/main/java/ec/com/jeffersonmejia/laboratorio/productos/features/catalog/application/services/ProductCatalogService.java` usa `ProductCatalogRepository` y admite otro adaptador sin cambiar el servicio. |
-| L | `laboratorio/pedidos/src/main/java/ec/com/jeffersonmejia/laboratorio/pedidos/features/orders/infrastructure/persistence/JpaOrderRepositoryAdapter.java` implementa el puerto `OrderRepository` consumido por la aplicación. |
-| I | `laboratorio/pedidos/src/main/java/ec/com/jeffersonmejia/laboratorio/pedidos/features/orders/application/ports/OrderRepository.java` mantiene un contrato pequeño para historial, idempotencia y persistencia. |
-| D | `laboratorio/pedidos/src/main/java/ec/com/jeffersonmejia/laboratorio/pedidos/features/orders/application/services/OrderApplicationService.java` depende de `OrderRepository` y `ProductCatalogPort`, no de adaptadores. |
+| HealOps | Rust estable (MSRV 1.88), Axum 0.8.9, React 19, TypeScript 7, Vite 8. |
+| Laboratorio | Java 25, Quarkus 3.40.1.2 para Auth, Spring Boot 4.1.2 para Productos y Pedidos. |
+| Persistencia | PostgreSQL 18.7; bases segregadas para HealOps y laboratorio. |
+| Infraestructura local | Docker Compose, Prometheus y Grafana. |
+| Modelo | Python `>=3.11,<3.14`; entorno y dependencias en `apps/workloads/model/`. |
 
-| ACID | Ejemplo y ubicación |
-|---|---|
-| A | `JpaOrderRepositoryAdapter.save` persiste pedido e ítems dentro de una transacción local. |
-| C | `laboratorio/pedidos/src/main/resources/db/migration/V1__laboratory_orders.sql` aplica checks de cantidad, total, moneda y clave idempotente única por usuario. |
-| I | `OrderControllerTest` cubre dos solicitudes concurrentes con la misma clave; la restricción única mantiene un solo pedido. |
-| D | El pedido confirmado permanece en PostgreSQL y aparece en historial/detalle tras su creación REST. |
+Las versiones concretas de dependencias se reproducen con los archivos lock y manifiestos de cada componente.
 
-| Seguimiento del experimento OpenRCA | Evidencia |
-|---|---|
-| Ejecución | `openrca2-581eba39-run3` |
-| Entorno de ejecución | Colab CLI; CPU; Shape `Standard`; Variant `DEFAULT` |
-| Estado observado al iniciar | `BUSY` |
-| Dataset | `anon-ops/ops-lite`, revisión `581eba39d0bfd2d397eded6cd7cbe3303255521a` |
-| Inicio observado | `2026-11-24 09:28:46 -05:00` |
-| Runtime observado | Colab CPU / `Standard` / `DEFAULT`; `Linux-6.6.159+-x86_64-with-glibc2.39`; Python `3.13.18`; 2 CPUs lógicas; memoria total `13605810176` bytes (≈ `12.67 GiB`, equivalencia calculada) |
-| Fin / duración | Fin exacto no capturado; ~23 min observados hasta la pérdida de conexión |
-| Métricas y ONNX | No disponibles; no se obtuvo manifest ni artefactos ONNX |
-| Resultado | Fallo de transporte: `colab exec` devolvió `RuntimeError: Connection was lost`. No representa un fallo de métricas ni del modelo. |
-| Evidencia terminal | `colab status` posterior: `IDLE`; descarga directa del manifest: `File or directory not found`; inspección Python del directorio remoto: `RUN_FILES []` |
-| Reintento `openrca2-581eba39-run4` | Ejecución concluida; inicio alrededor de `2026-11-24 09:55:11 -05:00`; Colab CPU / `Standard` / `DEFAULT`; host `Linux-6.6.159+-x86_64-with-glibc2.39`, Python `3.13.18`, 2 CPUs lógicas, memoria total `13605810176` bytes (≈ `12.67 GiB`, equivalencia calculada); `python -u`; dataset `anon-ops/ops-lite`, revisión `581eba39d0bfd2d397eded6cd7cbe3303255521a`; SHA-256 de scripts remotos coincide con locales. Resumen: 455/455 casos procesados, 274 ventanas; sistemas evaluados diagnóstico `[]`, predicción `[]`; 0 omitidos, 30 exclusiones diagnósticas; 201843 filas de diagnóstico y 182966 de predicción. Estado de evaluación `NO_EVALUABLE_FOLDS`; `acceptance_eligible=false`; sin métricas finales ni modelos afirmados. El resumen remoto referencia `/content/ml-runs/openrca2-581eba39-run4/manifest.json`, aún no descargado. Hora final y duración exacta no registradas. |
+## 4. Requisitos locales
 
-## Entrenamiento OpenRCA con Colab
+- Windows 11 con PowerShell y Docker Desktop en ejecución.
+- Java 25 para compilar los servicios Java.
+- Rust estable para HealOps.
+- Node.js y npm para los clientes web.
+- Python compatible con el rango del modelo ML solo si se trabajará con ese workload.
 
-El código ML está agrupado en `apps/ml/src/`, las pruebas en `apps/ml/tests/` y la interfaz shell heredada en `apps/ml/scripts/`; sus manifiestos y guía permanecen en `apps/ml/`. El orquestador reutilizable está separado en `tooling/scripts/ml/colab_openrca2.py`; los temporales generales van a `apps/ml/runs/temp/`, y cada corrida guarda su propia evidencia en `apps/ml/runs/colab-orchestrator/<run_id>/`.
+## 5. Preparar y ejecutar la plataforma
 
-Desde la raíz del repositorio en WSL2, el orquestador ejecuta una corrida identificada automáticamente en la sesión `ml`, que debe estar en estado `IDLE`:
+Desde la raíz del repositorio, inicializa `.env` y los secretos locales una sola vez en una instalación nueva:
 
-```bash
-python3 tooling/scripts/ml/colab_openrca2.py run --session ml
+```powershell
+.\scripts\bootstrap\Initialize-LocalSecrets.ps1
 ```
 
-Si la sesión no existe, crearla con CPU por defecto:
+El inicializador se detiene si la configuración o los secretos ya existen; consérvalos para mantener el acceso a las bases locales. Para iniciar los servicios del laboratorio y HealOps:
 
-```bash
-python3 tooling/scripts/ml/colab_openrca2.py run --session ml --create-session
+```powershell
+.\scripts\platform\Start-Platform.ps1
 ```
 
-Comprobar ADC antes de ejecutar; si falta, `auth --login` inicia desde WSL2 `gcloud auth application-default login` con los scopes `openid`, `https://www.googleapis.com/auth/cloud-platform`, `https://www.googleapis.com/auth/userinfo.email` y `https://www.googleapis.com/auth/colaboratory`. Después, el orquestador verifica acceso a la API de Colab:
+También puedes iniciar un componente individual con los scripts de `scripts/healops/`, `scripts/laboratory/` o `scripts/observability/`. Los dos clientes web se desarrollan desde sus directorios respectivos:
 
-```bash
-python3 tooling/scripts/ml/colab_openrca2.py auth
-python3 tooling/scripts/ml/colab_openrca2.py auth --login
+```powershell
+Set-Location apps\healops\client
+npm install
+npm run dev
 ```
 
-Una GPU se solicita explícitamente solo al crear una sesión nueva, por ejemplo `python3 tooling/scripts/ml/colab_openrca2.py run --session ml-t4 --create-session --gpu T4`.
-
-Consultar o recuperar una corrida sin volver a ejecutar entrenamiento:
-
-```bash
-python3 tooling/scripts/ml/colab_openrca2.py status --run-id <run_id>
-python3 tooling/scripts/ml/colab_openrca2.py resume --run-id <run_id>
+```powershell
+Set-Location apps\workloads\laboratory\client
+npm install
+npm run dev
 ```
 
-El estado persistente, bitácora de eventos, metadatos del runtime, notebook, descargas, validación y archivos temporales se guardan en `apps/ml/runs/colab-orchestrator/<run_id>/` (ignorado por Git); `state.json` registra el estado de Colab, la sonda del runtime y hashes SHA-256 del código y requisitos. El resumen registra solo métricas/estados emitidos por el evaluador. ONNX se valida con `uv` solo si están todos los artefactos y coinciden los hashes; de lo contrario se guarda el motivo `NOT_RUN`. Los resultados temporales remotos se escriben bajo `/content/ml-runs/<run_id>/`.
+Para compilar los servicios Java, ejecuta el Maven Wrapper del directorio `apps/`:
+
+```powershell
+Set-Location apps
+.\mvnw.cmd -B -DskipTests package
+```
+
+## 6. Modelo ML
+
+El código de entrenamiento, evaluación y validación está en `apps/workloads/model/`. La guía específica contiene el flujo de OpenRCA y Colab, el estado de las evaluaciones y las instrucciones para guardar evidencia. La ejecución del modelo es opcional y no forma parte del inicio normal de la plataforma.
+
+Consulta [`apps/workloads/model/README.md`](apps/workloads/model/README.md) antes de ejecutar ese workload.
+
+## 7. Documentación
+
+- [Arquitectura de la plataforma](docs/arquitectura/plataforma.md)
+- [Estructura y límites de módulos](docs/arquitectura/estructura.md) y [módulos](docs/arquitectura/modulos.md)
+- [Etapas de HealOps](docs/etapas_aiops/)
+- [Avances, decisiones y criterios](docs/avance/)
+- [Guía del modelo ML](apps/workloads/model/README.md)
