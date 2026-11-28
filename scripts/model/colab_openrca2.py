@@ -21,8 +21,8 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-ML_DIR = REPO_ROOT / "apps" / "ml"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ML_DIR = REPO_ROOT / "apps" / "workloads" / "model"
 ML_SRC_DIR = ML_DIR / "src"
 SOURCE_NAMES = ("evaluate_openrca2.py", "openrca2_features.py", "train_hybrid.py")
 REQUIREMENTS = ML_DIR / "requirements-colab.txt"
@@ -135,7 +135,7 @@ def auth_preflight() -> dict[str, Any]:
     cred = Path.home() / ".config" / "gcloud" / "application_default_credentials.json"
     if not cred.is_file():
         raise RunnerError(
-            "Google ADC credentials not found. In WSL2, run `python3 tooling/scripts/ml/colab_openrca2.py auth --login` "
+            "Google ADC credentials not found. In WSL2, run `python3 scripts/model/colab_openrca2.py auth --login` "
             "to request Colab's required scopes, then retry. No token is stored by this script."
         )
     gcloud = shutil.which("gcloud")
@@ -143,14 +143,14 @@ def auth_preflight() -> dict[str, Any]:
         p = subprocess.run([gcloud, "auth", "application-default", "print-access-token"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if p.returncode:
-            raise RunnerError("ADC credentials exist but are not usable; run `python3 tooling/scripts/ml/colab_openrca2.py auth --login`.")
+            raise RunnerError("ADC credentials exist but are not usable; run `python3 scripts/model/colab_openrca2.py auth --login`.")
     # Confirm the token also carries Colab's required scopes. Do not expose the
     # response (which can include account/session metadata) in persisted logs.
     p = invoke(["sessions"], check=False, capture=True)
     if p.returncode:
         raise RunnerError(
             "Colab ADC preflight failed (often missing Colab scopes). Run "
-            "`python3 tooling/scripts/ml/colab_openrca2.py auth --login`, then retry."
+            "`python3 scripts/model/colab_openrca2.py auth --login`, then retry."
         )
     return {"adc_file_present": True, "adc_token_check": "PASS" if gcloud else "FILE_PRESENT_GCLOUD_UNAVAILABLE",
             "colab_api_auth": "PASS"}

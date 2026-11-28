@@ -15,7 +15,7 @@ if (-not (Test-Path -LiteralPath $PrometheusExecutable -PathType Leaf)) {
 
 $executable = (Resolve-Path -LiteralPath $PrometheusExecutable).Path
 $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
-$config = Join-Path $repositoryRoot 'infra\observabilidad\prometheus\prometheus.yml'
+$config = Join-Path $repositoryRoot 'infrastructure\observability\prometheus\prometheus.yml'
 $storage = Join-Path $env:LOCALAPPDATA 'AIOps\prometheus'
 
 if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {

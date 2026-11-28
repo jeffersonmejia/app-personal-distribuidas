@@ -4,8 +4,8 @@ param()
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $contractRoots = @(
-    (Join-Path $repositoryRoot 'apps\aiops\contracts'),
-    (Join-Path $repositoryRoot 'apps\laboratorio')
+    (Join-Path $repositoryRoot 'apps\healops\contracts'),
+    (Join-Path $repositoryRoot 'apps\workloads\laboratory')
 )
 $openApiPaths = @(Get-ChildItem -LiteralPath $contractRoots -Filter '*.yaml' -File -Recurse |
     Select-Object -ExpandProperty FullName)

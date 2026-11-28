@@ -11,9 +11,9 @@ $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).
 $runId = "stage003-$Scenario-" + [DateTimeOffset]::UtcNow.ToString('yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $containerSuffix = '-s003signals-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $laboratoryCreated = $false
-$outputDirectory = Join-Path $repositoryRoot "apps\ml\runs\temp\$runId"
+$outputDirectory = Join-Path $repositoryRoot "apps\workloads\model\runs\temp\$runId"
 $portForwardStatePath = Join-Path $outputDirectory 'rootlesskit-loopback-ports.json'
-$harness = Join-Path $repositoryRoot 'quality\tests\integration\aiops-client-e2e'
+$harness = Join-Path $repositoryRoot 'quality\integration\aiops-client-e2e'
 $environmentBackup = @{}
 $children = [Collections.Generic.List[System.Diagnostics.Process]]::new()
 $databaseCreated = $false
@@ -68,7 +68,7 @@ try {
     }
     New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
     if ($Scenario -eq 'network') {
-        & (Join-Path $PSScriptRoot 'Initialize-MissingLaboratorySecrets.ps1')
+        & (Join-Path $repositoryRoot 'scripts\bootstrap\Initialize-MissingLaboratorySecrets.ps1')
         wsl.exe -d Ubuntu -- systemctl --user start docker
         if ($LASTEXITCODE -ne 0) { throw 'The configured rootless Docker service could not start.' }
         foreach ($image in @('laboratory-auth', 'laboratory-products', 'laboratory-orders')) {
@@ -77,14 +77,20 @@ try {
         }
     } elseif ($Scenario -eq 'signals') {
         if (-not (Test-Path -LiteralPath $PrometheusExecutable -PathType Leaf)) { throw 'Signals requires the installed Prometheus executable path.' }
-        & (Join-Path $PSScriptRoot 'Initialize-MissingLaboratorySecrets.ps1')
-        cargo build --manifest-path apps/aiops/server/Cargo.toml --locked --offline --features container-observer --bin aiops-server --bin aiops-container-observer
+        & (Join-Path $repositoryRoot 'scripts\bootstrap\Initialize-MissingLaboratorySecrets.ps1')
+        Push-Location (Join-Path $repositoryRoot 'apps')
+        try { cargo build --manifest-path healops/server/Cargo.toml --locked --offline --features container-observer --bin aiops-server --bin aiops-container-observer }
+        finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw 'Rust signal observer failed to build.' }
-        .\mvnw.cmd -q -pl apps/laboratorio/auth,apps/laboratorio/productos,apps/laboratorio/pedidos -am -DskipTests package
+        .\apps\mvnw.cmd -f apps\workloads\laboratory\auth\pom.xml -q -DskipTests package
+        if ($LASTEXITCODE -ne 0) { throw 'Quarkus Auth package failed to build.' }
+        .\apps\mvnw.cmd -f apps\pom.xml -q -pl workloads/laboratory/products,workloads/laboratory/orders -am -DskipTests package
         if ($LASTEXITCODE -ne 0) { throw 'Instrumented Orders package failed to build.' }
-        & (Join-Path $PSScriptRoot 'Build-LaboratoryImages.ps1')
+        & (Join-Path $repositoryRoot 'scripts\laboratory\Build-LaboratoryImages.ps1')
     } else {
-        cargo build --manifest-path apps/aiops/server/Cargo.toml --locked --offline --features stage003-test-fixture --bin aiops-server --bin stage003-fixture
+        Push-Location (Join-Path $repositoryRoot 'apps')
+        try { cargo build --manifest-path healops/server/Cargo.toml --locked --offline --features stage003-test-fixture --bin aiops-server --bin stage003-fixture }
+        finally { Pop-Location }
     }
     if ($LASTEXITCODE -ne 0) { throw 'Rust test binaries failed to build.' }
     if (($Scenario -eq 'events' -or $IncludeAccessibility) -and -not (Test-Path -LiteralPath (Join-Path $harness 'node_modules\.bin\playwright.cmd'))) {
@@ -130,7 +136,9 @@ try {
     Set-TestEnvironment 'AIOPS_STAGE003_TEST_DATABASE' '1'
     # Exercise migrations and atomic evidence before starting the monitor, which
     # would otherwise resolve these deliberately created fault fixtures.
-    cargo test --manifest-path apps/aiops/server/Cargo.toml --locked --offline --test diagnosis_evidence_flow -- --ignored --nocapture
+    Push-Location (Join-Path $repositoryRoot 'apps')
+    try { cargo test --manifest-path healops/server/Cargo.toml --locked --offline --test diagnosis_evidence_flow -- --ignored --nocapture }
+    finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL diagnosis evidence integration failed.' }
     }
 
@@ -140,20 +148,20 @@ try {
             if ($existing) { throw 'Refusing to replace an existing laboratory test container.' }
         }
         $laboratoryCreated = $true
-        & (Join-Path $PSScriptRoot 'Deploy-LaboratoryRootless.ps1') -PostgresPort 55442 -ContainerSuffix $containerSuffix -PortForwardStatePath $portForwardStatePath
+        & (Join-Path $repositoryRoot 'scripts\laboratory\Deploy-LaboratoryRootless.ps1') -PostgresPort 55442 -ContainerSuffix $containerSuffix -PortForwardStatePath $portForwardStatePath
         if ($Scenario -eq 'network') { $verdict = 'PASS'; return }
         Set-TestEnvironment 'AIOPS_OBSERVER_WSL_DISTRIBUTION' 'Ubuntu'
         Set-TestEnvironment 'AIOPS_OBSERVER_CONTAINER_SUFFIX' $containerSuffix
-        $observer = Start-TestChild 'observer' (Join-Path $repositoryRoot 'apps\aiops\server\target\debug\aiops-container-observer.exe') @() $repositoryRoot
+        $observer = Start-TestChild 'observer' (Join-Path $repositoryRoot 'apps\healops\server\target\debug\aiops-container-observer.exe') @() $repositoryRoot
         Wait-TestEndpoint 'http://127.0.0.1:9091/metrics' $observer
-        $prometheusArguments = @("--config.file=$(Join-Path $repositoryRoot 'infra\observabilidad\prometheus\prometheus.yml')", "--storage.tsdb.path=$(Join-Path $outputDirectory 'prometheus-data')", '--storage.tsdb.retention.time=7d', '--web.listen-address=127.0.0.1:9090')
+        $prometheusArguments = @("--config.file=$(Join-Path $repositoryRoot 'infrastructure\observability\prometheus\prometheus.yml')", "--storage.tsdb.path=$(Join-Path $outputDirectory 'prometheus-data')", '--storage.tsdb.retention.time=7d', '--web.listen-address=127.0.0.1:9090')
         $prometheus = Start-TestChild 'prometheus' $PrometheusExecutable $prometheusArguments $repositoryRoot
         Wait-TestEndpoint 'http://127.0.0.1:9090/-/ready' $prometheus
     } else {
-        $fixture = Start-TestChild 'fixture' (Join-Path $repositoryRoot 'apps\aiops\server\target\debug\stage003-fixture.exe') @() $repositoryRoot
+        $fixture = Start-TestChild 'fixture' (Join-Path $repositoryRoot 'apps\healops\server\target\debug\stage003-fixture.exe') @() $repositoryRoot
         Wait-TestEndpoint 'http://127.0.0.1:9090/__test/health' $fixture
     }
-    $api = Start-TestChild 'api' (Join-Path $repositoryRoot 'apps\aiops\server\target\debug\aiops-server.exe') @() $repositoryRoot
+    $api = Start-TestChild 'api' (Join-Path $repositoryRoot 'apps\healops\server\target\debug\aiops-server.exe') @() $repositoryRoot
     Wait-TestEndpoint 'http://127.0.0.1:8080/actuator/health' $api
     $bootstrapKey = [IO.File]::ReadAllText($env:AIOPS_BOOTSTRAP_SECRET_FILE).TrimEnd()
     $bootstrapBody = @{ username = $env:AIOPS_E2E_USERNAME; password = $env:AIOPS_E2E_PASSWORD } | ConvertTo-Json -Compress
@@ -166,11 +174,13 @@ try {
         Set-TestEnvironment 'LAB_E2E_PASSWORD' ([guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'))
         Set-TestEnvironment 'LAB_AUTH_BOOTSTRAP_SECRET_FILE' (Join-Path $repositoryRoot '.secrets\laboratory-auth-bootstrap-key')
         Set-TestEnvironment 'AIOPS_STAGE003_SIGNAL_EVIDENCE_FILE' (Join-Path $outputDirectory 'signals.json')
-        cargo test --manifest-path apps/aiops/server/Cargo.toml --locked --offline --features container-observer --test real_signal_sources -- --ignored --nocapture
+        Push-Location (Join-Path $repositoryRoot 'apps')
+        try { cargo test --manifest-path healops/server/Cargo.toml --locked --offline --features container-observer --test real_signal_sources -- --ignored --nocapture }
+        finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw 'Real Prometheus signal integration failed.' }
         if ($IncludeAccessibility) {
             Set-TestEnvironment 'AIOPS_E2E_REAL_GRAPH' '1'
-            $vite = Start-TestChild 'vite' (Get-Command node).Source @((Join-Path $repositoryRoot 'apps/aiops/client/node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '5173', '--strictPort') (Join-Path $repositoryRoot 'apps/aiops/client')
+            $vite = Start-TestChild 'vite' (Get-Command node).Source @((Join-Path $repositoryRoot 'apps/healops/client/node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '5173', '--strictPort') (Join-Path $repositoryRoot 'apps/healops/client')
             Wait-TestEndpoint 'http://127.0.0.1:5173' $vite
             Push-Location $harness
             try {
@@ -185,7 +195,7 @@ try {
             } finally { Pop-Location }
         }
     } else {
-        $vite = Start-TestChild 'vite' (Get-Command node).Source @((Join-Path $repositoryRoot 'apps/aiops/client/node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '5173', '--strictPort') (Join-Path $repositoryRoot 'apps/aiops/client')
+        $vite = Start-TestChild 'vite' (Get-Command node).Source @((Join-Path $repositoryRoot 'apps/healops/client/node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '5173', '--strictPort') (Join-Path $repositoryRoot 'apps/healops/client')
         Wait-TestEndpoint 'http://127.0.0.1:5173' $vite
         Push-Location $harness
         try {
@@ -214,7 +224,7 @@ try {
         if (Test-Path -LiteralPath $portForwardStatePath) {
             $linuxRoot = (& wsl.exe -d Ubuntu -- wslpath -a $repositoryRoot.Replace('\', '/')).Trim()
             $linuxState = (& wsl.exe -d Ubuntu -- wslpath -a $portForwardStatePath.Replace('\', '/')).Trim()
-            wsl.exe -d Ubuntu -- python3 "$linuxRoot/tooling/scripts/Manage-RootlessKitLoopbackPorts.py" --action Remove --repo-root $linuxRoot --state-path $linuxState "--container-suffix=$containerSuffix"
+            wsl.exe -d Ubuntu -- python3 "$linuxRoot/scripts/laboratory/Manage-RootlessKitLoopbackPorts.py" --action Remove --repo-root $linuxRoot --state-path $linuxState "--container-suffix=$containerSuffix"
             if ($LASTEXITCODE -ne 0) { $cleanupFailed = $true; $verdict = 'FAIL'; Write-Warning 'Owned loopback forwarding cleanup failed.' }
         }
         foreach ($application in @('laboratory-auth', 'laboratory-products', 'laboratory-orders')) {
