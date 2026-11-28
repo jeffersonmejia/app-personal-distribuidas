@@ -19,3 +19,7 @@ test-results/
 __pycache__/
 AGENTS.md
 /apps/ml/runs/
+
+# Root-level Markdown is local unless it is the public README
+/*.md
+!/README.md
