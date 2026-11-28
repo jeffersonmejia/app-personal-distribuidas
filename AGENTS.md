@@ -62,8 +62,8 @@ flowchart LR
 - Stage only files belonging to the commit being prepared. Do not bypass this flow with direct `git commit`, skip hooks, or include unrelated changes.
 - Messages must follow Conventional Commits, for example `docs: update the project guide`. The `.github/workflows/commitlint.yml` workflow validates commits in pull requests targeting `main` or `development`, and on pushes to either branch.
 - Do not push or merge without an applicable instruction. Do not create commits while editing documentation unless asked.
-- Never publish a local working branch from this workspace. The only branch allowed as a push target is `main`; do not push `codex/*`, `development`, or any other local branch to the remote.
-- Keep requested work in this checkout and preserve it locally. If remote integration is explicitly requested, integrate the reviewed changes into local `main` first and push only `main`. If GitHub protection rejects that push because it requires a pull request or checks, stop and report the blocker; never work around it by publishing another branch or disabling protection.
+- Never publish a local working branch from this workspace unless the user explicitly requests that `development` be published to run its GitHub workflows. Do not push `codex/*` or other local branches to the remote.
+- Keep requested work in this checkout and preserve it locally. If remote integration is explicitly requested, push only `main`, except for the specific user-authorized `development` workflow branch. If GitHub protection rejects a push to `main` because it requires a pull request or checks, stop and report the blocker; never disable protection or publish a different branch as a workaround.
 
 ## 7. `rg`, `Get-Content`, and `apply_patch`
 
