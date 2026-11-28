@@ -13,7 +13,7 @@ services:
       - "127.0.0.1:${AIOPS_POSTGRES_PORT:-55432}:5432"
     volumes:
       - aiops_pgdata:/var/lib/postgresql
-      - ./infra/database/init/aiops:/docker-entrypoint-initdb.d:ro
+      - ./infrastructure/database/init/10-create-aiops-app-role.sh:/docker-entrypoint-initdb.d/10-create-aiops-app-role.sh:ro
     secrets:
       - aiops_bootstrap_password
       - aiops_app_password
@@ -52,7 +52,7 @@ services:
       - "127.0.0.1:${LAB_POSTGRES_PORT:-55433}:5432"
     volumes:
       - laboratory_pgdata:/var/lib/postgresql
-      - ./infra/database/init/laboratory:/docker-entrypoint-initdb.d:ro
+      - ./infrastructure/database/init/10-create-laboratory-service-databases.sh:/docker-entrypoint-initdb.d/10-create-laboratory-service-databases.sh:ro
     secrets:
       - laboratory_bootstrap_password
       - auth_db_password
