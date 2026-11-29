@@ -20,6 +20,9 @@ pub fn commit(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
         )
         .into());
     }
+    let merge_in_progress = util::command("git", ["rev-parse", "--verify", "MERGE_HEAD"], root)?
+        .status
+        .success();
     let cached = util::checked_output(
         util::command("git", ["diff", "--cached", "--stat"], root)?,
         "staged diff",
@@ -84,7 +87,11 @@ pub fn commit(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::fs::remove_file(temp);
     result?;
     if branch == "dev" {
-        sync(root)?;
+        if merge_in_progress {
+            util::run("git", ["push", "origin", "dev"], root)?;
+        } else {
+            sync(root)?;
+        }
     } else {
         util::run("git", ["push", "--set-upstream", "origin", &branch], root)?;
     }
