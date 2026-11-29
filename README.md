@@ -235,11 +235,17 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 <a id="quality"></a>
 ## <img src="https://api.iconify.design/lucide/shield-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quality
 
+### Dev-to-main lead time
+
+Average time from the first commit in each of the 10 most recent merged `dev` pull requests to `main`:
+
+<!-- LEAD_TIME_START --><!-- LEAD_TIME_END -->
+
 GitHub Actions and SonarQube serve different, complementary purposes.
 
 | | Tool | Purpose | Current status |
 |:-:|---|---|---|
-| <img src="https://api.iconify.design/simple-icons/githubactions.svg?color=%232088FF" width="20" height="20" alt=""> | **GitHub Actions** | Runs change-oriented checks: Rust formatting, Clippy and tests; Java tests; frontend lint, tests and builds; and ML model tests. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Defined in `.github/workflows/quality.yml` for pull requests targeting `main` and `development`. |
+| <img src="https://api.iconify.design/simple-icons/githubactions.svg?color=%232088FF" width="20" height="20" alt=""> | **GitHub Actions** | Runs change-oriented checks: Rust formatting, Clippy and tests; Java tests; frontend lint, tests and builds; and ML model tests. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Defined in `.github/workflows/quality.yml` for pull requests targeting `main` and `dev`. |
 | <img src="https://api.iconify.design/lucide/bug.svg?color=%230078D4" width="20" height="20" alt=""> | **SonarQube** | Centralized static analysis that tracks bugs, vulnerabilities, code smells, duplication, and imported coverage. | ![Pending](https://img.shields.io/badge/status-not_set_up-DBAB09) `quality/sonarqube/` is a placeholder; scanner configuration and an analysis workflow are not set up yet. |
 
 > [!WARNING]
