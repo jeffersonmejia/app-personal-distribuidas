@@ -26,7 +26,7 @@ Keep changes within the component that owns them. Before changing a boundary, AP
 | <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices client | `apps/workloads/microservices/client/` | React web client |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/ml/` | Model training and evaluation |
 | <img src="https://api.iconify.design/lucide/server.svg?color=%230078D4" width="20" height="20" alt=""> | Local infrastructure | `compose.yaml`, `infrastructure/` | Separate PostgreSQL databases and observability configuration |
-| <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Scripts and quality checks | `scripts/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
+| <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Local CLI and quality checks | `tools/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
 
 ```mermaid
 flowchart LR
@@ -77,7 +77,7 @@ Check the component's manifest and lockfile before relying on or changing a vers
 
 ## <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Git and GitHub workflow
 
-- Create commits only through `python scripts/git/commit.py` from the repository root, without arguments. Stage only files belonging to the intended commit. The tool displays the change context, validates the Conventional Commit message with Commitlint, and asks before committing staged files.
+- Create commits only through `dev-tools git commit` from the repository root. Stage only files belonging to the intended commit. The CLI displays the change context, validates the Conventional Commit message with Commitlint, and asks before committing staged files.
 - Do not bypass this flow with direct `git commit` or skipped hooks. Do not create a commit for documentation changes unless the user asks.
 - Use Conventional Commit messages, such as `docs: clarify local startup steps` or `fix(auth): validate token expiry`.
 - Always push project commits to `origin/dev`. The default branch is `main`; the `dev` workflow opens or updates the promotion pull request. Commitlint and quality workflows target pull requests to `main` and `dev`.
@@ -94,3 +94,33 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - For infrastructure and delivery work, use `docker-compose-patterns` for Compose changes, `prometheus-configuration` or `grafana-dashboards` for observability, and `github-actions-templates` for workflow changes.
 - For the optional model workload, use `ml-pipeline-workflow` for end-to-end ML pipelines and `python-testing-patterns` for Python tests. Do not run the workload unless the user requests it.
 - For edits to `README.md`, `docs/`, or agent guides including this file, use `professional-documentation`: inspect authoritative repository sources first, write concise and verifiable GitHub Markdown, and check changed links, headings, commands, and diagrams where applicable. Do not add unsupported claims or duplicate existing guidance.
+
+## Herramientas CLI Locales (dev-tools)
+
+Build from the repository root with `cargo build --manifest-path tools/Cargo.toml --release`. The binary is `tools/target/release/dev-tools.exe` on Windows (or `tools/target/release/dev-tools` on Unix). Add `tools/target/release` to `PATH` to invoke `dev-tools` from any directory. Run `dev-tools --help` or `dev-tools <command> --help` for current help.
+
+**Strict rule:** Use `dev-tools <subcommand>` as the first option for every repository task covered below. Do not run the corresponding standalone Python/PowerShell scripts or replace them with long manual command sequences.
+
+| Command | Arguments | Example |
+| --- | --- | --- |
+| `bootstrap init` | None; creates `.env`, local credentials, and the RSA key pair; refuses to overwrite existing setup. | `dev-tools bootstrap init` |
+| `bootstrap init-microservices` | None; creates only missing Microservices credentials. | `dev-tools bootstrap init-microservices` |
+| `bootstrap jwt-keygen` | Optional `--private-key PATH`, `--public-key PATH`. | `dev-tools bootstrap jwt-keygen` |
+| `git commit` | Interactive; validates and confirms staged files, commits, then pushes to `origin/dev`. | `dev-tools git commit` |
+| `platform start` | Optional `--readiness-timeout SECONDS` (default 300). | `dev-tools platform start --readiness-timeout 300` |
+| `healops start-java`, `healops start-rust` | None. | `dev-tools healops start-rust` |
+| `microservices start SERVICE` | `SERVICE`: `auth`, `products`, or `orders`; optional `--postgres-port PORT`. | `dev-tools microservices start products` |
+| `microservices build` | Optional `--wsl-distribution NAME` (default `Ubuntu`). | `dev-tools microservices build` |
+| `microservices deploy` | Optional `--wsl-distribution NAME`, `--postgres-port PORT`, `--container-suffix SUFFIX`, `--port-forward-state PATH`, `--enable-evaluation-faults`. | `dev-tools microservices deploy --postgres-port 55436` |
+| `microservices ports ACTION` | `ACTION`: `ensure` or `remove`; `--state-path PATH` required; optional `--wsl-distribution NAME`, `--container-suffix SUFFIX`. | `dev-tools microservices ports ensure --state-path apps/workloads/ml/runs/temp/ports.json` |
+| `observability prometheus` | Required `--executable PATH`; optional `--aiops-port PORT` (8080). | `dev-tools observability prometheus --executable C:\tools\prometheus.exe` |
+| `observability grafana` | Required `--executable PATH`; optional `--port PORT` (3000), `--prometheus-url URL`. | `dev-tools observability grafana --executable C:\tools\grafana\bin\grafana.exe` |
+| `quality contracts` | None. | `dev-tools quality contracts` |
+| `quality stage003` | Optional `--viewport desktop|mobile|both`, `--scenario events|signals|network`, `--include-accessibility`, `--prometheus-executable PATH`. | `dev-tools quality stage003 --viewport desktop` |
+| `quality fault-checks` | Optional `--wsl-distribution NAME` (Ubuntu), `--scenario all|container-stop|latency|http-5xx|dependency|cpu-pressure`. | `dev-tools quality fault-checks --scenario all` |
+| `ml colab auth` | Optional `--login` (interactive Google ADC login). | `dev-tools ml colab auth` |
+| `ml colab run` | Optional `--session NAME` (`ml`), `--run-id ID`, `--create-session`, `--gpu T4|L4|G4|H100|A100`, `--high-mem`. | `dev-tools ml colab run --session ml --run-id openrca2-run1` |
+| `ml colab status` | Required `--run-id ID`. | `dev-tools ml colab status --run-id openrca2-run1` |
+| `ml colab resume` | Required `--run-id ID`; optional `--no-log-export`; never starts training again. | `dev-tools ml colab resume --run-id openrca2-run1` |
+
+Global option: `--repo PATH` selects this repository checkout when running outside it.

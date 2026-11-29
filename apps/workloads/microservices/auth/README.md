@@ -77,13 +77,13 @@ Requisitos: Windows, Java 25, Docker Desktop y los archivos locales de configura
 Ejecuta los comandos desde la raíz del repositorio. En una instalación nueva, si `.env` todavía no existe, inicializa la configuración local una sola vez:
 
 ```powershell
-.\tooling\scripts\Initialize-LocalSecrets.ps1
+dev-tools bootstrap init
 ```
 
 No vuelvas a ejecutar el inicializador si `.env` o los secretos ya existen. Después inicia Auth:
 
 ```powershell
-.\tooling\scripts\Start-MicroservicesAuthQuarkus.ps1
+dev-tools microservices start auth
 ```
 
 El script inicia PostgreSQL del laboratorio mediante Compose y ejecuta Quarkus en modo desarrollo. Auth queda disponible en `http://127.0.0.1:18084`.

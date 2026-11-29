@@ -31,7 +31,7 @@ paths:
         - name: X-AIOps-Bootstrap-Key
           in: header
           required: true
-          description: Secreto aleatorio local creado por scripts/bootstrap/Initialize-LocalSecrets.ps1.
+          description: Local random secret created by `dev-tools bootstrap init`.
           schema:
             type: string
             minLength: 32

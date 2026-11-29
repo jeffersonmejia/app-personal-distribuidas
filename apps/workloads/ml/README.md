@@ -2,7 +2,7 @@
 
 ## Modelos
 
-El código de entrenamiento, evaluación, features y validadores está en `src/`; las regresiones están en `tests/`; la interfaz shell heredada está en `scripts/`. Los manifiestos (`pyproject.toml`, `uv.lock`, `requirements-colab.txt`) permanecen en la raíz del proyecto para que `uv --project apps/ml` siga encontrándolos. El orquestador mantenido está en `tooling/scripts/ml/colab_openrca2.py`, fuera del código del modelo. Los temporales generales van a `runs/temp/` y los resultados reproducibles de cada corrida a `runs/<tipo>/<run_id>/`; ambas salidas están ignoradas por Git.
+El código de entrenamiento, evaluación, features y validadores está en `src/`; las regresiones están en `tests/`. Los manifiestos (`pyproject.toml`, `uv.lock`, `requirements-colab.txt`) permanecen en la raíz del proyecto. Las operaciones de Colab se invocan con `dev-tools ml colab`; sus salidas se guardan bajo `runs/colab-orchestrator/`. Los temporales generales van a `runs/temp/` y los resultados reproducibles de cada corrida a `runs/<tipo>/<run_id>/`; ambas salidas están ignoradas por Git.
 
 `src/train_synthetic.py` genera dos Random Forest de desarrollo: diagnóstico actual y alerta de incidente dentro de 60 s, con ventanas de 30 s. `src/train_hybrid.py` entrena con episodios sintéticos y RCAEval RE1-OB, reservando RE2-OB como holdout externo. Los artefactos sintéticos e híbridos previos son solo de desarrollo y no se deben activar.
 
