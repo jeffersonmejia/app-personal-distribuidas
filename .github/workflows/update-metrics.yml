@@ -25,7 +25,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: dev
-          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -49,19 +48,16 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Commit badge update to dev
+      - name: Build dev-tools
         if: steps.changes.outputs.changed == 'true'
-        env:
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+        run: cargo build --release --manifest-path tools/Cargo.toml
+
+      - name: Commit and push badge update to dev with dev-tools
+        if: steps.changes.outputs.changed == 'true'
         shell: bash
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          git commit -m "docs: update dev-to-main lead-time badge"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push origin HEAD:dev
+          ./tools/target/release/dev-tools git commit-metrics \
+            --message "docs: update staging-to-main lead-time badges"
 
       - name: Start dev promotion workflow
         if: steps.changes.outputs.changed == 'true'

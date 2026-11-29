@@ -11,10 +11,14 @@ pub fn commit(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
         util::command("git", ["branch", "--show-current"], root)?,
         "current branch",
     )?;
-    if branch != "dev" {
-        return Err(
-            format!("commit workflow requires branch 'dev'; current branch is '{branch}'").into(),
-        );
+    let is_feature = branch
+        .strip_prefix("feature/")
+        .is_some_and(|name| !name.is_empty());
+    if branch != "dev" && !is_feature {
+        return Err(format!(
+            "commit workflow requires 'dev' or 'feature/<name>'; current branch is '{branch}'"
+        )
+        .into());
     }
     let cached = util::checked_output(
         util::command("git", ["diff", "--cached", "--stat"], root)?,
@@ -31,7 +35,7 @@ pub fn commit(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     if !unstaged.is_empty() {
         println!("\nUnstaged changes (excluded):\n{unstaged}");
     }
-    println!("Every project commit is pushed to origin/dev.");
+    println!("Every project commit is pushed to origin/{branch}.");
     let message = util::prompt("Conventional Commit message: ")?;
     if message.is_empty() {
         return Err("commit message cannot be empty".into());
@@ -79,8 +83,12 @@ pub fn commit(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     );
     let _ = std::fs::remove_file(temp);
     result?;
-    sync(root)?;
-    println!("commit created and pushed to origin/dev");
+    if branch == "dev" {
+        sync(root)?;
+    } else {
+        util::run("git", ["push", "--set-upstream", "origin", &branch], root)?;
+    }
+    println!("commit created and pushed to origin/{branch}");
     Ok(())
 }
 
@@ -90,7 +98,9 @@ pub fn sync(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
         "current branch",
     )?;
     if branch != "dev" {
-        return Err(format!("sync workflow requires branch 'dev'; current branch is '{branch}'").into());
+        return Err(
+            format!("sync workflow requires branch 'dev'; current branch is '{branch}'").into(),
+        );
     }
 
     let status = util::checked_output(
@@ -98,7 +108,9 @@ pub fn sync(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
         "working tree status",
     )?;
     if !status.is_empty() {
-        return Err("sync requires a clean working tree; commit or stash local changes first".into());
+        return Err(
+            "sync requires a clean working tree; commit or stash local changes first".into(),
+        );
     }
 
     util::run(
@@ -109,5 +121,67 @@ pub fn sync(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     util::run("git", ["rebase", "origin/dev"], root)?;
     util::run("git", ["push", "origin", "dev"], root)?;
     println!("dev synchronized and pushed to origin/dev");
+    Ok(())
+}
+
+pub fn commit_metrics(root: &Path, message: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let branch = util::checked_output(
+        util::command("git", ["branch", "--show-current"], root)?,
+        "current branch",
+    )?;
+    if branch != "dev" {
+        return Err(
+            format!("metrics commit requires branch 'dev'; current branch is '{branch}'").into(),
+        );
+    }
+    let conventional = message
+        .split_once(':')
+        .is_some_and(|(kind, rest)| !kind.trim().is_empty() && !rest.trim().is_empty());
+    if !conventional {
+        return Err("message must follow Conventional Commits".into());
+    }
+
+    let staged = util::checked_output(
+        util::command("git", ["diff", "--cached", "--name-only"], root)?,
+        "staged file list",
+    )?;
+    if !staged.is_empty() {
+        return Err("metrics commit requires an empty index".into());
+    }
+    let status = util::checked_output(
+        util::command("git", ["status", "--short", "--untracked-files=all"], root)?,
+        "working tree status",
+    )?;
+    if status
+        .lines()
+        .any(|line| line.get(3..) != Some("README.md"))
+    {
+        return Err("metrics commit only accepts changes to README.md".into());
+    }
+    if status.is_empty() {
+        return Err("README.md has no metrics update to commit".into());
+    }
+
+    util::run("git", ["add", "--", "README.md"], root)?;
+    let staged = util::checked_output(
+        util::command("git", ["diff", "--cached", "--name-only"], root)?,
+        "staged file list",
+    )?;
+    if staged != "README.md" {
+        return Err("metrics commit must stage only README.md".into());
+    }
+    util::run("git", ["config", "user.name", "github-actions[bot]"], root)?;
+    util::run(
+        "git",
+        [
+            "config",
+            "user.email",
+            "41898282+github-actions[bot]@users.noreply.github.com",
+        ],
+        root,
+    )?;
+    util::run("git", ["commit", "--message", message], root)?;
+    util::run("git", ["push", "origin", "dev"], root)?;
+    println!("README metrics committed and pushed to origin/dev");
     Ok(())
 }
