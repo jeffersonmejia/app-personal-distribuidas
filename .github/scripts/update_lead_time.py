@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import statistics
@@ -94,24 +95,41 @@ def format_duration(seconds: float) -> str:
 
 
 def badge_markdown(durations: list[float]) -> str:
-    """Build an accessible Shields.io badge from the median promotion time."""
+    """Build Shields.io badges for the median and 90th-percentile duration."""
     if not durations:
-        label, color = "no data", "lightgrey"
+        metrics = [("p50", None), ("p90", None)]
     else:
-        median = statistics.median(durations)
-        days = median / 86400
-        if days < 1:
+        ordered = sorted(durations)
+        p90 = ordered[math.ceil(0.9 * len(ordered)) - 1]
+        metrics = [("p50", statistics.median(ordered)), ("p90", p90)]
+
+    pull_requests_url = (
+        f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
+        "/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev"
+    )
+    badges = []
+    for percentile, duration in metrics:
+        label = (
+            f"{percentile} {format_duration(duration)}"
+            if duration is not None
+            else f"{percentile} no data"
+        )
+        if duration is None:
+            color = "lightgrey"
+        elif duration < 86400:
             color = "brightgreen"
-        elif days < 3:
+        elif duration < 3 * 86400:
             color = "green"
-        elif days < 7:
+        elif duration < 7 * 86400:
             color = "yellow"
         else:
             color = "orange"
-        label = f"p50 {format_duration(median)}"
-
-    badge_url = f"https://img.shields.io/badge/dev%20to%20main-{quote(label, safe='')}-{color}"
-    return f"[![Dev-to-main promotion time, median]({badge_url})](https://github.com/{os.environ['GITHUB_REPOSITORY']}/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)"
+        badge_url = f"https://img.shields.io/badge/dev%20to%20main-{quote(label, safe='')}-{color}"
+        badges.append(
+            f"[![Dev-to-main promotion time {percentile}]({badge_url})]"
+            f"({pull_requests_url})"
+        )
+    return " ".join(badges)
 
 
 def update_readme(markdown: str) -> bool:
