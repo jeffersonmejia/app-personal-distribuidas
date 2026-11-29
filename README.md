@@ -240,7 +240,15 @@ dev-tools platform start
 dev-tools microservices start auth
 dev-tools observability prometheus --executable <path>
 dev-tools quality contracts
+dev-tools repo context --file apps/healops/server/src/main.rs
+dev-tools repo status
+dev-tools quality changed --dry-run
+dev-tools quality doctor
+dev-tools quality docs-check
 ```
+
+`repo context` prints the selected file, applicable agent instructions, and nearby component guides/manifests for a compact Codex context. `quality changed` detects tracked and untracked changes and selects component checks, matching CI where applicable; run it without `--dry-run` to execute the plan. The optional ML workload is never selected automatically.
+`repo status` summarizes the branch and working tree. `quality doctor` checks local tool availability without installing or starting anything, and `quality docs-check` verifies local Markdown links.
 
 The complete command reference and the rule for repository utility tasks are in [`AGENTS.md`](AGENTS.md).
 

@@ -118,8 +118,13 @@ Build from the repository root with `cargo build --manifest-path tools/Cargo.tom
 | `observability prometheus` | Required `--executable PATH`; optional `--aiops-port PORT` (8080). | `dev-tools observability prometheus --executable C:\tools\prometheus.exe` |
 | `observability grafana` | Required `--executable PATH`; optional `--port PORT` (3000), `--prometheus-url URL`. | `dev-tools observability grafana --executable C:\tools\grafana\bin\grafana.exe` |
 | `quality contracts` | None. | `dev-tools quality contracts` |
+| `quality changed` | Optional `--dry-run`; selects checks from tracked and untracked changes. | `dev-tools quality changed --dry-run` |
+| `quality doctor` | None; read-only local prerequisite lookup. | `dev-tools quality doctor` |
+| `quality docs-check` | None; checks local links in Markdown files. | `dev-tools quality docs-check` |
 | `quality stage003` | Optional `--viewport desktop|mobile|both`, `--scenario events|signals|network`, `--include-accessibility`, `--prometheus-executable PATH`. | `dev-tools quality stage003 --viewport desktop` |
 | `quality fault-checks` | Optional `--wsl-distribution NAME` (Ubuntu), `--scenario all|container-stop|latency|http-5xx|dependency|cpu-pressure`. | `dev-tools quality fault-checks --scenario all` |
+| `repo context` | Optional `--file PATH`, `--max-bytes N`; prints a compact file context or repository map. | `dev-tools repo context --file apps/healops/server/src/main.rs` |
+| `repo status` | None; summarizes branch and working tree. | `dev-tools repo status` |
 | `ml colab auth` | Optional `--login` (interactive Google ADC login). | `dev-tools ml colab auth` |
 | `ml colab run` | Optional `--session NAME` (`ml`), `--run-id ID`, `--create-session`, `--gpu T4|L4|G4|H100|A100`, `--high-mem`. | `dev-tools ml colab run --session ml --run-id openrca2-run1` |
 | `ml colab status` | Required `--run-id ID`. | `dev-tools ml colab status --run-id openrca2-run1` |

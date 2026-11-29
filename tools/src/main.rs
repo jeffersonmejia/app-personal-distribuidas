@@ -3,9 +3,12 @@ use std::path::PathBuf;
 
 mod bootstrap;
 mod colab;
+mod docs_check;
 mod git_tools;
 mod observability;
 mod operations;
+mod quality_changes;
+mod repo_tools;
 mod rootless;
 mod stage003;
 mod util;
@@ -28,6 +31,7 @@ enum Command {
     Microservices(MicroservicesCommand),
     Observability(ObservabilityCommand),
     Quality(QualityCommand),
+    Repo(RepoCommand),
     Ml(MlCommand),
 }
 
@@ -185,6 +189,16 @@ struct QualityCommand {
 #[derive(Subcommand)]
 enum QualityAction {
     Contracts,
+    /// Check local development tool availability without changing the machine.
+    Doctor,
+    /// Check relative links in repository Markdown documents.
+    DocsCheck,
+    /// Select quality checks from tracked and untracked changed files.
+    Changed {
+        /// Print the selected checks without executing them.
+        #[arg(long)]
+        dry_run: bool,
+    },
     Stage003 {
         #[arg(long, value_enum, default_value_t = Viewport::Desktop)]
         viewport: Viewport,
@@ -201,6 +215,25 @@ enum QualityAction {
         #[arg(long, value_enum, default_value_t = FaultScenario::All)]
         scenario: FaultScenario,
     },
+}
+
+#[derive(Args)]
+struct RepoCommand {
+    #[command(subcommand)]
+    command: RepoAction,
+}
+
+#[derive(Subcommand)]
+enum RepoAction {
+    /// Print the repository map or context for one file.
+    Context {
+        #[arg(long, value_name = "PATH")]
+        file: Option<PathBuf>,
+        #[arg(long, default_value_t = 24_000)]
+        max_bytes: usize,
+    },
+    /// Summarize the current branch and working tree for task handoff.
+    Status,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -330,6 +363,9 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         },
         Command::Quality(command) => match command.command {
             QualityAction::Contracts => operations::validate_contracts(&repo)?,
+            QualityAction::Doctor => quality_changes::doctor(&repo),
+            QualityAction::DocsCheck => docs_check::run(&repo)?,
+            QualityAction::Changed { dry_run } => quality_changes::run(&repo, dry_run)?,
             QualityAction::Stage003 {
                 viewport,
                 scenario,
@@ -346,6 +382,12 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 wsl_distribution,
                 scenario,
             } => operations::fault_checks(&repo, &wsl_distribution, scenario)?,
+        },
+        Command::Repo(command) => match command.command {
+            RepoAction::Context { file, max_bytes } => {
+                repo_tools::context(&repo, file.as_deref(), max_bytes)?
+            }
+            RepoAction::Status => repo_tools::status(&repo)?,
         },
         Command::Ml(command) => match command.command {
             MlAction::Colab(command) => match command.command {

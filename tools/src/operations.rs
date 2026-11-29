@@ -27,7 +27,7 @@ fn compose(root: &Path, args: &[&str]) -> io::Result<()> {
 fn run_maven(root: &Path, args: &[&str]) -> io::Result<()> {
     let wrapper = root.join("apps/mvnw.cmd");
     if cfg!(windows) {
-        let command_line = format!("\"{}\" {}", wrapper.display(), args.join(" "));
+        let command_line = format!("apps\\mvnw.cmd {}", args.join(" "));
         util::run("cmd.exe", ["/D", "/S", "/C", &command_line], root)
     } else {
         util::run(
@@ -1004,27 +1004,40 @@ pub fn validate_contracts(root: &Path) -> Result<(), Box<dyn std::error::Error>>
     let mut contracts = Vec::new();
     for base in [
         root.join("apps/healops/contracts"),
-        root.join("apps/workloads/microservices"),
+        root.join("apps/workloads/microservices/auth/contracts"),
+        root.join("apps/workloads/microservices/products/contracts"),
+        root.join("apps/workloads/microservices/orders/contracts"),
     ] {
         collect_yaml(&base, &mut contracts)?;
     }
     if contracts.is_empty() {
         return Err("no OpenAPI YAML contracts found".into());
     }
+    let mut failed = Vec::new();
     for path in contracts {
         println!(
             "validating {}",
             path.strip_prefix(root).unwrap_or(&path).display()
         );
         let mut args = vec![
+            "--package=@redocly/cli@2.78.0".to_owned(),
             "dlx".to_owned(),
-            "@redocly/cli@2.78.0".to_owned(),
+            "redocly".to_owned(),
             "lint".to_owned(),
             path.display().to_string(),
         ];
-        if util::run("pnpm", args.drain(..), root).is_err() {
-            return Err(format!("OpenAPI validation failed for {}", path.display()).into());
+        let result = if cfg!(windows) {
+            let command_line = format!("pnpm {} lint \"{}\"", args[..3].join(" "), path.display());
+            util::run("cmd.exe", ["/D", "/C", &command_line], root)
+        } else {
+            util::run("pnpm", args.drain(..), root)
+        };
+        if result.is_err() {
+            failed.push(path.display().to_string());
         }
+    }
+    if !failed.is_empty() {
+        return Err(format!("OpenAPI validation failed for: {}", failed.join(", ")).into());
     }
     println!("OpenAPI contracts valid");
     Ok(())

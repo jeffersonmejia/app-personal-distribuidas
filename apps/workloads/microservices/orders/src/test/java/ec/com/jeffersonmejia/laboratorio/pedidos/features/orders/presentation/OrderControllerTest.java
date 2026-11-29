@@ -67,6 +67,7 @@ class OrderControllerTest {
     @Autowired MockMvc mockMvc;
     @Autowired JwtEncoder jwtEncoder;
     @Autowired JdbcTemplate jdbc;
+    @Autowired org.springframework.boot.health.registry.HealthContributorRegistry healthRegistry;
     @MockitoBean ProductCatalogPort products;
 
     @BeforeEach
@@ -217,6 +218,8 @@ class OrderControllerTest {
         mockMvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"items\":[]}"))
                 .andExpect(status().isUnauthorized())
+                .andExpect(header().exists("X-Correlation-Id"))
+                .andExpect(jsonPath("$.correlationId").isNotEmpty())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
         mockMvc.perform(createRequest(USER_ID, "bad key", "{\"items\":[]}"))
                 .andExpect(status().isBadRequest());
@@ -226,6 +229,44 @@ class OrderControllerTest {
         mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN));
+    }
+
+    @Test
+    void invalidTokenAndMalformedInputReturnContractErrors() throws Exception {
+        mockMvc.perform(get("/api/v1/orders")
+                        .header("Authorization", "Bearer invalid")
+                        .header("X-Correlation-Id", CORRELATION_ID))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string("X-Correlation-Id", CORRELATION_ID))
+                .andExpect(jsonPath("$.correlationId").value(CORRELATION_ID))
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        mockMvc.perform(get("/api/v1/orders/not-a-uuid")
+                        .header("Authorization", bearerToken(USER_ID, "USER")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mockMvc.perform(createRequest(USER_ID, "malformed-json", "{"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void readinessTracksDatabaseAvailability() throws Exception {
+        var database = healthRegistry.unregisterContributor("db");
+        try {
+            healthRegistry.registerContributor("db",
+                    (org.springframework.boot.health.contributor.HealthIndicator) () ->
+                            org.springframework.boot.health.contributor.Health.down().build());
+            mockMvc.perform(get("/actuator/health/readiness"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.status").value("DOWN"));
+        } finally {
+            healthRegistry.unregisterContributor("db");
+            healthRegistry.registerContributor("db", database);
+        }
+        mockMvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder createRequest(

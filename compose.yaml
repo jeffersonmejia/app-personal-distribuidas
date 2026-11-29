@@ -84,7 +84,7 @@ services:
 volumes:
   aiops_pgdata:
   microservices_pgdata:
-    name: app-personal-distribuidas_laboratory_pgdata # Reuse the existing data volume.
+    name: ${LAB_POSTGRES_VOLUME:-app-personal-distribuidas_laboratory_pgdata}
 
 secrets:
   aiops_bootstrap_password:
