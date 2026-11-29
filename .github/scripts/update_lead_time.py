@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import statistics
 import sys
 from datetime import datetime
 from urllib.error import HTTPError, URLError
@@ -67,36 +68,20 @@ def get_recent_dev_pull_requests(api_url: str, repository: str, token: str) -> l
     return pull_requests[:SAMPLE_SIZE]
 
 
-def get_pull_request_duration(api_url: str, repository: str, token: str, pr: dict) -> float | None:
-    """Measure from the earliest commit timestamp through the merge timestamp."""
-    commits: list[dict] = []
-    page = 1
-    while True:
-        url = f"{api_url}/repos/{repository}/pulls/{pr['number']}/commits?per_page=100&page={page}"
-        page_items = github_get(url, token)
-        if not isinstance(page_items, list) or not page_items:
-            break
-        commits.extend(page_items)
-        if len(page_items) < 100:
-            break
-        page += 1
-
-    timestamps = [
-        parse_timestamp(commit["commit"]["committer"]["date"])
-        for commit in commits
-        if commit.get("commit", {}).get("committer", {}).get("date")
-    ]
-    if not timestamps:
+def get_promotion_duration(pr: dict) -> float | None:
+    """Measure how long the dev-to-main pull request stayed open."""
+    created_at = pr.get("created_at")
+    merged_at = pr.get("merged_at")
+    if not created_at or not merged_at:
         return None
 
-    merged_at = parse_timestamp(pr["merged_at"])
-    duration = (merged_at - min(timestamps)).total_seconds()
-    return duration if duration > 0 else None
+    duration = (parse_timestamp(merged_at) - parse_timestamp(created_at)).total_seconds()
+    return duration if duration >= 0 else None
 
 
 def format_duration(seconds: float) -> str:
     """Format a duration as days, hours, and minutes."""
-    total_minutes = int(seconds // 60)
+    total_minutes = int(seconds / 60 + 0.5)
     days, remainder = divmod(total_minutes, 24 * 60)
     hours, minutes = divmod(remainder, 60)
     parts = []
@@ -109,12 +94,12 @@ def format_duration(seconds: float) -> str:
 
 
 def badge_markdown(durations: list[float]) -> str:
-    """Build an accessible Shields.io badge from duration samples."""
+    """Build an accessible Shields.io badge from the median promotion time."""
     if not durations:
         label, color = "no data", "lightgrey"
     else:
-        average = sum(durations) / len(durations)
-        days = average / 86400
+        median = statistics.median(durations)
+        days = median / 86400
         if days < 1:
             color = "brightgreen"
         elif days < 3:
@@ -123,10 +108,10 @@ def badge_markdown(durations: list[float]) -> str:
             color = "yellow"
         else:
             color = "orange"
-        label = format_duration(average)
+        label = f"p50 {format_duration(median)}"
 
     badge_url = f"https://img.shields.io/badge/dev%20to%20main-{quote(label, safe='')}-{color}"
-    return f"[![Dev-to-main lead time]({badge_url})](https://github.com/{os.environ['GITHUB_REPOSITORY']}/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)"
+    return f"[![Dev-to-main promotion time, median]({badge_url})](https://github.com/{os.environ['GITHUB_REPOSITORY']}/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)"
 
 
 def update_readme(markdown: str) -> bool:
@@ -158,10 +143,10 @@ def main() -> int:
     durations = [
         duration
         for pr in pull_requests
-        if (duration := get_pull_request_duration(api_url, repository, token, pr)) is not None
+        if (duration := get_promotion_duration(pr)) is not None
     ]
     updated = update_readme(badge_markdown(durations))
-    print(f"Updated README.md using {len(durations)} merged dev pull request(s).")
+    print(f"Updated README.md using {len(durations)} merged dev-to-main promotion(s).")
     print("README badge changed." if updated else "README badge is already current.")
     return 0
 
