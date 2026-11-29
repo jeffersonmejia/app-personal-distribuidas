@@ -4,7 +4,7 @@
 
 # HealOps
 
-### Autonomous Distributed Systems Diagnosis and Recovery Platform
+**Autonomous Distributed Systems Diagnosis and Recovery Platform**
 
 Observe distributed systems, review incidents, and support diagnosis, backed by a controlled group of microservices for authentication, products, and orders.
 
@@ -49,7 +49,7 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 ---
 
 <a id="overview"></a>
-## <img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Overview
+## 1. <img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Overview
 
 This monorepo contains two independent functional areas, plus an optional ML workload and the local infrastructure used to run and observe everything.
 
@@ -65,7 +65,7 @@ This monorepo contains two independent functional areas, plus an optional ML wor
 ---
 
 <a id="architecture"></a>
-## <img src="https://api.iconify.design/lucide/network.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Architecture
+## 2. <img src="https://api.iconify.design/lucide/network.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Architecture
 
 ```mermaid
 flowchart LR
@@ -91,7 +91,7 @@ flowchart LR
     PROM -.->|observes| HS
 ```
 
-### Repository layout
+### Part 1. Repository layout
 
 | | Path | Responsibility |
 |:-:|---|---|
@@ -111,7 +111,7 @@ flowchart LR
 ---
 
 <a id="technology-stack"></a>
-## <img src="https://api.iconify.design/lucide/layers.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Technology stack
+## 3. <img src="https://api.iconify.design/lucide/layers.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Technology stack
 
 | | Component | Main technologies |
 |:-:|---|---|
@@ -124,7 +124,7 @@ flowchart LR
 > [!TIP]
 > Exact dependency versions are recorded in each component's lockfiles and build manifests.
 
-### Languages by area
+### Part 1. Languages by area
 
 | | Language | Area | Usage |
 |:-:|---|---|---|
@@ -138,7 +138,7 @@ flowchart LR
 ---
 
 <a id="prerequisites"></a>
-## <img src="https://api.iconify.design/lucide/list-checks.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Prerequisites
+## 4. <img src="https://api.iconify.design/lucide/list-checks.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Prerequisites
 
 | | Requirement | Needed for |
 |:-:|---|---|
@@ -153,9 +153,9 @@ flowchart LR
 ---
 
 <a id="quick-start"></a>
-## <img src="https://api.iconify.design/lucide/rocket.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quick start
+## 5. <img src="https://api.iconify.design/lucide/rocket.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quick start
 
-### <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 1: Initialize local configuration
+### Part 1. <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 1: Initialize local configuration
 
 Build the Rust CLI once from the repository root:
 
@@ -182,7 +182,7 @@ dev-tools bootstrap init
 > [!IMPORTANT]
 > The initializer stops if the configuration or secrets already exist. Keep them to retain access to your local databases.
 
-### <img src="https://api.iconify.design/lucide/play.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 2: Start the platform
+### Part 2. <img src="https://api.iconify.design/lucide/play.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 2: Start the platform
 
 Start the microservices and HealOps together:
 
@@ -192,7 +192,7 @@ dev-tools platform start
 
 Run `dev-tools --help` for all commands. Examples: `dev-tools microservices start products`, `dev-tools observability prometheus --executable <path>`, and `dev-tools quality contracts`.
 
-### <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the web clients
+### Part 3. <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the web clients
 
 Each client is developed from its own directory.
 
@@ -218,7 +218,7 @@ pnpm dev
 
 </details>
 
-### <img src="https://api.iconify.design/lucide/hammer.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 4: Build the Java services
+### Part 4. <img src="https://api.iconify.design/lucide/hammer.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 4: Build the Java services
 
 Use the Maven Wrapper from `apps/`:
 
@@ -230,7 +230,7 @@ Set-Location apps
 ---
 
 <a id="utilities-cli"></a>
-## <img src="https://api.iconify.design/lucide/terminal-square.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Utilities CLI
+## 6. <img src="https://api.iconify.design/lucide/terminal-square.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Utilities CLI
 
 The repository's local utility commands are consolidated in the Rust project at [`tools/`](tools/). Build it with `cargo build --manifest-path tools/Cargo.toml --release`, then run `dev-tools --help` for command syntax. Add `tools/target/release` to your Windows user `PATH` to use `dev-tools` from the repository root or elsewhere.
 
@@ -247,7 +247,7 @@ The complete command reference and the rule for repository utility tasks are in 
 ---
 
 <a id="ml-workload"></a>
-## <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
+## 7. <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
 
 Model training, evaluation, and validation code lives in `apps/workloads/ml/`. Its project guide describes the OpenRCA and Colab workflow.
 
@@ -259,7 +259,7 @@ Read [`apps/workloads/ml/README.md`](apps/workloads/ml/README.md) before running
 ---
 
 <a id="documentation"></a>
-## <img src="https://api.iconify.design/lucide/book-open.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Documentation
+## 8. <img src="https://api.iconify.design/lucide/book-open.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Documentation
 
 | | Document | Description |
 |:-:|---|---|
@@ -268,9 +268,9 @@ Read [`apps/workloads/ml/README.md`](apps/workloads/ml/README.md) before running
 ---
 
 <a id="quality"></a>
-## <img src="https://api.iconify.design/lucide/shield-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quality
+## 9. <img src="https://api.iconify.design/lucide/shield-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quality
 
-### Staging-to-main lead time
+### Part 1. Staging-to-main lead time
 
 Time from creation to merge for the 10 most recent merged `staging` → `main` pull requests. The p50 is the median: half took this long or less. The p90 is the time within which 9 out of 10 promotions finished, showing the slower end of the usual experience:
 
@@ -301,16 +301,22 @@ GitHub Actions and SonarQube serve different, complementary purposes.
 ---
 
 <a id="delivery-pipeline"></a>
-## <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Delivery pipeline
+## 10. <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Delivery pipeline
 
-Use short-lived `feature/<name>` branches for changes, with pull requests promoted through `dev`, `staging`, and `main`. Keep `dev`, `staging`, and `main` as the persistent branches. Production promotion requires a manual approval; the project version remains `1.0.0` until it is explicitly changed.
+Start work locally, push a short-lived `feature/<name>` branch, and promote changes through the persistent `dev`, `staging`, and `main` branches. The project version remains `1.0.0` until it is explicitly changed.
 
 ```mermaid
 flowchart LR
-    Feature[feature/*] -->|Pull request| Dev[dev]
-    Dev -->|Validated promotion| Staging[staging]
-    Staging -->|Manual approval| Main[main]
+    Local[Local work] --> Feature[feature/<name>]
+    Feature -->|Pull request and CI| Dev[dev]
+    Dev -->|Promotion PR and CI; auto-merge| Staging[staging]
+    Staging -->|Production PR, CI, artifact verification| Review[Manual review: 1 approval]
+    Review -->|Merge| Main[main]
+    Main -->|Create versioned release| Release[Release v1.0.0]
+    Main -.->|Deployment pending AWS and Terraform| Deploy[Production]
 ```
+
+Applicable CI checks run on each pull request. `main` requires one approving review and its configured status checks. The promotion workflow opens the `dev` → `staging` and `staging` → `main` pull requests; it enables auto-merge only for `dev` → `staging`. Currently, `dev` and `staging` do not have GitHub branch protection configured. Merging to `main` creates the versioned release; deployment remains pending until AWS and Terraform are configured.
 
 The following matrix shows the current state of the delivery policy. A clock icon means the control is planned but not configured; it does not block a promotion yet.
 
@@ -342,21 +348,21 @@ The following matrix shows the current state of the delivery policy. A clock ico
 
 The matrix is the target policy. SonarQube and AWS deployment are pending until their endpoints, credentials, and Terraform infrastructure are configured. Integration, database-migration, E2E, performance, load, smoke, health, and rollback checks also remain pending until their harnesses or a deployment environment exist. `.github/workflows/deploy.yml` records this status and performs no deployment. The staging workflow builds, tests, and uploads checksummed artifacts; the production workflow retrieves and verifies the artifact built from the exact staging commit. Pending environment checks are not reported as passed.
 
-### Workflow files
+### Part 1. Workflow files
 
-```text
-.github/
-  scripts/
-    update_lead_time.py
-  workflows/
-    commitlint.yml       Semantic commit validation
-    quality.yml          Build, tests, and code quality
-    security.yml         Secret and dependency vulnerability scans
-    promote.yml          Pull requests between promotion branches
-    update-metrics.yml   DevOps lead-time metrics
-    staging.yml          Preproduction validation
-    production.yml       Release and production controls
-    deploy.yml           Reusable deployment and rollback workflow
+```mermaid
+flowchart TB
+    GitHub[".github/"] --> Scripts["scripts/"]
+    GitHub --> Workflows["workflows/"]
+    Scripts --> Metrics["update_lead_time.py<br/>Lead-time metrics"]
+    Workflows --> Commitlint["commitlint.yml<br/>Semantic commit validation"]
+    Workflows --> Quality["quality.yml<br/>Build, tests, and code quality"]
+    Workflows --> Security["security.yml<br/>Secret and dependency scans"]
+    Workflows --> Promote["promote.yml<br/>Promotion pull requests"]
+    Workflows --> UpdateMetrics["update-metrics.yml<br/>DevOps metrics"]
+    Workflows --> Staging["staging.yml<br/>Preproduction validation"]
+    Workflows --> Production["production.yml<br/>Release and production controls"]
+    Workflows --> Deploy["deploy.yml<br/>Reusable deployment and rollback"]
 ```
 
 `feature/*` branches are short-lived; create pull requests into `dev`. The persistent branches are `dev`, `staging`, and `main`.
