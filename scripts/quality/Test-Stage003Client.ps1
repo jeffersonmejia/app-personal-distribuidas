@@ -10,8 +10,8 @@ $ErrorActionPreference = 'Stop'
 $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $runId = "stage003-$Scenario-" + [DateTimeOffset]::UtcNow.ToString('yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $containerSuffix = '-s003signals-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-$laboratoryCreated = $false
-$outputDirectory = Join-Path $repositoryRoot "apps\workloads\model\runs\temp\$runId"
+$microservicesCreated = $false
+$outputDirectory = Join-Path $repositoryRoot "apps\workloads\ml\runs\temp\$runId"
 $portForwardStatePath = Join-Path $outputDirectory 'rootlesskit-loopback-ports.json'
 $harness = Join-Path $repositoryRoot 'quality\integration\aiops-client-e2e'
 $environmentBackup = @{}
@@ -68,25 +68,25 @@ try {
     }
     New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
     if ($Scenario -eq 'network') {
-        & (Join-Path $repositoryRoot 'scripts\bootstrap\Initialize-MissingLaboratorySecrets.ps1')
+        & (Join-Path $repositoryRoot 'scripts\bootstrap\Initialize-MissingMicroservicesSecrets.ps1')
         wsl.exe -d Ubuntu -- systemctl --user start docker
         if ($LASTEXITCODE -ne 0) { throw 'The configured rootless Docker service could not start.' }
-        foreach ($image in @('laboratory-auth', 'laboratory-products', 'laboratory-orders')) {
+        foreach ($image in @('microservices-auth', 'microservices-products', 'microservices-orders')) {
             wsl.exe -d Ubuntu -- docker image inspect "app-personal-distribuidas/$image`:local" --format '{{.Id}}' | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'Network setup requires previously built laboratory images.' }
+            if ($LASTEXITCODE -ne 0) { throw 'Network setup requires previously built microservices images.' }
         }
     } elseif ($Scenario -eq 'signals') {
         if (-not (Test-Path -LiteralPath $PrometheusExecutable -PathType Leaf)) { throw 'Signals requires the installed Prometheus executable path.' }
-        & (Join-Path $repositoryRoot 'scripts\bootstrap\Initialize-MissingLaboratorySecrets.ps1')
+        & (Join-Path $repositoryRoot 'scripts\bootstrap\Initialize-MissingMicroservicesSecrets.ps1')
         Push-Location (Join-Path $repositoryRoot 'apps')
         try { cargo build --manifest-path healops/server/Cargo.toml --locked --offline --features container-observer --bin aiops-server --bin aiops-container-observer }
         finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw 'Rust signal observer failed to build.' }
-        .\apps\mvnw.cmd -f apps\workloads\laboratory\auth\pom.xml -q -DskipTests package
+        .\apps\mvnw.cmd -f apps\workloads\microservices\auth\pom.xml -q -DskipTests package
         if ($LASTEXITCODE -ne 0) { throw 'Quarkus Auth package failed to build.' }
-        .\apps\mvnw.cmd -f apps\pom.xml -q -pl workloads/laboratory/products,workloads/laboratory/orders -am -DskipTests package
+        .\apps\mvnw.cmd -f apps\pom.xml -q -pl workloads/microservices/products,workloads/microservices/orders -am -DskipTests package
         if ($LASTEXITCODE -ne 0) { throw 'Instrumented Orders package failed to build.' }
-        & (Join-Path $repositoryRoot 'scripts\laboratory\Build-LaboratoryImages.ps1')
+        & (Join-Path $repositoryRoot 'scripts\microservices\Build-MicroservicesImages.ps1')
     } else {
         Push-Location (Join-Path $repositoryRoot 'apps')
         try { cargo build --manifest-path healops/server/Cargo.toml --locked --offline --features stage003-test-fixture --bin aiops-server --bin stage003-fixture }
@@ -128,8 +128,8 @@ try {
     $existing = docker ps -a --filter "label=com.docker.compose.project=$runId" --format '{{.ID}}'
     if ($existing) { throw 'The generated test Compose project already exists.' }
     $databaseCreated = $true
-    [string[]]$databaseServices = if ($Scenario -eq 'network') { @('laboratory-postgres') } else { @('aiops-postgres') }
-    if ($Scenario -eq 'signals') { $databaseServices += 'laboratory-postgres' }
+    [string[]]$databaseServices = if ($Scenario -eq 'network') { @('microservices-postgres') } else { @('aiops-postgres') }
+    if ($Scenario -eq 'signals') { $databaseServices += 'microservices-postgres' }
     docker compose -p $runId --env-file .env --file compose.yaml up -d --wait @databaseServices
     if ($LASTEXITCODE -ne 0) { throw 'Disposable PostgreSQL failed to start.' }
     if ($Scenario -ne 'network') {
@@ -143,12 +143,12 @@ try {
     }
 
     if ($Scenario -in @('signals', 'network')) {
-        foreach ($application in @('laboratory-auth', 'laboratory-products', 'laboratory-orders')) {
+        foreach ($application in @('microservices-auth', 'microservices-products', 'microservices-orders')) {
             $existing = wsl.exe -d Ubuntu -- docker ps -a --filter "name=^/$application$containerSuffix`$" --format '{{.ID}}'
-            if ($existing) { throw 'Refusing to replace an existing laboratory test container.' }
+            if ($existing) { throw 'Refusing to replace an existing microservices test container.' }
         }
-        $laboratoryCreated = $true
-        & (Join-Path $repositoryRoot 'scripts\laboratory\Deploy-LaboratoryRootless.ps1') -PostgresPort 55442 -ContainerSuffix $containerSuffix -PortForwardStatePath $portForwardStatePath
+        $microservicesCreated = $true
+        & (Join-Path $repositoryRoot 'scripts\microservices\Deploy-MicroservicesRootless.ps1') -PostgresPort 55442 -ContainerSuffix $containerSuffix -PortForwardStatePath $portForwardStatePath
         if ($Scenario -eq 'network') { $verdict = 'PASS'; return }
         Set-TestEnvironment 'AIOPS_OBSERVER_WSL_DISTRIBUTION' 'Ubuntu'
         Set-TestEnvironment 'AIOPS_OBSERVER_CONTAINER_SUFFIX' $containerSuffix
@@ -172,7 +172,7 @@ try {
         Set-TestEnvironment 'AIOPS_STAGE003_REAL_SIGNALS' '1'
         Set-TestEnvironment 'LAB_E2E_USERNAME' ('signal-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
         Set-TestEnvironment 'LAB_E2E_PASSWORD' ([guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'))
-        Set-TestEnvironment 'LAB_AUTH_BOOTSTRAP_SECRET_FILE' (Join-Path $repositoryRoot '.secrets\laboratory-auth-bootstrap-key')
+        Set-TestEnvironment 'LAB_AUTH_BOOTSTRAP_SECRET_FILE' (Join-Path $repositoryRoot '.secrets\microservices-auth-bootstrap-key')
         Set-TestEnvironment 'AIOPS_STAGE003_SIGNAL_EVIDENCE_FILE' (Join-Path $outputDirectory 'signals.json')
         Push-Location (Join-Path $repositoryRoot 'apps')
         try { cargo test --manifest-path healops/server/Cargo.toml --locked --offline --features container-observer --test real_signal_sources -- --ignored --nocapture }
@@ -220,16 +220,16 @@ try {
     foreach ($child in $children) {
         if (-not $child.HasExited) { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
     }
-    if ($laboratoryCreated) {
+    if ($microservicesCreated) {
         if (Test-Path -LiteralPath $portForwardStatePath) {
             $linuxRoot = (& wsl.exe -d Ubuntu -- wslpath -a $repositoryRoot.Replace('\', '/')).Trim()
             $linuxState = (& wsl.exe -d Ubuntu -- wslpath -a $portForwardStatePath.Replace('\', '/')).Trim()
-            wsl.exe -d Ubuntu -- python3 "$linuxRoot/scripts/laboratory/Manage-RootlessKitLoopbackPorts.py" --action Remove --repo-root $linuxRoot --state-path $linuxState "--container-suffix=$containerSuffix"
+            wsl.exe -d Ubuntu -- python3 "$linuxRoot/scripts/microservices/Manage-RootlessKitLoopbackPorts.py" --action Remove --repo-root $linuxRoot --state-path $linuxState "--container-suffix=$containerSuffix"
             if ($LASTEXITCODE -ne 0) { $cleanupFailed = $true; $verdict = 'FAIL'; Write-Warning 'Owned loopback forwarding cleanup failed.' }
         }
-        foreach ($application in @('laboratory-auth', 'laboratory-products', 'laboratory-orders')) {
+        foreach ($application in @('microservices-auth', 'microservices-products', 'microservices-orders')) {
             wsl.exe -d Ubuntu -- docker rm -f "$application$containerSuffix" | Out-Null
-            if ($LASTEXITCODE -ne 0) { $cleanupFailed = $true; $verdict = 'FAIL'; Write-Warning 'Laboratory test container cleanup failed.' }
+            if ($LASTEXITCODE -ne 0) { $cleanupFailed = $true; $verdict = 'FAIL'; Write-Warning 'Microservices test container cleanup failed.' }
         }
     }
     if ($databaseCreated) {

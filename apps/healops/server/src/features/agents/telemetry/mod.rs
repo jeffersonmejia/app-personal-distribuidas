@@ -1,4 +1,4 @@
-//! Read-only local container telemetry for the three laboratory services.
+//! Read-only local container telemetry for the three microservices.
 
 pub mod application;
 mod domain;

@@ -35,11 +35,11 @@ $requiredSecrets = @(
     'aiops-bootstrap-password',
     'aiops-app-password',
     'aiops-jwt-signing-key',
-    'laboratory-bootstrap-password',
+    'microservices-bootstrap-password',
     'auth-db-password',
-    'laboratory-auth-bootstrap-key',
-    'laboratory-auth-private-key.pem',
-    'laboratory-auth-public-key.pem',
+    'microservices-auth-bootstrap-key',
+    'microservices-auth-private-key.pem',
+    'microservices-auth-public-key.pem',
     'products-db-password',
     'orders-db-password'
 )
@@ -59,20 +59,20 @@ if ($LASTEXITCODE -ne 0) {
 
 $services = @(
     [pscustomobject]@{
-        Name = 'Laboratory Auth'
-        Script = '..\laboratory\Start-LaboratoryAuth.ps1'
+        Name = 'Microservices Auth'
+        Script = '..\microservices\Start-MicroservicesAuth.ps1'
         ReadinessUrl = 'http://127.0.0.1:18084/actuator/health/readiness'
         Port = 18084
     },
     [pscustomobject]@{
-        Name = 'Laboratory Products'
-        Script = '..\laboratory\Start-LaboratoryProducts.ps1'
+        Name = 'Microservices Products'
+        Script = '..\microservices\Start-MicroservicesProducts.ps1'
         ReadinessUrl = "http://127.0.0.1:$(Get-ConfiguredPort 'LAB_PRODUCTS_SERVER_PORT' 18082)/actuator/health/readiness"
         Port = Get-ConfiguredPort 'LAB_PRODUCTS_SERVER_PORT' 18082
     },
     [pscustomobject]@{
-        Name = 'Laboratory Orders'
-        Script = '..\laboratory\Start-LaboratoryOrders.ps1'
+        Name = 'Microservices Orders'
+        Script = '..\microservices\Start-MicroservicesOrders.ps1'
         ReadinessUrl = "http://127.0.0.1:$(Get-ConfiguredPort 'LAB_ORDERS_SERVER_PORT' 18083)/actuator/health/readiness"
         Port = Get-ConfiguredPort 'LAB_ORDERS_SERVER_PORT' 18083
     },
@@ -137,4 +137,4 @@ foreach ($service in $services) {
     Write-Host "$($service.Name) is ready at $($service.ReadinessUrl)."
 }
 
-Write-Host 'All laboratory microservices are ready. HealOps is ready; platform startup is complete.'
+Write-Host 'All microservices are ready. HealOps is ready; platform startup is complete.'

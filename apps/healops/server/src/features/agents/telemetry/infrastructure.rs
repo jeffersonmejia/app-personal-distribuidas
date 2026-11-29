@@ -158,7 +158,7 @@ pub enum ReaderError {
     RootlessRequired,
     #[error("invalid WSL distribution name")]
     InvalidDistribution,
-    #[error("invalid laboratory container suffix")]
+    #[error("invalid microservices container suffix")]
     InvalidContainerSuffix,
 }
 
@@ -248,11 +248,11 @@ mod tests {
     #[test]
     fn container_name_allowlist_is_exact_and_complete() {
         assert_eq!(
-            Application::from_container_name("laboratory-products"),
+            Application::from_container_name("microservices-products"),
             Some(Application::Products)
         );
         assert_eq!(
-            Application::from_container_name("laboratory-products-extra"),
+            Application::from_container_name("microservices-products-extra"),
             None
         );
         assert_eq!(Application::from_container_name("aiops-server"), None);

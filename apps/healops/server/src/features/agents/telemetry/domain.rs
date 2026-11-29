@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-/// The complete allowlist of laboratory containers visible to this reader.
+/// The complete allowlist of microservices containers visible to this reader.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Application {
     Auth,
@@ -13,9 +13,9 @@ impl Application {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Auth => "laboratory-auth",
-            Self::Products => "laboratory-products",
-            Self::Orders => "laboratory-orders",
+            Self::Auth => "microservices-auth",
+            Self::Products => "microservices-products",
+            Self::Orders => "microservices-orders",
         }
     }
 

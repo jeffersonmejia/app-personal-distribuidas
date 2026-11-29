@@ -96,7 +96,7 @@ mod tests {
 
     fn sample(second: i64) -> DiagnosisSample {
         DiagnosisSample {
-            service_id: "laboratory-orders".into(),
+            service_id: "microservices-orders".into(),
             timestamp_seconds: second,
             requests_per_second: Some(10.0),
             http_error_rate: Some(0.0),
@@ -132,7 +132,7 @@ mod tests {
                 DiagnosisWindowBufferError::InvalidFeatures(_)
             ))
         ));
-        engine.invalidate_service("laboratory-orders");
+        engine.invalidate_service("microservices-orders");
         for second in 30..59 {
             assert!(
                 engine
@@ -145,7 +145,7 @@ mod tests {
             .observe(sample(59))
             .expect("two CPU inferences")
             .expect("full window");
-        assert_eq!(result.service_id, "laboratory-orders");
+        assert_eq!(result.service_id, "microservices-orders");
         assert_eq!(result.window_end_seconds, 59);
         assert!(!result.eligible_for_decision());
         assert!(!result.diagnosis.eligible_for_decision);

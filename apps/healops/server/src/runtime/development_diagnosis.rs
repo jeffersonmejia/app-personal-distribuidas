@@ -21,7 +21,7 @@ use crate::features::{
     observability::infrastructure::collector::PrometheusHttpAdapter,
 };
 
-const ORDERS: &str = "laboratory-orders";
+const ORDERS: &str = "microservices-orders";
 
 #[derive(Clone, Debug)]
 pub enum DevelopmentInferenceState {

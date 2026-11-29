@@ -24,11 +24,11 @@ use serde_json::{Value, json};
 
 const APPLICATIONS: [&str; 4] = [
     "aiops-app",
-    "laboratory-auth",
-    "laboratory-products",
-    "laboratory-orders",
+    "microservices-auth",
+    "microservices-products",
+    "microservices-orders",
 ];
-const PRODUCTS_APPLICATION: &str = "laboratory-products";
+const PRODUCTS_APPLICATION: &str = "microservices-products";
 const MAX_QUERY_LENGTH: usize = 4_096;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -173,8 +173,8 @@ fn parse_instant_metric(query: &str) -> Option<InstantMetric> {
         InstantMetric::DatabasePoolMaximumByApplication,
         InstantMetric::DatabasePoolActiveObservedAtByApplication,
         InstantMetric::DatabasePoolMaximumObservedAtByApplication,
-        InstantMetric::LaboratoryOrdersProductsFailureRatio,
-        InstantMetric::LaboratoryOrdersProductsCounterObservedAt,
+        InstantMetric::MicroservicesOrdersProductsFailureRatio,
+        InstantMetric::MicroservicesOrdersProductsCounterObservedAt,
         InstantMetric::ContainerRunningByApplication,
         InstantMetric::ContainerObservedAtByApplication,
     ];
@@ -203,8 +203,8 @@ fn instant_results(
 ) -> Vec<Value> {
     let dependency_metric = matches!(
         metric,
-        InstantMetric::LaboratoryOrdersProductsFailureRatio
-            | InstantMetric::LaboratoryOrdersProductsCounterObservedAt
+        InstantMetric::MicroservicesOrdersProductsFailureRatio
+            | InstantMetric::MicroservicesOrdersProductsCounterObservedAt
     );
     let container_metric = matches!(
         metric,
@@ -214,7 +214,7 @@ fn instant_results(
     APPLICATIONS
         .iter()
         .filter(|application| {
-            (!dependency_metric || **application == "laboratory-orders")
+            (!dependency_metric || **application == "microservices-orders")
                 && (!container_metric || **application != "aiops-app")
         })
         .map(|application| {
@@ -223,7 +223,7 @@ fn instant_results(
             let mut labels = serde_json::Map::new();
             labels.insert(label_name.to_owned(), json!(application));
             if dependency_metric {
-                labels.insert("dependency".to_owned(), json!("laboratory-products"));
+                labels.insert("dependency".to_owned(), json!("microservices-products"));
             }
             if label_name == "job" {
                 labels.insert(
@@ -279,7 +279,7 @@ fn instant_value(
         InstantMetric::SystemMemoryRatioByApplication => 0.4,
         InstantMetric::HeapUsedBytesByApplication => 30.0,
         InstantMetric::HeapMaxBytesByApplication => 100.0,
-        InstantMetric::LaboratoryOrdersProductsFailureRatio => 0.0,
+        InstantMetric::MicroservicesOrdersProductsFailureRatio => 0.0,
         InstantMetric::ContainerRunningByApplication => {
             if application == PRODUCTS_APPLICATION && product_state == ProductState::Down {
                 0.0
@@ -287,7 +287,7 @@ fn instant_value(
                 1.0
             }
         }
-        InstantMetric::LaboratoryOrdersProductsCounterObservedAt
+        InstantMetric::MicroservicesOrdersProductsCounterObservedAt
         | InstantMetric::ContainerObservedAtByApplication => timestamp,
         InstantMetric::DatabasePoolActiveByApplication => 3.0,
         InstantMetric::DatabasePoolMaximumByApplication => 10.0,

@@ -40,21 +40,21 @@ services:
       - -c
       - idle_in_transaction_session_timeout=${POSTGRES_IDLE_TRANSACTION_TIMEOUT_MS:-60000}ms
 
-  laboratory-postgres:
+  microservices-postgres:
     image: postgres:18.7-bookworm
     restart: unless-stopped
     environment:
-      POSTGRES_USER: laboratory_bootstrap
+      POSTGRES_USER: laboratory_bootstrap # Keep the existing database role.
       POSTGRES_DB: postgres
-      POSTGRES_PASSWORD_FILE: /run/secrets/laboratory_bootstrap_password
+      POSTGRES_PASSWORD_FILE: /run/secrets/microservices_bootstrap_password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     ports:
       - "127.0.0.1:${LAB_POSTGRES_PORT:-55433}:5432"
     volumes:
-      - laboratory_pgdata:/var/lib/postgresql
-      - ./infrastructure/database/init/10-create-laboratory-service-databases.sh:/docker-entrypoint-initdb.d/10-create-laboratory-service-databases.sh:ro
+      - microservices_pgdata:/var/lib/postgresql
+      - ./infrastructure/database/init/10-create-microservices-service-databases.sh:/docker-entrypoint-initdb.d/10-create-microservices-service-databases.sh:ro
     secrets:
-      - laboratory_bootstrap_password
+      - microservices_bootstrap_password
       - auth_db_password
       - products_db_password
       - orders_db_password
@@ -83,15 +83,16 @@ services:
 
 volumes:
   aiops_pgdata:
-  laboratory_pgdata:
+  microservices_pgdata:
+    name: app-personal-distribuidas_laboratory_pgdata # Reuse the existing data volume.
 
 secrets:
   aiops_bootstrap_password:
     file: ./.secrets/aiops-bootstrap-password
   aiops_app_password:
     file: ./.secrets/aiops-app-password
-  laboratory_bootstrap_password:
-    file: ./.secrets/laboratory-bootstrap-password
+  microservices_bootstrap_password:
+    file: ./.secrets/microservices-bootstrap-password
   auth_db_password:
     file: ./.secrets/auth-db-password
   products_db_password:

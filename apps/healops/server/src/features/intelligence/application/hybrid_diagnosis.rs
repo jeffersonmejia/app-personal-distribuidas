@@ -588,7 +588,7 @@ mod tests {
         HybridDiagnosisInput {
             target: observation(
                 TARGET,
-                "laboratory-orders",
+                "microservices-orders",
                 FaultState::Down,
                 NOW - 5_000,
                 NOW,
@@ -604,8 +604,8 @@ mod tests {
             call_graph: VerifiedCallGraph::new(
                 NOW,
                 vec![ServiceEdge::new(
-                    "laboratory-orders",
-                    "laboratory-products",
+                    "microservices-orders",
+                    "microservices-products",
                     "CALLS",
                 )],
             )
@@ -627,7 +627,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 15_000,
                 NOW - 2_000,
@@ -639,10 +639,10 @@ mod tests {
         let DiagnosisConclusion::ProbableOrigin { origin } = result.conclusion else {
             panic!("expected a unique possible origin")
         };
-        assert_eq!(origin.service_id, "laboratory-products");
+        assert_eq!(origin.service_id, "microservices-products");
         assert_eq!(
             origin.call_path,
-            ["laboratory-orders", "laboratory-products"]
+            ["microservices-orders", "microservices-products"]
         );
         assert!(
             result
@@ -660,7 +660,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 18_000,
                 NOW - 2_000,
@@ -669,8 +669,8 @@ mod tests {
         input.call_graph = VerifiedCallGraph::new(
             NOW,
             vec![
-                ServiceEdge::new("laboratory-orders", "laboratory-products", "CALLS"),
-                ServiceEdge::new("laboratory-orders", "auth", "CALLS"),
+                ServiceEdge::new("microservices-orders", "microservices-products", "CALLS"),
+                ServiceEdge::new("microservices-orders", "auth", "CALLS"),
             ],
         )
         .expect("verified graph");
@@ -700,7 +700,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 12_000,
                 NOW - 1_000,
@@ -709,8 +709,8 @@ mod tests {
         input.call_graph = VerifiedCallGraph::new(
             NOW,
             vec![
-                ServiceEdge::new("laboratory-orders", "laboratory-products", "CALLS"),
-                ServiceEdge::new("laboratory-orders", "auth", "CALLS"),
+                ServiceEdge::new("microservices-orders", "microservices-products", "CALLS"),
+                ServiceEdge::new("microservices-orders", "auth", "CALLS"),
             ],
         )
         .expect("verified graph");
@@ -739,7 +739,7 @@ mod tests {
             "healthy",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 12_000,
                 NOW - 1_000,
@@ -763,7 +763,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 12_000,
                 NOW - 1_000,
@@ -782,7 +782,7 @@ mod tests {
             "resource_saturation",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 12_000,
                 NOW - 1_000,
@@ -805,7 +805,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 80_000,
                 NOW - 60_000,
@@ -820,7 +820,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW + 1,
                 NOW + 1,
@@ -838,7 +838,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 4_000,
                 NOW - 1_000,
@@ -857,7 +857,7 @@ mod tests {
             "dependency_unavailable",
             vec![observation(
                 DEP_A,
-                "laboratory-products",
+                "microservices-products",
                 FaultState::Down,
                 NOW - 40_000,
                 NOW - 6_000,

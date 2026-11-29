@@ -53,7 +53,7 @@ try {
     docker compose --env-file $environmentFile --file compose.yaml config --quiet
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose configuration is invalid.' }
 
-    docker compose --env-file $environmentFile --file compose.yaml up -d --wait aiops-postgres laboratory-postgres
+    docker compose --env-file $environmentFile --file compose.yaml up -d --wait aiops-postgres microservices-postgres
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not become healthy.' }
 
     .\apps\mvnw.cmd -f apps\pom.xml -pl healops\legacy spring-boot:run

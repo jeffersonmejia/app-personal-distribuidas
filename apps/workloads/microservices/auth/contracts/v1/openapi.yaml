@@ -1,0 +1,299 @@
+openapi: 3.1.1
+info:
+  title: Microservices Auth API
+  version: 1.0.0
+  description: Authentication and role assignment for the distributed microservices, isolated from AIOps identities.
+servers:
+  - url: http://127.0.0.1:18081
+    description: Local development; bind to loopback.
+security:
+  - accessToken: []
+tags:
+  - name: authentication
+    description: One-time bootstrap and microservices user sessions.
+paths:
+  /api/v1/auth/bootstrap:
+    post:
+      operationId: bootstrapMicroservicesAdministrator
+      tags: [authentication]
+      summary: Creates the first microservices administrator once.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: X-Lab-Auth-Bootstrap-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 32
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BootstrapRequest'
+      responses:
+        '201':
+          description: First administrator created.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Bootstrap was already consumed or username exists.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+  /api/v1/auth/login:
+    post:
+      operationId: loginMicroservicesUser
+      tags: [authentication]
+      summary: Authenticates a microservices user.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Access JWT issued for 15 minutes.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/auth/users:
+    post:
+      operationId: createMicroservicesUser
+      tags: [authentication]
+      summary: Creates an ADMIN or USER account.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Username already exists.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentMicroservicesUser
+      tags: [authentication]
+      summary: Returns identity and role from the verified JWT.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Authenticated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /actuator/health:
+    get:
+      operationId: getMicroservicesAuthHealth
+      tags: [authentication]
+      summary: Checks service health.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Process and configured health indicators.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          description: A configured health indicator is unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        RS256 JWT issued by Microservices Auth and verified locally by Products and Orders
+        with the configured public key. Tokens have no active revocation channel and remain
+        valid at consumers until their 15-minute expiry.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+  headers:
+    CorrelationId:
+      description: Request correlation UUID.
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    Unauthorized:
+      description: Authentication failed or token is invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    Forbidden:
+      description: Actor is not authorized.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+  schemas:
+    ApiProblem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+      required: [title, status, code, correlationId]
+      additionalProperties: true
+    UserRole:
+      type: string
+      enum: [ADMIN, USER]
+    CreateUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+        password:
+          type: string
+          format: password
+          minLength: 14
+          maxLength: 72
+        role:
+          $ref: '#/components/schemas/UserRole'
+      required: [username, password, role]
+      additionalProperties: false
+    BootstrapRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+        password:
+          type: string
+          format: password
+          minLength: 14
+          maxLength: 72
+      required: [username, password]
+      additionalProperties: false
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 72
+      required: [username, password]
+      additionalProperties: false
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+      required: [id, username, role]
+      additionalProperties: false
+    AccessToken:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          const: Bearer
+        expiresInSeconds:
+          type: integer
+          const: 900
+        user:
+          $ref: '#/components/schemas/User'
+      required: [accessToken, tokenType, expiresInSeconds, user]
+      additionalProperties: false

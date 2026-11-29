@@ -1,4 +1,4 @@
-//! Guarded integration test for the real laboratory, Prometheus, and container
+//! Guarded integration test for the real microservices, Prometheus, and container
 //! observer signal path. It is ignored by default because it stops one disposable
 //! test container for a short, controlled dependency-failure scenario.
 
@@ -121,13 +121,13 @@ async fn real_signals_scenario() -> TestResult<()> {
     let username = required_env("LAB_E2E_USERNAME")?;
     let password = required_env("LAB_E2E_PASSWORD")?;
     if username.len() < 3 || !(14..=72).contains(&password.len()) {
-        return Err("laboratory integration credentials do not meet the configured bounds".into());
+        return Err("microservices integration credentials do not meet the configured bounds".into());
     }
     let secret_path = required_env("LAB_AUTH_BOOTSTRAP_SECRET_FILE")?;
     let bootstrap_secret = fs::read_to_string(secret_path)?;
     let bootstrap_secret = bootstrap_secret.trim();
     if bootstrap_secret.len() < 32 {
-        return Err("laboratory bootstrap secret is unavailable or too short".into());
+        return Err("microservices bootstrap secret is unavailable or too short".into());
     }
 
     let client = Client::builder()
@@ -177,7 +177,7 @@ async fn real_signals_scenario() -> TestResult<()> {
     let healthy = signal_evidence(&adapter)?;
     let development_inference = wait_for_development_inference(&client, &auth, &product_id).await?;
 
-    let product_container = format!("laboratory-products{suffix}");
+    let product_container = format!("microservices-products{suffix}");
     let mut container_guard = ProductsContainerGuard::new(product_container);
     container_guard.stop().await?;
     let stop_completed_at = chrono::Utc::now().timestamp_millis();
@@ -259,7 +259,7 @@ async fn wait_for_hybrid_evidence(
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     loop {
         let row = connection.query_opt(
-            "SELECT e.evidence,i.probable_cause,i.confidence,t.event_type FROM aiops.ops_diagnosis_evidence e JOIN aiops.ops_incidents i ON i.id=e.incident_id JOIN aiops.ops_incident_events t ON t.id=e.event_id WHERE i.service_id='laboratory-orders' ORDER BY e.window_end DESC,e.created_at DESC,e.id DESC LIMIT 1", &[])
+            "SELECT e.evidence,i.probable_cause,i.confidence,t.event_type FROM aiops.ops_diagnosis_evidence e JOIN aiops.ops_incidents i ON i.id=e.incident_id JOIN aiops.ops_incident_events t ON t.id=e.event_id WHERE i.service_id='microservices-orders' ORDER BY e.window_end DESC,e.created_at DESC,e.id DESC LIMIT 1", &[])
             .await.map_err(|_| "hybrid evidence query failed")?;
         if let Some(row) = row {
             let evidence: Value = row.get("evidence");
@@ -333,7 +333,7 @@ async fn wait_for_development_inference(
                 .find(|line| {
                     line.starts_with(&format!("{name}{{"))
                         && line.contains("application=\"aiops-app\"")
-                        && line.contains("service=\"laboratory-orders\"")
+                        && line.contains("service=\"microservices-orders\"")
                 })
                 .and_then(|line| line.split_whitespace().last())
                 .and_then(|value| value.parse::<f64>().ok())
@@ -422,9 +422,9 @@ async fn wait_for_observer_exporter(client: &Client) -> TestResult<()> {
                 && response.status() == StatusCode::OK
                 && let Ok(body) = response.text().await
                 && [
-                    "laboratory-auth",
-                    "laboratory-products",
-                    "laboratory-orders",
+                    "microservices-auth",
+                    "microservices-products",
+                    "microservices-orders",
                 ]
                 .iter()
                 .all(|application| {
@@ -463,14 +463,14 @@ async fn bootstrap_and_login(
         .await
         .map_err(|error| {
             if error.is_timeout() {
-                "laboratory auth bootstrap setup timed out"
+                "microservices auth bootstrap setup timed out"
             } else {
-                "laboratory auth bootstrap transport failed"
+                "microservices auth bootstrap transport failed"
             }
         })?;
-    require_status(bootstrap, StatusCode::CREATED, "laboratory auth bootstrap").await?;
+    require_status(bootstrap, StatusCode::CREATED, "microservices auth bootstrap").await?;
     println!(
-        "Laboratory bootstrap setup completed in {} ms",
+        "Microservices bootstrap setup completed in {} ms",
         setup_started.elapsed().as_millis()
     );
 
@@ -481,9 +481,9 @@ async fn bootstrap_and_login(
         .json(&json!({"username": username, "password": password}))
         .send()
         .await?;
-    let login = require_status(login, StatusCode::OK, "laboratory auth login").await?;
+    let login = require_status(login, StatusCode::OK, "microservices auth login").await?;
     println!(
-        "Laboratory login setup completed in {} ms",
+        "Microservices login setup completed in {} ms",
         login_started.elapsed().as_millis()
     );
     let body: Value = login.json().await?;
@@ -491,7 +491,7 @@ async fn bootstrap_and_login(
         .get("accessToken")
         .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
-        .ok_or("laboratory auth response did not contain an access token")?;
+        .ok_or("microservices auth response did not contain an access token")?;
     Ok(token.to_owned())
 }
 
@@ -501,7 +501,7 @@ async fn select_test_product(client: &Client, token: &str) -> TestResult<String>
         .bearer_auth(token)
         .send()
         .await?;
-    let response = require_status(response, StatusCode::OK, "laboratory products catalog").await?;
+    let response = require_status(response, StatusCode::OK, "microservices products catalog").await?;
     let body: Value = response.json().await?;
     let product_id = body
         .get("items")
@@ -566,9 +566,9 @@ async fn wait_for_healthy_signals(adapter: &PrometheusHttpAdapter) -> TestResult
             let snapshot_is_fresh = adapter.latest_snapshot().is_ok_and(|snapshot| {
                 snapshot.overview.observed_at_unix_ms.is_some()
                     && [
-                        "laboratory-auth",
-                        "laboratory-products",
-                        "laboratory-orders",
+                        "microservices-auth",
+                        "microservices-products",
+                        "microservices-orders",
                     ]
                     .iter()
                     .all(|application| {
@@ -588,9 +588,9 @@ async fn wait_for_healthy_signals(adapter: &PrometheusHttpAdapter) -> TestResult
                     && sample.source == DatabasePoolOccupancySource::RustPool
             });
             let has_all_hikari = [
-                "laboratory-auth",
-                "laboratory-products",
-                "laboratory-orders",
+                "microservices-auth",
+                "microservices-products",
+                "microservices-orders",
             ]
             .iter()
             .all(|application| {
@@ -600,9 +600,9 @@ async fn wait_for_healthy_signals(adapter: &PrometheusHttpAdapter) -> TestResult
                 })
             });
             let all_lab_containers_running = [
-                "laboratory-auth",
-                "laboratory-products",
-                "laboratory-orders",
+                "microservices-auth",
+                "microservices-products",
+                "microservices-orders",
             ]
             .iter()
             .all(|application| {
@@ -637,10 +637,10 @@ async fn wait_for_failure_signals(adapter: &PrometheusHttpAdapter) -> TestResult
                 .unwrap_or_default();
             let products_down = containers
                 .iter()
-                .any(|sample| sample.application == "laboratory-products" && !sample.running);
+                .any(|sample| sample.application == "microservices-products" && !sample.running);
             let dependency_failed = dependency_ratios.iter().any(|sample| {
-                sample.application == "laboratory-orders"
-                    && sample.dependency == "laboratory-products"
+                sample.application == "microservices-orders"
+                    && sample.dependency == "microservices-products"
                     && sample.failure_ratio > 0.0
             });
             if products_down && dependency_failed {
@@ -673,7 +673,7 @@ async fn wait_for_products_ready(
                 .latest_container_runtime_samples()
                 .unwrap_or_default()
                 .iter()
-                .any(|sample| sample.application == "laboratory-products" && sample.running);
+                .any(|sample| sample.application == "microservices-products" && sample.running);
             if products_ready && observer_reports_running {
                 return Ok::<(), &'static str>(());
             }
@@ -686,7 +686,7 @@ async fn wait_for_products_ready(
 }
 
 async fn wait_for_two_prometheus_counter_samples(client: &Client) -> TestResult<()> {
-    let expression = InstantMetric::LaboratoryOrdersProductsCounterObservedAt.expression();
+    let expression = InstantMetric::MicroservicesOrdersProductsCounterObservedAt.expression();
     timeout(MAX_WAIT, async {
         let mut prior_timestamp: Option<f64> = None;
         let mut distinct_scrapes = 0_u8;

@@ -42,7 +42,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (application,status) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m]))",
+          "expr": "sum by (application,status) (rate(http_server_requests_seconds_count{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}[1m]))",
           "legendFormat": "{{application}} {{status}}",
           "range": true
         }
@@ -62,7 +62,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(100 * (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",status=~\"5..\"}[1m])) or (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])) * 0)) / clamp_min(sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])), 1e-9)) and on(application) (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[1m])) > 0)",
+          "expr": "(100 * (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\",status=~\"5..\"}[1m])) or (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}[1m])) * 0)) / clamp_min(sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}[1m])), 1e-9)) and on(application) (sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}[1m])) > 0)",
           "legendFormat": "{{application}} 5xx",
           "range": true
         }
@@ -82,7 +82,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "expr": "histogram_quantile(0.95, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}[5m]))) * 1000",
           "legendFormat": "{{application}} p95",
           "range": true
         }
@@ -102,7 +102,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_cpu_usage{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "expr": "process_cpu_usage{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}",
           "legendFormat": "{{application}}",
           "range": true
         }
@@ -122,7 +122,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * system_memory_usage_ratio{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "expr": "100 * system_memory_usage_ratio{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}",
           "legendFormat": "{{application}} memory",
           "range": true
         }
@@ -142,7 +142,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "db_pool_connections_active{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"} or hikaricp_connections_active{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "expr": "db_pool_connections_active{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"} or hikaricp_connections_active{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}",
           "legendFormat": "{{application}}",
           "range": true
         }
@@ -159,7 +159,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.50, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "expr": "histogram_quantile(0.50, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}[5m]))) * 1000",
           "legendFormat": "{{application}} p50",
           "range": true
         }
@@ -176,7 +176,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.99, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}[5m]))) * 1000",
+          "expr": "histogram_quantile(0.99, sum by (application,le) (rate(http_server_requests_seconds_bucket{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}[5m]))) * 1000",
           "legendFormat": "{{application}} p99",
           "range": true
         }
@@ -193,7 +193,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "system_memory_usage_ratio{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}",
+          "expr": "system_memory_usage_ratio{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}",
           "legendFormat": "{{application}} RAM",
           "range": true
         }

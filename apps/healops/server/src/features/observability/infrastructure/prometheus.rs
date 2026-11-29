@@ -2,11 +2,11 @@ use std::fmt;
 
 const DEFAULT_PROMETHEUS_URL: &str = "http://127.0.0.1:9090";
 const APPLICATION_SELECTOR: &str =
-    "application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"";
+    "application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"";
 const JOB_SELECTOR: &str =
-    "job=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"";
+    "job=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"";
 const CONTAINER_APPLICATION_SELECTOR: &str =
-    "application=~\"laboratory-auth|laboratory-products|laboratory-orders\"";
+    "application=~\"microservices-auth|microservices-products|microservices-orders\"";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PrometheusConfigError {
@@ -90,12 +90,12 @@ pub enum InstantMetric {
     DatabasePoolMaximumByApplication,
     DatabasePoolActiveObservedAtByApplication,
     DatabasePoolMaximumObservedAtByApplication,
-    LaboratoryOrdersProductsFailureRatio,
-    LaboratoryOrdersProductsCounterObservedAt,
-    LaboratoryOrdersOrderCreateSuccessCount,
-    LaboratoryOrdersOrderCreateFailureCount,
-    LaboratoryOrdersOrderCreateSuccessObservedAt,
-    LaboratoryOrdersOrderCreateFailureObservedAt,
+    MicroservicesOrdersProductsFailureRatio,
+    MicroservicesOrdersProductsCounterObservedAt,
+    MicroservicesOrdersOrderCreateSuccessCount,
+    MicroservicesOrdersOrderCreateFailureCount,
+    MicroservicesOrdersOrderCreateSuccessObservedAt,
+    MicroservicesOrdersOrderCreateFailureObservedAt,
     ContainerRunningByApplication,
     ContainerObservedAtByApplication,
 }
@@ -157,23 +157,23 @@ impl InstantMetric {
                 "rust",
                 true,
             ),
-            Self::LaboratoryOrdersProductsFailureRatio => {
-                laboratory_orders_products_failure_ratio_expression()
+            Self::MicroservicesOrdersProductsFailureRatio => {
+                microservices_orders_products_failure_ratio_expression()
             }
-            Self::LaboratoryOrdersProductsCounterObservedAt => {
-                "min by (application,dependency) (timestamp(aiops_dependency_requests_total{application=\"laboratory-orders\",dependency=\"laboratory-products\"}))".to_owned()
+            Self::MicroservicesOrdersProductsCounterObservedAt => {
+                "min by (application,dependency) (timestamp(aiops_dependency_requests_total{application=\"microservices-orders\",dependency=\"microservices-products\"}))".to_owned()
             }
-            Self::LaboratoryOrdersOrderCreateSuccessCount => {
-                "sum(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"success\"})".to_owned()
+            Self::MicroservicesOrdersOrderCreateSuccessCount => {
+                "sum(aiops_business_operations_total{application=\"microservices-orders\",operation=\"order_create\",outcome=\"success\"})".to_owned()
             }
-            Self::LaboratoryOrdersOrderCreateFailureCount => {
-                "sum(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"failure\"})".to_owned()
+            Self::MicroservicesOrdersOrderCreateFailureCount => {
+                "sum(aiops_business_operations_total{application=\"microservices-orders\",operation=\"order_create\",outcome=\"failure\"})".to_owned()
             }
-            Self::LaboratoryOrdersOrderCreateSuccessObservedAt => {
-                "min(timestamp(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"success\"}))".to_owned()
+            Self::MicroservicesOrdersOrderCreateSuccessObservedAt => {
+                "min(timestamp(aiops_business_operations_total{application=\"microservices-orders\",operation=\"order_create\",outcome=\"success\"}))".to_owned()
             }
-            Self::LaboratoryOrdersOrderCreateFailureObservedAt => {
-                "min(timestamp(aiops_business_operations_total{application=\"laboratory-orders\",operation=\"order_create\",outcome=\"failure\"}))".to_owned()
+            Self::MicroservicesOrdersOrderCreateFailureObservedAt => {
+                "min(timestamp(aiops_business_operations_total{application=\"microservices-orders\",operation=\"order_create\",outcome=\"failure\"}))".to_owned()
             }
             Self::ContainerRunningByApplication => {
                 format!("aiops_container_running{{{CONTAINER_APPLICATION_SELECTOR}}}")
@@ -192,8 +192,8 @@ impl InstantMetric {
     }
 }
 
-fn laboratory_orders_products_failure_ratio_expression() -> String {
-    const LABELS: &str = "application=\"laboratory-orders\",dependency=\"laboratory-products\"";
+fn microservices_orders_products_failure_ratio_expression() -> String {
+    const LABELS: &str = "application=\"microservices-orders\",dependency=\"microservices-products\"";
     let failure_rate = format!(
         "sum by (application,dependency) (rate(aiops_dependency_requests_total{{{LABELS},outcome=\"failure\"}}[30s]))"
     );
@@ -371,7 +371,7 @@ mod tests {
     fn instant_queries_match_the_existing_telemetry_contract() {
         assert_eq!(
             InstantMetric::ServiceUpByJob.expression(),
-            "up{job=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\"}"
+            "up{job=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\"}"
         );
         assert_eq!(
             InstantMetric::LatencyByApplication(LatencyQuantile::P95).label_name(),
@@ -384,11 +384,11 @@ mod tests {
         );
         assert_eq!(
             InstantMetric::ContainerRunningByApplication.expression(),
-            "aiops_container_running{application=~\"laboratory-auth|laboratory-products|laboratory-orders\"}"
+            "aiops_container_running{application=~\"microservices-auth|microservices-products|microservices-orders\"}"
         );
         assert_eq!(
             InstantMetric::ContainerObservedAtByApplication.expression(),
-            "aiops_container_observed_at_seconds{application=~\"laboratory-auth|laboratory-products|laboratory-orders\"}"
+            "aiops_container_observed_at_seconds{application=~\"microservices-auth|microservices-products|microservices-orders\"}"
         );
     }
 
@@ -396,11 +396,11 @@ mod tests {
     fn server_error_query_prefers_measured_counters_and_falls_back_to_actuator() {
         let query = InstantMetric::ServerErrorsPerSecondByApplication.expression();
         assert!(query.contains(
-            "sum by (application) (rate(aiops_model_http_requests_total{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",outcome=\"server_error\"}[1m]))"
+            "sum by (application) (rate(aiops_model_http_requests_total{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\",outcome=\"server_error\"}[1m]))"
         ));
         assert!(query.contains("or on (application)"));
         assert!(query.contains(
-            "sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|laboratory-auth|laboratory-products|laboratory-orders\",status=~\"5..\"}[1m]))"
+            "sum by (application) (rate(http_server_requests_seconds_count{application=~\"aiops-app|microservices-auth|microservices-products|microservices-orders\",status=~\"5..\"}[1m]))"
         ));
         assert!(!query.contains("vector(0)"));
         assert!(!query.contains("clamp_min"));
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn dependency_ratio_keeps_missing_and_zero_traffic_unknown() {
-        let query = InstantMetric::LaboratoryOrdersProductsFailureRatio.expression();
+        let query = InstantMetric::MicroservicesOrdersProductsFailureRatio.expression();
         assert!(query.contains("outcome=\"failure\""));
         assert!(query.contains("[30s]"));
         assert!(query.contains("> 0"));

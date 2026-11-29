@@ -29,7 +29,7 @@ impl DiagnosisContextSource for PostgresDiagnosisContextSource {
             .query(
                 "SELECT id, service_id, first_observed_at, last_observed_at
                  FROM aiops.ops_incidents
-                 WHERE service_id IN ('laboratory-orders', 'laboratory-products')
+                 WHERE service_id IN ('microservices-orders', 'microservices-products')
                    AND status NOT IN ('RESUELTO', 'FALLIDO')
                  ORDER BY first_observed_at, id",
                 &[],

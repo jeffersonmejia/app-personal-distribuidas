@@ -31,8 +31,8 @@ use aiops_platform::features::{
 use deadpool_postgres::{Config as PgConfig, Pool, Runtime, tokio_postgres::NoTls};
 use uuid::Uuid;
 
-const ORDERS: &str = "laboratory-orders";
-const PRODUCTS: &str = "laboratory-products";
+const ORDERS: &str = "microservices-orders";
+const PRODUCTS: &str = "microservices-products";
 const DEVELOPMENT_HASH_UPPER: &str =
     "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789";
 

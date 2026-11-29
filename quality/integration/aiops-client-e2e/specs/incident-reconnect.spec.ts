@@ -195,7 +195,7 @@ test('Rust delivers a typed incident event and the React client reconnects and r
       })
       if (!response.ok()) return false
       const body = await response.json() as IncidentPageResponse
-      return body.items.some((incident) => incident.serviceId === 'laboratory-products' && incident.id === detectedEvent.incidentId && incident.status === 'RESUELTO')
+      return body.items.some((incident) => incident.serviceId === 'microservices-products' && incident.id === detectedEvent.incidentId && incident.status === 'RESUELTO')
     }, { timeout: 20_000 }).toBe(true)
     expect(receivedEvents.some((event) => event.incidentId === detectedEvent.incidentId && event.payload.status === 'RESUELTO')).toBe(false)
 

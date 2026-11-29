@@ -165,7 +165,7 @@ def login_adc() -> dict[str, Any]:
         "openid",
         "https://www.googleapis.com/auth/cloud-platform",
         "https://www.googleapis.com/auth/userinfo.email",
-        "https://www.googleapis.com/auth/colaboratory",
+        "https://www.googleapis.com/auth/comicroservices",
     ))
     p = subprocess.run([gcloud, "auth", "application-default", "login", f"--scopes={scopes}"], cwd=REPO_ROOT)
     if p.returncode:

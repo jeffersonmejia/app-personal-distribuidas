@@ -26,8 +26,8 @@
     </properties>
 
     <modules>
-        <module>workloads/laboratory/auth</module>
-        <module>workloads/laboratory/products</module>
-        <module>workloads/laboratory/orders</module>
+        <module>workloads/microservices/auth</module>
+        <module>workloads/microservices/products</module>
+        <module>workloads/microservices/orders</module>
     </modules>
 </project>

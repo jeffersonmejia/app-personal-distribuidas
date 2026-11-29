@@ -12,7 +12,7 @@
 
 ## <img src="https://api.iconify.design/lucide/target.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Mission and boundaries
 
-This repository is a monorepo for HealOps, a platform for observing and diagnosing distributed systems, and a controlled laboratory of authentication, product, and order services. It also contains local infrastructure and an optional ML workload.
+This repository is a monorepo for HealOps, a platform for observing and diagnosing distributed systems, and a controlled group of microservices for authentication, products, and orders. It also contains local infrastructure and an optional ML workload.
 
 Keep changes within the component that owns them. Before changing a boundary, API, database contract, or technology, read the relevant README, manifest, and nearby implementation. Preserve compatibility between services and clients unless the task explicitly calls for a contract change.
 
@@ -21,10 +21,10 @@ Keep changes within the component that owns them. Before changing a boundary, AP
 | <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps backend | `apps/healops/server/` | Rust API, agents, and backend services |
 | <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps client | `apps/healops/client/` | React web client |
 | <img src="https://api.iconify.design/lucide/file-code-2.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps contracts | `apps/healops/contracts/` | Shared API and event contracts |
-| <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory Auth | `apps/workloads/laboratory/auth/` | Quarkus authentication service |
-| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory Products and Orders | `apps/workloads/laboratory/products/`, `apps/workloads/laboratory/orders/` | Spring Boot services |
-| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory client | `apps/workloads/laboratory/client/` | React web client |
-| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/model/` | Model training and evaluation |
+| <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Auth | `apps/workloads/microservices/auth/` | Quarkus authentication service |
+| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Products and Orders | `apps/workloads/microservices/products/`, `apps/workloads/microservices/orders/` | Spring Boot services |
+| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices client | `apps/workloads/microservices/client/` | React web client |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/ml/` | Model training and evaluation |
 | <img src="https://api.iconify.design/lucide/server.svg?color=%230078D4" width="20" height="20" alt=""> | Local infrastructure | `compose.yaml`, `infrastructure/` | Separate PostgreSQL databases and observability configuration |
 | <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Scripts and quality checks | `scripts/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
 
@@ -33,7 +33,7 @@ flowchart LR
     Telemetry[Services and telemetry] --> HealOps[HealOps: observe and diagnose]
     HealOps --> Operator[Operator reviews evidence]
     Operator --> Action[Authorized recovery]
-    Lab[Laboratory: Auth, Products, Orders] --> Databases[(Separate PostgreSQL databases)]
+    Lab[Microservices: Auth, Products, Orders] --> Databases[(Separate PostgreSQL databases)]
     Infra[Infrastructure and observability] -. supports .-> HealOps
     Infra -. supports .-> Lab
     Model[Optional ML workload] -. when requested .-> HealOps
@@ -48,11 +48,11 @@ Use the repository manifests and lockfiles as the source of truth. The following
 | | Component | Project requirement |
 |:-:| --- | --- |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust backend | Stable Rust, MSRV 1.88; Axum 0.8.9 |
-| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Laboratory Auth | Java 25; Quarkus 3.40.1.2 |
-| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Laboratory Products and Orders | Java 25; Spring Boot 4.1.2 |
+| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Microservices Auth | Java 25; Quarkus 3.40.1.2 |
+| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Microservices Products and Orders | Java 25; Spring Boot 4.1.2 |
 | <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | Web clients | React 19.3.1, TypeScript 7.0.2, Vite 8.3.8, pnpm 12.18.0 |
-| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | Persistence | PostgreSQL `18.7-bookworm`; separate HealOps and laboratory instances |
-| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | ML workload | Python `>=3.11,<3.14`; dependencies are managed in `apps/workloads/model/` |
+| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | Persistence | PostgreSQL `18.7-bookworm`; separate HealOps and microservices instances |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | ML workload | Python `>=3.11,<3.14`; dependencies are managed in `apps/workloads/ml/` |
 
 Check the component's manifest and lockfile before relying on or changing a version. Do not upgrade dependencies or introduce a new runtime without a task need.
 
@@ -71,7 +71,7 @@ Check the component's manifest and lockfile before relying on or changing a vers
   | Rust (`apps/healops/server/`) | `cargo fmt --all -- --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` |
   | Java (`apps/`) | `./mvnw --batch-mode --no-transfer-progress test` (PowerShell: `./mvnw.cmd -B -DskipTests package` for a package build) |
   | Either web client directory | `pnpm lint`; `pnpm test`; `pnpm build` |
-  | ML (`apps/workloads/model/`) | `uv sync --locked`; in PowerShell set `$env:PYTHONPATH = "src"`, then run `uv run --locked python -m unittest discover -s tests -v` |
+  | ML (`apps/workloads/ml/`) | `uv sync --locked`; in PowerShell set `$env:PYTHONPATH = "src"`, then run `uv run --locked python -m unittest discover -s tests -v` |
 
 - Use `rg` and `rg --files` for repository searches. For short reads, use `rg -n` or bounded `Get-Content`; use `Get-Content -Raw` only when the full file is needed. Use `apply_patch` for localized edits, then inspect the diff.
 
@@ -89,7 +89,7 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - Use concise, verifiable prose. Do not include credentials, local secrets, or machine-specific values that are likely to become stale.
 - Use installed skills as focused guidance alongside repository instructions, code, manifests, and lockfiles; repository sources remain authoritative. Confirm each skill is available in the active session, read its `SKILL.md` and any referenced resources before applying it, and do not install skills unless the user asks. Use only the skills relevant to the current task.
 - For Rust work in `apps/healops/server/`, start with `rust-router`; follow its routing guidance to any more specific Rust skill needed for ownership, async, errors, performance, or domain design.
-- For Java services, use `quarkus-update` for `apps/workloads/laboratory/auth/` and `java-springboot` for `apps/workloads/laboratory/products/` and `apps/workloads/laboratory/orders/`.
+- For Java services, use `quarkus-update` for `apps/workloads/microservices/auth/` and `java-springboot` for `apps/workloads/microservices/products/` and `apps/workloads/microservices/orders/`.
 - For web client work, use `vercel-react-best-practices` for React performance and component patterns, `typescript-advanced-types` for complex type design, and `vite` for Vite configuration or behavior.
 - For infrastructure and delivery work, use `docker-compose-patterns` for Compose changes, `prometheus-configuration` or `grafana-dashboards` for observability, and `github-actions-templates` for workflow changes.
 - For the optional model workload, use `ml-pipeline-workflow` for end-to-end ML pipelines and `python-testing-patterns` for Python tests. Do not run the workload unless the user requests it.

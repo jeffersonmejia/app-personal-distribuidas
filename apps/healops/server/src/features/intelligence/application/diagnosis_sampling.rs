@@ -10,8 +10,8 @@ use super::ports::telemetry_signals::{
     DependencyFailureRatio,
 };
 
-const LABORATORY_ORDERS: &str = "laboratory-orders";
-const LABORATORY_PRODUCTS: &str = "laboratory-products";
+const MICROSERVICES_ORDERS: &str = "microservices-orders";
+const MICROSERVICES_PRODUCTS: &str = "microservices-products";
 const CONTAINER_STALE_AFTER_MS: i64 = 3_000;
 
 /// Explicit source for the numerator used to produce the HTTP 5xx fraction.
@@ -40,7 +40,7 @@ pub enum SampleTemporalSemantics {
 pub enum DiagnosisSamplingError {
     #[error("rolling Prometheus windows are not eligible as one-second model observations")]
     UnsupportedTemporalSemantics,
-    #[error("the current signal contract supports complete model rows only for laboratory-orders")]
+    #[error("the current signal contract supports complete model rows only for microservices-orders")]
     UnsupportedService,
     #[error("required diagnosis measurement `{0}` is missing")]
     Missing(&'static str),
@@ -64,7 +64,7 @@ pub enum DiagnosisSamplingError {
 ///
 /// The current 14-column artifact requires JVM heap and Hikari features, and the
 /// only instrumented outbound dependency source is Orders → Products. Therefore
-/// Rust-only services and laboratory Auth/Products are intentionally ineligible.
+/// Rust-only services and microservices Auth/Products are intentionally ineligible.
 /// The caller must state source temporal semantics; rolling 1m/5m Prometheus data
 /// is rejected even when its timestamps appear aligned.
 pub fn assemble_diagnosis_sample(
@@ -82,7 +82,7 @@ pub fn assemble_diagnosis_sample(
     ) {
         return Err(DiagnosisSamplingError::UnsupportedTemporalSemantics);
     }
-    if service.id != LABORATORY_ORDERS {
+    if service.id != MICROSERVICES_ORDERS {
         return Err(DiagnosisSamplingError::UnsupportedService);
     }
 
@@ -177,7 +177,7 @@ pub fn assemble_diagnosis_sample(
 
     let dependency =
         dependency.ok_or(DiagnosisSamplingError::Missing("dependency_failure_ratio"))?;
-    if dependency.application != service.id || dependency.dependency != LABORATORY_PRODUCTS {
+    if dependency.application != service.id || dependency.dependency != MICROSERVICES_PRODUCTS {
         return Err(DiagnosisSamplingError::SourceMismatch(
             "dependency_failure_ratio",
         ));
@@ -320,12 +320,12 @@ mod tests {
     ) {
         (
             Http5xxFailuresPerSecond {
-                application: "laboratory-orders".to_owned(),
+                application: "microservices-orders".to_owned(),
                 observed_at_unix_ms: SAMPLE_AT + 100,
                 failures_per_second: 0.5,
             },
             DatabasePoolOccupancy {
-                application: "laboratory-orders".to_owned(),
+                application: "microservices-orders".to_owned(),
                 observed_at_unix_ms: SAMPLE_AT + 200,
                 active_connections: 2.0,
                 maximum_connections: 10.0,
@@ -333,13 +333,13 @@ mod tests {
                 source: DatabasePoolOccupancySource::Hikari,
             },
             DependencyFailureRatio {
-                application: "laboratory-orders".to_owned(),
-                dependency: "laboratory-products".to_owned(),
+                application: "microservices-orders".to_owned(),
+                dependency: "microservices-products".to_owned(),
                 observed_at_unix_ms: SAMPLE_AT + 300,
                 failure_ratio: 0.1,
             },
             ContainerRuntimeSample {
-                application: "laboratory-orders".to_owned(),
+                application: "microservices-orders".to_owned(),
                 observed_at_unix_ms: SAMPLE_AT + 400,
                 running: true,
             },
@@ -354,7 +354,7 @@ mod tests {
     fn assembles_only_a_complete_orders_row_from_aligned_typed_measurements() {
         let (errors, pool, dependency, container) = sources();
         let sample = assemble_diagnosis_sample(
-            &node("laboratory-orders"),
+            &node("microservices-orders"),
             Some(&errors),
             Some(&pool),
             Some(&dependency),
@@ -364,7 +364,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(sample.service_id, "laboratory-orders");
+        assert_eq!(sample.service_id, "microservices-orders");
         assert_eq!(sample.timestamp_seconds, SAMPLE_AT / 1_000);
         assert_eq!(sample.http_error_rate, Some(0.05));
         assert_eq!(sample.hikari_active_ratio, Some(0.2));
@@ -384,7 +384,7 @@ mod tests {
         let (errors, pool, dependency, container) = sources();
         assert_eq!(
             assemble_diagnosis_sample(
-                &node("laboratory-orders"),
+                &node("microservices-orders"),
                 Some(&errors),
                 Some(&pool),
                 Some(&dependency),
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn rejects_services_without_an_instrumented_dependency_instead_of_using_zero() {
         let (errors, pool, dependency, container) = sources();
-        for service_id in ["laboratory-auth", "laboratory-products", "aiops-app"] {
+        for service_id in ["microservices-auth", "microservices-products", "aiops-app"] {
             assert_eq!(
                 assemble_diagnosis_sample(
                     &node(service_id),
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn rejects_missing_jvm_or_non_hikari_pool_measurements() {
         let (errors, mut pool, dependency, container) = sources();
-        let mut java_node = node("laboratory-orders");
+        let mut java_node = node("microservices-orders");
         java_node.jvm_heap_usage_ratio = None;
         assert_eq!(
             assemble_diagnosis_sample(
@@ -443,7 +443,7 @@ mod tests {
         pool.source = DatabasePoolOccupancySource::RustPool;
         assert_eq!(
             assemble_diagnosis_sample(
-                &node("laboratory-orders"),
+                &node("microservices-orders"),
                 Some(&errors),
                 Some(&pool),
                 Some(&dependency),
@@ -461,7 +461,7 @@ mod tests {
         let (errors, pool, mut dependency, container) = sources();
         assert!(matches!(
             assemble_diagnosis_sample(
-                &node("laboratory-orders"),
+                &node("microservices-orders"),
                 None,
                 Some(&pool),
                 Some(&dependency),
@@ -474,7 +474,7 @@ mod tests {
             ))
         ));
 
-        let mut no_traffic = node("laboratory-orders");
+        let mut no_traffic = node("microservices-orders");
         no_traffic.requests_per_second = Some(0.0);
         assert_eq!(
             assemble_diagnosis_sample(
@@ -490,10 +490,10 @@ mod tests {
             DiagnosisSamplingError::NoTraffic
         );
 
-        dependency.dependency = "laboratory-auth".to_owned();
+        dependency.dependency = "microservices-auth".to_owned();
         assert_eq!(
             assemble_diagnosis_sample(
-                &node("laboratory-orders"),
+                &node("microservices-orders"),
                 Some(&errors),
                 Some(&pool),
                 Some(&dependency),
@@ -512,7 +512,7 @@ mod tests {
         pool.observed_at_unix_ms = SAMPLE_AT - 15_001;
         assert_eq!(
             assemble_diagnosis_sample(
-                &node("laboratory-orders"),
+                &node("microservices-orders"),
                 Some(&errors),
                 Some(&pool),
                 Some(&dependency),
@@ -528,7 +528,7 @@ mod tests {
         container.observed_at_unix_ms = SAMPLE_AT + 1_000;
         assert_eq!(
             assemble_diagnosis_sample(
-                &node("laboratory-orders"),
+                &node("microservices-orders"),
                 Some(&errors),
                 Some(&pool),
                 Some(&dependency),
@@ -543,7 +543,7 @@ mod tests {
         container.observed_at_unix_ms = NOW + 1;
         assert_eq!(
             assemble_diagnosis_sample(
-                &node("laboratory-orders"),
+                &node("microservices-orders"),
                 Some(&errors),
                 Some(&pool),
                 Some(&dependency),

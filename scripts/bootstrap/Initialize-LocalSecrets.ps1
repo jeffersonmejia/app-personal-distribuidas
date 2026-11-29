@@ -22,8 +22,8 @@ $secretNames = @(
     'aiops-bootstrap-password',
     'aiops-jwt-signing-key',
     'aiops-app-password',
-    'laboratory-bootstrap-password',
-    'laboratory-auth-bootstrap-key',
+    'microservices-bootstrap-password',
+    'microservices-auth-bootstrap-key',
     'auth-db-password',
     'products-db-password',
     'orders-db-password'
@@ -51,11 +51,11 @@ foreach ($secretName in $secretNames) {
         [System.Text.UTF8Encoding]::new($false))
 }
 
-$privateKeyPath = Join-Path $secretDirectory 'laboratory-auth-private-key.pem'
-$publicKeyPath = Join-Path $secretDirectory 'laboratory-auth-public-key.pem'
-& java (Join-Path $PSScriptRoot 'Generate-LaboratoryJwtKeyPair.java') $privateKeyPath $publicKeyPath
+$privateKeyPath = Join-Path $secretDirectory 'microservices-auth-private-key.pem'
+$publicKeyPath = Join-Path $secretDirectory 'microservices-auth-public-key.pem'
+& java (Join-Path $PSScriptRoot 'Generate-MicroservicesJwtKeyPair.java') $privateKeyPath $publicKeyPath
 if ($LASTEXITCODE -ne 0) {
-    throw 'Laboratory JWT key generation failed.'
+    throw 'Microservices JWT key generation failed.'
 }
 
 $environmentLines = @(
@@ -86,9 +86,9 @@ $environmentLines = @(
     'LAB_AUTH_DB_POOL_MIN_IDLE=1',
     'LAB_AUTH_DB_CONNECTION_TIMEOUT_MS=3000',
     'LAB_AUTH_DB_VALIDATION_TIMEOUT_MS=2000',
-    'LAB_AUTH_BOOTSTRAP_SECRET_FILE=.secrets/laboratory-auth-bootstrap-key',
-    'LAB_AUTH_JWT_PRIVATE_KEY_FILE=.secrets/laboratory-auth-private-key.pem',
-    'LAB_AUTH_JWT_PUBLIC_KEY_FILE=.secrets/laboratory-auth-public-key.pem'
+    'LAB_AUTH_BOOTSTRAP_SECRET_FILE=.secrets/microservices-auth-bootstrap-key',
+    'LAB_AUTH_JWT_PRIVATE_KEY_FILE=.secrets/microservices-auth-private-key.pem',
+    'LAB_AUTH_JWT_PUBLIC_KEY_FILE=.secrets/microservices-auth-public-key.pem'
 )
 [System.IO.File]::WriteAllLines($environmentFile, $environmentLines, [System.Text.UTF8Encoding]::new($false))
 Write-Output 'Created ignored local credentials. Values were not printed.'
