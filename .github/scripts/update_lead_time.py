@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import statistics
 import sys
 from datetime import datetime
 from urllib.error import HTTPError, URLError
@@ -67,8 +68,10 @@ def get_recent_dev_pull_requests(api_url: str, repository: str, token: str) -> l
     return pull_requests[:SAMPLE_SIZE]
 
 
-def get_pull_request_duration(api_url: str, repository: str, token: str, pr: dict) -> float | None:
-    """Measure from the earliest commit timestamp through the merge timestamp."""
+def get_pull_request_durations(
+    api_url: str, repository: str, token: str, pr: dict
+) -> list[tuple[str, float]]:
+    """Return commit SHAs and lead times through the PR's merge into main."""
     commits: list[dict] = []
     page = 1
     while True:
@@ -81,17 +84,16 @@ def get_pull_request_duration(api_url: str, repository: str, token: str, pr: dic
             break
         page += 1
 
-    timestamps = [
-        parse_timestamp(commit["commit"]["committer"]["date"])
-        for commit in commits
-        if commit.get("commit", {}).get("committer", {}).get("date")
-    ]
-    if not timestamps:
-        return None
-
     merged_at = parse_timestamp(pr["merged_at"])
-    duration = (merged_at - min(timestamps)).total_seconds()
-    return duration if duration > 0 else None
+    durations = [
+        (
+            commit["sha"],
+            (merged_at - parse_timestamp(commit["commit"]["committer"]["date"])).total_seconds(),
+        )
+        for commit in commits
+        if commit.get("sha") and commit.get("commit", {}).get("committer", {}).get("date")
+    ]
+    return [(sha, duration) for sha, duration in durations if duration >= 0]
 
 
 def format_duration(seconds: float) -> str:
@@ -109,12 +111,12 @@ def format_duration(seconds: float) -> str:
 
 
 def badge_markdown(durations: list[float]) -> str:
-    """Build an accessible Shields.io badge from duration samples."""
+    """Build an accessible Shields.io badge from the median commit lead time."""
     if not durations:
         label, color = "no data", "lightgrey"
     else:
-        average = sum(durations) / len(durations)
-        days = average / 86400
+        median = statistics.median(durations)
+        days = median / 86400
         if days < 1:
             color = "brightgreen"
         elif days < 3:
@@ -123,10 +125,10 @@ def badge_markdown(durations: list[float]) -> str:
             color = "yellow"
         else:
             color = "orange"
-        label = format_duration(average)
+        label = f"p50 {format_duration(median)}"
 
     badge_url = f"https://img.shields.io/badge/dev%20to%20main-{quote(label, safe='')}-{color}"
-    return f"[![Dev-to-main lead time]({badge_url})](https://github.com/{os.environ['GITHUB_REPOSITORY']}/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)"
+    return f"[![Dev-to-main lead time, median]({badge_url})](https://github.com/{os.environ['GITHUB_REPOSITORY']}/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)"
 
 
 def update_readme(markdown: str) -> bool:
@@ -155,13 +157,19 @@ def main() -> int:
         return 1
 
     pull_requests = get_recent_dev_pull_requests(api_url, repository, token)
-    durations = [
-        duration
-        for pr in pull_requests
-        if (duration := get_pull_request_duration(api_url, repository, token, pr)) is not None
-    ]
+    # Process promotions chronologically so repeated commits count at first delivery only.
+    seen_commits: set[str] = set()
+    durations: list[float] = []
+    for pr in reversed(pull_requests):
+        for sha, duration in get_pull_request_durations(api_url, repository, token, pr):
+            if sha not in seen_commits:
+                seen_commits.add(sha)
+                durations.append(duration)
     updated = update_readme(badge_markdown(durations))
-    print(f"Updated README.md using {len(durations)} merged dev pull request(s).")
+    print(
+        f"Updated README.md using {len(pull_requests)} merged dev pull request(s) "
+        f"and {len(durations)} unique commit sample(s)."
+    )
     print("README badge changed." if updated else "README badge is already current.")
     return 0
 

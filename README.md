@@ -235,11 +235,13 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 
 ### Dev-to-main lead time
 
-Average time from the first commit in each of the 10 most recent merged `dev` pull requests to `main`:
+Median (p50) time from commit to merge into `main`, across unique commits in the 10 most recent merged `dev` pull requests. A commit repeated in later promotion PRs is counted only when first merged:
+
+The median reduces the effect of outliers without discarding valid changes. Since this repository does not track production deployments, merging into `main` is used as the delivery endpoint.
 
 <!-- LEAD_TIME_START -->
 
-[![Dev-to-main lead time](https://img.shields.io/badge/dev%20to%20main-6h%200m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)
+[![Dev-to-main lead time, median](https://img.shields.io/badge/dev%20to%20main-p50%201h%206m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)
 
 <!-- LEAD_TIME_END -->
 
