@@ -1,11 +1,11 @@
 use std::io;
 
+pub(crate) mod containers;
 pub mod development_diagnosis;
-mod containers;
-mod network;
-mod local_user;
 mod hybrid_diagnosis;
+mod local_user;
 pub mod migrations;
+mod network;
 #[cfg(feature = "agent-grpc")]
 mod recovery_runtime;
 mod retention;

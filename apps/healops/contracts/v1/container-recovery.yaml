@@ -1,0 +1,193 @@
+openapi: 3.1.1
+info:
+  title: HealOps Local Manual Container Recovery
+  version: 1.0.0
+  description: Explicit administrator-approved restarts for the configured protected workload.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - accessToken: []
+tags:
+  - name: container-recovery
+    description: Policies, observed incidents and authorized recovery outcomes.
+paths:
+  /api/v1/container-recovery:
+    get:
+      operationId: getContainerRecovery
+      tags: [container-recovery]
+      summary: Read policies, service readiness and the latest 100 incident cycles.
+      description: >-
+        Available in containers mode. Samples Docker every five seconds. The current
+        controller holds a dedicated PostgreSQL advisory lease. Database or observer
+        failure disables approval. A healthy process is distinguished from readiness.
+      responses:
+        '200':
+          description: Current snapshot. Flags identify unavailable or stale data.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Snapshot'}
+        '401': {description: Authentication required.}
+        '503': {description: Authentication storage unavailable.}
+  /api/v1/container-recovery/policies/{service}:
+    parameters:
+      - name: service
+        in: path
+        required: true
+        schema: {type: string, enum: [auth, products, orders]}
+    put:
+      operationId: updateContainerRecoveryPolicy
+      tags: [container-recovery]
+      summary: Update a manual recovery policy as an administrator.
+      description: >-
+        Requires a fresh X-CSRF-TOKEN header and matching HttpOnly cookie from
+        /api/v1/auth/csrf. version prevents overwriting a concurrent policy change.
+        Updating a policy never dispatches a restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PolicyUpdate'}
+      responses:
+        '200':
+          description: Saved policy with incremented version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Policy'}
+        '400': {description: Policy limits are invalid.}
+        '401': {description: Authentication required.}
+        '403': {description: Administrator role and valid CSRF required.}
+        '404': {description: Unknown policy.}
+        '409': {description: Policy version conflict.}
+        '422': {description: Request body does not match the schema.}
+        '503': {description: Audit storage unavailable.}
+  /api/v1/container-recovery/incidents/{id}/approve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: approveContainerRestart
+      tags: [container-recovery]
+      summary: Approve one bounded restart for an observed failing service.
+      description: >-
+        Administrator and valid CSRF required. A non-nil requestId is an idempotency
+        key. Approval and reservation are durable before dispatch. Reusing the same
+        requestId never dispatches another command. Fresh identity, Compose labels,
+        dependency readiness, failure evidence, policy version, cooldown, attempt and
+        hourly budgets are checked. Only one recovery is in flight across services.
+        Unknown command outcomes block further dispatch and are never retried blindly.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId]
+              properties:
+                requestId: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The idempotency key was already processed by this actor.
+        '202':
+          description: Reserved; dispatch will revalidate the target before running.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, attemptId]
+                properties:
+                  status: {const: RESERVED}
+                  attemptId: {type: string, format: uuid}
+        '400': {description: Invalid incident identifier or nil requestId.}
+        '401': {description: Authentication required.}
+        '403': {description: Administrator role and valid CSRF required.}
+        '404': {description: Active incident not found.}
+        '409': {description: 'Disabled policy, changed or healthy target, unavailable dependency, cooldown, quota, or concurrent action.'}
+        '422': {description: Invalid request body.}
+        '503': {description: Observation or durable audit is unavailable.}
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    PolicyUpdate:
+      type: object
+      additionalProperties: false
+      required: [enabled, failures, maxAttempts, cooldownSeconds, version]
+      properties:
+        enabled: {type: boolean}
+        failures: {type: integer, minimum: 3, maximum: 12}
+        maxAttempts: {type: integer, minimum: 1, maximum: 3}
+        cooldownSeconds: {type: integer, minimum: 60, maximum: 3600}
+        version: {type: integer, minimum: 1}
+    Policy:
+      type: object
+      required: [service, enabled, failures, maxAttempts, cooldownSeconds, version]
+      properties:
+        service: {type: string, enum: [auth, products, orders]}
+        enabled: {type: boolean}
+        failures: {type: integer, minimum: 3, maximum: 12}
+        maxAttempts: {type: integer, minimum: 1, maximum: 3}
+        cooldownSeconds: {type: integer, minimum: 60, maximum: 3600}
+        version: {type: integer, minimum: 1}
+    Snapshot:
+      type: object
+      required: [mode, checkedAt, observerAvailable, storageAvailable, verificationSeconds, hourlyLimit, policies, services, incidents]
+      properties:
+        mode: {type: string, enum: [manual, disabled]}
+        checkedAt: {type: [integer, 'null'], description: Unix milliseconds of the latest observation.}
+        observerAvailable: {type: boolean}
+        storageAvailable: {type: boolean}
+        verificationSeconds: {const: 240}
+        hourlyLimit: {const: 3}
+        policies:
+          type: array
+          items: {$ref: '#/components/schemas/Policy'}
+        services:
+          type: array
+          items:
+            type: object
+            required: [service, container, state, failedChecks, blockedBy]
+            properties:
+              service: {type: string, enum: [auth, products, orders]}
+              container: {type: [string, 'null']}
+              state: {type: string, enum: [HEALTHY, FAILED, STARTING, UNKNOWN]}
+              failedChecks: {type: integer, minimum: 0}
+              blockedBy:
+                type: array
+                items: {type: string}
+        incidents:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/Incident'}
+    Incident:
+      type: object
+      required: [id, service, containerId, state, detectedAt, updatedAt, failedChecks, reason, attempts]
+      properties:
+        id: {type: string, format: uuid}
+        service: {type: string, enum: [auth, products, orders]}
+        containerId: {type: string}
+        state: {type: string, enum: [PENDING, BLOCKED, RECOVERING, VERIFYING, FAILED, EXHAUSTED, REVIEW, RESOLVED, REPLACED]}
+        detectedAt: {type: integer}
+        updatedAt: {type: integer}
+        failedChecks: {type: integer, minimum: 0}
+        reason: {type: string}
+        attempts:
+          type: array
+          items: {$ref: '#/components/schemas/Attempt'}
+    Attempt:
+      type: object
+      required: [id, requestId, state, approvedBy, actorId, startedAt, finishedAt, result]
+      properties:
+        id: {type: string, format: uuid}
+        requestId: {type: string, format: uuid}
+        state: {type: string, enum: [RESERVED, VERIFYING, SUCCEEDED, FAILED, SKIPPED, UNKNOWN]}
+        approvedBy: {type: string}
+        actorId: {type: string, format: uuid}
+        startedAt: {type: integer}
+        finishedAt: {type: [integer, 'null']}
+        result: {type: string}

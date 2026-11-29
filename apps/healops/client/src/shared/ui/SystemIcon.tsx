@@ -1,7 +1,8 @@
-type IconName = 'server' | 'database' | 'check' | 'warning' | 'question' | 'refresh' | 'moon' | 'exit' | 'shield' | 'workflow' | 'eye' | 'bell' | 'lock' | 'chart'
+type IconName = 'server' | 'database' | 'check' | 'warning' | 'question' | 'refresh' | 'moon' | 'exit' | 'shield' | 'workflow' | 'eye' | 'bell' | 'lock' | 'chart' | 'bars'
 
 export function SystemIcon({ name, size = 22 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {name === 'bars' && <><rect x="3" y="13" width="4" height="8" rx="1.2" /><rect x="10" y="8" width="4" height="13" rx="1.2" /><rect x="17" y="3" width="4" height="18" rx="1.2" /></>}
     {name === 'eye' && <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>}
     {name === 'bell' && <><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3ZM10 21h4M12 2v2" /></>}
     {name === 'lock' && <><rect x="5" y="10" width="14" height="11" rx="3" /><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v3" /></>}

@@ -147,7 +147,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Ok("advanced") => false,
         _ => return Err("AIOPS_MODE must be containers or advanced".into()),
     };
-    if container_mode && env::var("AIOPS_RECOVERY_ENABLED").is_ok_and(|v| v.eq_ignore_ascii_case("true")) {
+    if container_mode
+        && env::var("AIOPS_RECOVERY_ENABLED").is_ok_and(|v| v.eq_ignore_ascii_case("true"))
+    {
         return Err("container monitoring mode does not permit recovery".into());
     }
     let bind_ip = env::var("AIOPS_SERVER_ADDRESS")
@@ -168,10 +170,14 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "AIOPS_DATABASE_URL must contain the local PostgreSQL connection URL")?;
     let pool = create_local_pool(&database_url)?;
     crate::runtime::migrations::apply(&pool).await?;
-    if container_mode { super::local_user::provision(pool.clone()).await?; }
+    if container_mode {
+        super::local_user::provision(pool.clone()).await?;
+    }
 
     #[cfg(feature = "agent-grpc")]
-    let recovery_runtime = if container_mode { None } else {
+    let recovery_runtime = if container_mode {
+        None
+    } else {
         super::recovery_runtime::configured(pool.clone()).await?
     };
     #[cfg(not(feature = "agent-grpc"))]
@@ -282,7 +288,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         PostgresIncidentObservationStore::new(pool.clone()),
         publisher,
     ));
-    if !container_mode { spawn_incident_monitor(telemetry_source.clone(), monitor); }
+    if !container_mode {
+        spawn_incident_monitor(telemetry_source.clone(), monitor);
+    }
 
     let origins = allowed_origins()?;
     let protected_incidents = incident_router(IncidentHttpState {
@@ -332,6 +340,17 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         require_authenticated,
     ));
 
+    let protected_container_recovery = if container_mode {
+        crate::features::container_recovery::router(pool.clone())
+            .await?
+            .route_layer(middleware::from_fn_with_state(
+                auth_state.clone(),
+                require_authenticated,
+            ))
+    } else {
+        Router::new()
+    };
+
     let app =
         Router::new()
             .merge(prometheus_exporter_router(runtime_metrics.clone()))
@@ -340,12 +359,19 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .merge(protected_incidents)
             .merge(protected_recovery)
             .merge(protected_intelligence)
-            .merge(super::containers::router()?.route_layer(
-                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-            ))
-            .merge(super::network::router()?.route_layer(
-                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-            ))
+            .merge(
+                super::containers::router()?.route_layer(middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    require_authenticated,
+                )),
+            )
+            .merge(
+                super::network::router()?.route_layer(middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    require_authenticated,
+                )),
+            )
+            .merge(protected_container_recovery)
             .merge(observability_router(telemetry_source).route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
             ))

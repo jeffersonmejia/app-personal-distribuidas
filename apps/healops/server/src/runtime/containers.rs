@@ -41,7 +41,7 @@ struct Monitor {
     snapshot: Arc<RwLock<Snapshot>>,
 }
 
-pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
+pub(crate) fn load_targets() -> Result<Vec<Target>, Box<dyn std::error::Error>> {
     let targets: Vec<Target> = match env::var("AIOPS_CONTAINER_TARGETS_FILE") {
         Ok(path) => serde_json::from_str(&std::fs::read_to_string(path)?)?,
         Err(_) => vec![
@@ -101,6 +101,11 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
     {
         return Err("unknown container dependency".into());
     }
+    Ok(targets)
+}
+
+pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
+    let targets = load_targets()?;
     let monitor = Monitor {
         snapshot: Arc::new(RwLock::new(Snapshot {
             mode: "containers",

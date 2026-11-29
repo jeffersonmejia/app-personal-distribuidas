@@ -69,17 +69,20 @@ interface RequestOptions {
   token?: string | null
   csrf?: string | null
   method?: 'GET' | 'POST' | 'PUT'
+  body?: unknown
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json', 'X-Correlation-Id': crypto.randomUUID() })
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
   if (options.csrf) headers.set('X-CSRF-TOKEN', options.csrf)
+  if (options.body !== undefined) headers.set('Content-Type', 'application/json')
 
   const response = await fetch(`${apiBase}${path}`, {
     method: options.method ?? 'GET',
     credentials: 'include',
     headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
   })
   if (response.status === 204) return undefined as T
   const body = (await response.json().catch(() => null)) as ApiProblem | T | null
