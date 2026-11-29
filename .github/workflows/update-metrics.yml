@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: read
 
 concurrency:
@@ -63,11 +63,12 @@ jobs:
           BRANCH: automation/update-lead-time-badge
           PR_TITLE: 'docs: update dev-to-main lead-time badge'
           GITHUB_REPOSITORY: ${{ github.repository }}
+          PUSH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git switch -C "$BRANCH"
           git add README.md
           git commit -m "$PR_TITLE"
