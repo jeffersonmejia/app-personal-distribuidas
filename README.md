@@ -237,7 +237,7 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 
 Average time from the first commit in each of the 10 most recent merged `dev` pull requests to `main`:
 
-<!-- LEAD_TIME_START --><!-- LEAD_TIME_END -->
+<!-- LEAD_TIME_START -->[![Dev-to-main lead time](https://img.shields.io/badge/dev%20to%20main-5h%2055m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)<!-- LEAD_TIME_END -->
 
 GitHub Actions and SonarQube serve different, complementary purposes.
 
