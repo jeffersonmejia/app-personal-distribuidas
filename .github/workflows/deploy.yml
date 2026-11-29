@@ -1,0 +1,29 @@
+name: Reusable deployment and rollback
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Deployment target label
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pending:
+    name: ${{ inputs.target }} deployment pending
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record deployment prerequisites
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          {
+            echo "## ${TARGET} deployment pending"
+            echo
+            echo 'No deployment, smoke test, health check, or rollback was executed.'
+            echo 'AWS account access, Terraform infrastructure, a container registry, and a deployment target must be configured first.'
+          } >> "$GITHUB_STEP_SUMMARY"

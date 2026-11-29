@@ -60,10 +60,10 @@ Check the component's manifest and lockfile before relying on or changing a vers
 
 - Read `README.md`, the relevant component README, and local instructions before making a change. Follow any more specific `AGENTS.md` located nearer to the files being changed.
 - Keep each change focused and preserve unrelated work in the checkout and other worktrees.
-- Keep project work on `dev` and push each commit to `origin/dev`.
+- Use short-lived `feature/<name>` branches for pull requests into `dev`; promote through the persistent `dev`, `staging`, and `main` branches. Do not create other persistent branches.
 - Do not run the ML workload, external integrations, destructive data operations, or production recovery actions unless the user requests them.
 - Do not add or run tests unless requested. When verification is requested, prefer the same checks used by CI and report what ran and what did not.
-- The CI checks are defined in `.github/workflows/quality.yml`: Rust formatting, Clippy and tests; Maven tests; lint, tests and builds for both web clients; and ML unit tests. Run only the relevant checks for the requested change.
+- CI checks are defined in `.github/workflows/quality.yml` and `.github/workflows/security.yml`. Staging artifact validation is in `.github/workflows/staging.yml`; production release controls are in `.github/workflows/production.yml`. SonarQube, AWS deployment, and environment-dependent E2E/performance/load checks remain pending until configured; never report a pending check as passed. Run only the relevant checks for the requested change.
 - Useful component commands, from the indicated directory:
 
   | Component | Commands |
@@ -80,8 +80,8 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - Create commits only through `dev-tools git commit` from the repository root. Stage only files belonging to the intended commit. The CLI displays the change context, validates the Conventional Commit message with Commitlint, and asks before committing staged files.
 - Do not bypass this flow with direct `git commit` or skipped hooks. Do not create a commit for documentation changes unless the user asks.
 - Use Conventional Commit messages, such as `docs: clarify local startup steps` or `fix(auth): validate token expiry`.
-- Always push project commits to `origin/dev`. The default branch is `main`; the `dev` workflow opens or updates the promotion pull request. Commitlint and quality workflows target pull requests to `main` and `dev`.
-- Keep `codex/*` and other task branches unpublished. Do not bypass branch protections; if GitHub blocks an authorized update, report the blocker.
+- Push feature commits to their matching `origin/feature/<name>` branch to open a pull request into `dev`. For direct commits made on `dev`, always push to `origin/dev`. Promote `dev` to `staging` through its automated pull request; promote `staging` to `main` through a manually approved pull request. Commitlint and quality workflows target pull requests to `dev`, `staging`, and `main`.
+- Keep task branches unpublished unless they use the requested `feature/<name>` flow. Do not bypass branch protections; if GitHub blocks an authorized update, report the blocker.
 
 ## <img src="https://api.iconify.design/lucide/book-open-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Documentation and skills
 
@@ -106,7 +106,8 @@ Build from the repository root with `cargo build --manifest-path tools/Cargo.tom
 | `bootstrap init` | None; creates `.env`, local credentials, and the RSA key pair; refuses to overwrite existing setup. | `dev-tools bootstrap init` |
 | `bootstrap init-microservices` | None; creates only missing Microservices credentials. | `dev-tools bootstrap init-microservices` |
 | `bootstrap jwt-keygen` | Optional `--private-key PATH`, `--public-key PATH`. | `dev-tools bootstrap jwt-keygen` |
-| `git commit` | Interactive; validates and confirms staged files, commits, then pushes to `origin/dev`. | `dev-tools git commit` |
+| `git commit` | Interactive; validates and confirms staged files, then pushes the current `dev` or `feature/<name>` branch to its matching remote branch. | `dev-tools git commit` |
+| `git commit-metrics` | Automation-only; requires `--message`, stages only `README.md`, commits, and pushes to `origin/dev`. | `dev-tools git commit-metrics --message "docs: update staging-to-main lead-time badges"` |
 | `git sync` | Requires a clean working tree on `dev`; fetches, rebases onto `origin/dev`, and pushes. | `dev-tools git sync` |
 | `platform start` | Optional `--readiness-timeout SECONDS` (default 300). | `dev-tools platform start --readiness-timeout 300` |
 | `healops start-java`, `healops start-rust` | None. | `dev-tools healops start-rust` |

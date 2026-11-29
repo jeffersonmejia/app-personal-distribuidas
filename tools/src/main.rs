@@ -58,6 +58,10 @@ struct GitCommand {
 #[derive(Subcommand)]
 enum GitAction {
     Commit,
+    CommitMetrics {
+        #[arg(long)]
+        message: String,
+    },
     Sync,
 }
 
@@ -290,6 +294,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         },
         Command::Git(command) => match command.command {
             GitAction::Commit => git_tools::commit(&repo)?,
+            GitAction::CommitMetrics { message } => git_tools::commit_metrics(&repo, &message)?,
             GitAction::Sync => git_tools::sync(&repo)?,
         },
         Command::Platform(command) => match command.command {

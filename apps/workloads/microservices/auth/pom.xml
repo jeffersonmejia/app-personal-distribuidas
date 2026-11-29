@@ -6,7 +6,7 @@
 
     <groupId>ec.com.jeffersonmejia</groupId>
     <artifactId>microservices-auth</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <name>Microservices Auth Service</name>
 
     <properties>

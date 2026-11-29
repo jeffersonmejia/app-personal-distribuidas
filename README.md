@@ -25,7 +25,8 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 [Quick start](#quick-start) &nbsp;|&nbsp;
 [ML workload](#ml-workload) &nbsp;|&nbsp;
 [Documentation](#documentation) &nbsp;|&nbsp;
-[Quality](#quality)
+[Quality](#quality) &nbsp;|&nbsp;
+[Delivery pipeline](#delivery-pipeline)
 
 </div>
 
@@ -43,6 +44,7 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 7. [ML workload](#ml-workload)
 8. [Documentation](#documentation)
 9. [Quality](#quality)
+10. [Delivery pipeline](#delivery-pipeline)
 
 ---
 
@@ -268,15 +270,15 @@ Read [`apps/workloads/ml/README.md`](apps/workloads/ml/README.md) before running
 <a id="quality"></a>
 ## <img src="https://api.iconify.design/lucide/shield-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quality
 
-### Dev-to-main lead time
+### Staging-to-main lead time
 
-Time from creation to merge for the 10 most recent merged `dev` → `main` pull requests. The p50 is the median: half took this long or less. The p90 is the time within which 9 out of 10 promotions finished, showing the slower end of the usual experience:
+Time from creation to merge for the 10 most recent merged `staging` → `main` pull requests. The p50 is the median: half took this long or less. The p90 is the time within which 9 out of 10 promotions finished, showing the slower end of the usual experience:
 
 The p90 uses the nearest-rank method. Both figures include checks and review in the promotion cycle; they are not commit-to-production lead time.
 
 <!-- LEAD_TIME_START -->
 
-[![Dev-to-main promotion time p50](https://img.shields.io/badge/dev%20to%20main-p50%205m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev) [![Dev-to-main promotion time p90](https://img.shields.io/badge/dev%20to%20main-p90%209m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)
+[![Staging-to-main promotion time p50](https://img.shields.io/badge/staging%20to%20main-p50%20no%20data-lightgrey)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging) [![Staging-to-main promotion time p90](https://img.shields.io/badge/staging%20to%20main-p90%20no%20data-lightgrey)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging)
 
 <!-- LEAD_TIME_END -->
 
@@ -284,13 +286,80 @@ GitHub Actions and SonarQube serve different, complementary purposes.
 
 | | Tool | Purpose | Current status |
 |:-:|---|---|---|
-| <img src="https://api.iconify.design/simple-icons/githubactions.svg?color=%232088FF" width="20" height="20" alt=""> | **GitHub Actions** | Runs change-oriented checks: Rust formatting, Clippy and tests; Java tests; frontend lint, tests and builds; and ML model tests. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Defined in `.github/workflows/quality.yml` for pull requests targeting `main` and `dev`. |
-| <img src="https://api.iconify.design/lucide/bug.svg?color=%230078D4" width="20" height="20" alt=""> | **SonarQube** | Centralized static analysis that tracks bugs, vulnerabilities, code smells, duplication, and imported coverage. | ![Pending](https://img.shields.io/badge/status-not_set_up-DBAB09) `quality/sonarqube/` is a placeholder; scanner configuration and an analysis workflow are not set up yet. |
+| <img src="https://api.iconify.design/simple-icons/githubactions.svg?color=%232088FF" width="20" height="20" alt=""> | **GitHub Actions** | Runs Rust formatting, Clippy and tests; Maven verification; frontend lint, tests and builds; ML model tests; and staging artifact builds. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Workflows under `.github/workflows/` validate pull requests to `dev`, `staging`, and `main`. |
+| <img src="https://api.iconify.design/lucide/shield.svg?color=%230078D4" width="20" height="20" alt=""> | **Security scans** | Scans repository history for exposed secrets and project dependencies for known high and critical vulnerabilities. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Defined in `.github/workflows/security.yml`. |
+| <img src="https://api.iconify.design/lucide/bug.svg?color=%230078D4" width="20" height="20" alt=""> | **SonarQube** | Centralized static analysis that tracks bugs, vulnerabilities, code smells, duplication, and imported coverage. | ![Pending](https://img.shields.io/badge/status-pending-DBAB09) Requires a reachable SonarQube endpoint and configured GitHub Actions token. |
 
 > [!WARNING]
 > GitHub branch protection must require the job checks from `quality.yml` before they can block a merge.
 
+> [!NOTE]
+> Workflows currently use standard `ubuntu-latest` runners (16 GB RAM). An 8-core/32-GB GitHub-hosted larger runner requires a GitHub Team or Enterprise organization and is billed per minute, including for public repositories. Making this personal repository public would not unlock that runner. See [larger runner availability](https://docs.github.com/en/actions/concepts/runners/larger-runners) and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing).
+
 **In short:** GitHub Actions verifies that a change passes its automated build and test steps. SonarQube adds a project-level view of maintainability and code risk over time. It can consume coverage reports produced by tests, but it does not replace those tests or create coverage by itself.
+
+---
+
+<a id="delivery-pipeline"></a>
+## <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Delivery pipeline
+
+Use short-lived `feature/<name>` branches for changes, with pull requests promoted through `dev`, `staging`, and `main`. Keep `dev`, `staging`, and `main` as the persistent branches. Production promotion requires a manual approval; the project version remains `1.0.0` until it is explicitly changed.
+
+```mermaid
+flowchart LR
+    Feature[feature/*] -->|Pull request| Dev[dev]
+    Dev -->|Validated promotion| Staging[staging]
+    Staging -->|Manual approval| Main[main]
+```
+
+The following matrix shows the current state of the delivery policy. A clock icon means the control is planned but not configured; it does not block a promotion yet.
+
+| Workflow / Control | Feature → Dev | Dev → Staging | Staging → Main |
+|---|:---:|:---:|:---:|
+| Semantic commit validation | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Lint and formatting | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Build | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Unit tests | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Integration tests | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| SonarQube Quality Gate | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Vulnerability scanning | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| Secret scanning | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| E2E tests | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Performance tests | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Load tests | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Database migration validation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Artifact generation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
+| Artifact verification | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| Manual approval | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| Automatic deployment | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
+| Smoke tests | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
+| Health checks | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
+| Automatic rollback | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
+| Semantic versioning | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| Release generation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| Changelog generation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| Result notifications | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
+
+The matrix is the target policy. SonarQube and AWS deployment are pending until their endpoints, credentials, and Terraform infrastructure are configured. Integration, database-migration, E2E, performance, load, smoke, health, and rollback checks also remain pending until their harnesses or a deployment environment exist. `.github/workflows/deploy.yml` records this status and performs no deployment. The staging workflow builds, tests, and uploads checksummed artifacts; the production workflow retrieves and verifies the artifact built from the exact staging commit. Pending environment checks are not reported as passed.
+
+### Workflow files
+
+```text
+.github/
+  scripts/
+    update_lead_time.py
+  workflows/
+    commitlint.yml       Semantic commit validation
+    quality.yml          Build, tests, and code quality
+    security.yml         Secret and dependency vulnerability scans
+    promote.yml          Pull requests between promotion branches
+    update-metrics.yml   DevOps lead-time metrics
+    staging.yml          Preproduction validation
+    production.yml       Release and production controls
+    deploy.yml           Reusable deployment and rollback workflow
+```
+
+`feature/*` branches are short-lived; create pull requests into `dev`. The persistent branches are `dev`, `staging`, and `main`.
 
 ---
 
