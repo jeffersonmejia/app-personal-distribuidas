@@ -1,78 +1,91 @@
-# AGENTS.md — Project Guide
+<div align="center">
 
-## 1. Mission
+<img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="64" height="64" alt="">
 
-Build and maintain a platform for observing distributed systems, detecting incidents, and supporting diagnosis and recovery. The repository also contains a distributed-services laboratory for validating authentication, products, and orders in a controlled environment.
+# Agent guide
 
-## 2. Workstation
+### Working map, engineering rules, and repository workflows
 
-Values collected on Windows on November 28, 2026. Available disk space refers to drive `C:`, where the repository is located, and changes with usage.
+</div>
 
-| Resource | Specification |
-|---|---|
-| Operating system | Windows 11 Pro, build 26300 |
-| CPU | Intel Core i7-10610U @ 1.80 GHz; 4 cores, 8 logical processors |
-| RAM | 32 GB installed (31.7 GiB visible to Windows) |
-| Available disk space | 76.93 GB on `C:` |
+---
 
-## 3. Technologies
+## <img src="https://api.iconify.design/lucide/target.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Mission and boundaries
 
-Versions declared by the project or observed in the local environment. Requirements expressed as ranges are marked as such; consult each area's lockfiles for resolved versions.
+This repository is a monorepo for HealOps, a platform for observing and diagnosing distributed systems, and a controlled laboratory of authentication, product, and order services. It also contains local infrastructure and an optional ML workload.
 
-| Technology | Exact version / requirement | Usage |
-|---|---|---|
-| Rust | Stable toolchain; MSRV 1.88; local 1.100.0 | HealOps backend and agents (`apps/healops/server`) |
-| Axum | 0.8.9 | Rust backend HTTP API |
-| Java | Maven requires 25; local 21.0.13 | Laboratory services; install Java 25 to build the full reactor |
-| Spring Boot | 4.1.2 | Laboratory Products and Orders services |
-| Quarkus | 3.40.1.2 | Laboratory Auth service |
-| PostgreSQL | `18.7-bookworm` image | Separate persistence for HealOps and the laboratory |
-| React / React DOM | 19.3.1 | Web clients |
-| TypeScript | 7.0.2 | Web client typing |
-| Vite | 8.3.8 | Web development and bundling |
-| Node.js / pnpm | Local 24.20.0 / 12.18.0 | Web tooling and commit validation |
-| Python | Local 3.12.10; ML requires `>=3.11,<3.14` | Tools and models in `apps/workloads/model` |
-| Docker CLI | Local 29.8.0 | Database and workload containers |
-| Commitlint | 21.3.0 | Conventional Commit message validation |
+Keep changes within the component that owns them. Before changing a boundary, API, database contract, or technology, read the relevant README, manifest, and nearby implementation. Preserve compatibility between services and clients unless the task explicitly calls for a contract change.
 
-## 4. Software architecture
-
-- **HealOps:** React client and Rust backend for observability, diagnosis, and distributed-service operations.
-- **Laboratory:** independent Auth (Quarkus), Products, and Orders (Spring Boot) services, with their clients and databases.
-- **Model:** ML code and dependencies live in `apps/workloads/model`; run them only when explicitly requested.
-- **Infrastructure:** Compose, database initialization, and observability configuration live in `infrastructure/`.
-- Keep each workload within its area and respect contracts between components. Consult `README.md` and nearby manifests before changing boundaries or technologies.
-
-## 5. System flow
+| | Area | Location | Responsibility |
+|:-:| --- | --- | --- |
+| <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps backend | `apps/healops/server/` | Rust API, agents, and backend services |
+| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps client | `apps/healops/client/` | React web client |
+| <img src="https://api.iconify.design/lucide/file-code-2.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps contracts | `apps/healops/contracts/` | Shared API and event contracts |
+| <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory Auth | `apps/workloads/laboratory/auth/` | Quarkus authentication service |
+| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory Products and Orders | `apps/workloads/laboratory/products/`, `apps/workloads/laboratory/orders/` | Spring Boot services |
+| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory client | `apps/workloads/laboratory/client/` | React web client |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/model/` | Model training and evaluation |
+| <img src="https://api.iconify.design/lucide/server.svg?color=%230078D4" width="20" height="20" alt=""> | Local infrastructure | `compose.yaml`, `infrastructure/` | Separate PostgreSQL databases and observability configuration |
+| <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Scripts and quality checks | `scripts/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
 
 ```mermaid
 flowchart LR
     Telemetry[Services and telemetry] --> HealOps[HealOps: observe and diagnose]
-    Model[ML model, when applicable] --> HealOps
     HealOps --> Operator[Operator reviews evidence]
     Operator --> Action[Authorized recovery]
-    Lab[Laboratory: Auth, Products, and Orders] --> Databases[(PostgreSQL)]
-    Infra[Compose and observability] -. runs and monitors .-> HealOps
-    Infra -. runs and monitors .-> Lab
+    Lab[Laboratory: Auth, Products, Orders] --> Databases[(Separate PostgreSQL databases)]
+    Infra[Infrastructure and observability] -. supports .-> HealOps
+    Infra -. supports .-> Lab
+    Model[Optional ML workload] -. when requested .-> HealOps
 ```
 
-## 6. Python Git tool and Commitlint
+The Compose file provisions the two PostgreSQL databases. Application services and observability tools have their own scripts and configuration; do not assume Compose starts the whole platform.
 
-- Create commits only with `python scripts/git/commit.py`, run from the repository root without arguments. The startup screen is a compact colored menu and does not print `git status` automatically. Manual mode shows a summary of staged and unstaged changes. Agent mode prints the full `git status`, `git diff`, and `git diff --cached`; analyze that evidence to identify one logical change and propose its semantic message. The tool validates the message with Commitlint and asks for confirmation before committing only the staged changes.
-- Stage only files belonging to the commit being prepared. Do not bypass this flow with direct `git commit`, skip hooks, or include unrelated changes.
-- Messages must follow Conventional Commits, for example `docs: update the project guide`. The `.github/workflows/commitlint.yml` workflow validates commits in pull requests targeting `main` or `development`, and on pushes to either branch.
-- Do not push or merge without an applicable instruction. Do not create commits while editing documentation unless asked.
-- Never publish a local working branch from this workspace unless the user explicitly requests that `development` be published to run its GitHub workflows. Do not push `codex/*` or other local branches to the remote.
-- Keep requested work in this checkout and preserve it locally. If remote integration is explicitly requested, push only `main`, except for the specific user-authorized `development` workflow branch. If GitHub protection rejects a push to `main` because it requires a pull request or checks, stop and report the blocker; never disable protection or publish a different branch as a workaround.
+## <img src="https://api.iconify.design/lucide/layers-3.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Technology map
 
-## 7. `rg`, `Get-Content`, and `apply_patch`
+Use the repository manifests and lockfiles as the source of truth. The following versions are declared by the project; local tool versions may differ.
 
-- Use `rg` and `rg --files` to search text and locate files quickly.
-- For short reads or specific sections, prefer `rg -n` or a bounded `Get-Content` selection.
-- Use `Get-Content -Raw` when the full contents are needed; avoid dumping large, unrelated files.
-- Use `apply_patch` for small, localized changes. Review the diff after editing and preserve pre-existing user changes.
+| | Component | Project requirement |
+|:-:| --- | --- |
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust backend | Stable Rust, MSRV 1.88; Axum 0.8.9 |
+| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Laboratory Auth | Java 25; Quarkus 3.40.1.2 |
+| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Laboratory Products and Orders | Java 25; Spring Boot 4.1.2 |
+| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | Web clients | React 19.3.1, TypeScript 7.0.2, Vite 8.3.8, pnpm 12.18.0 |
+| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | Persistence | PostgreSQL `18.7-bookworm`; separate HealOps and laboratory instances |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | ML workload | Python `>=3.11,<3.14`; dependencies are managed in `apps/workloads/model/` |
 
-## 8. Documentation and conversation language
+Check the component's manifest and lockfile before relying on or changing a version. Do not upgrade dependencies or introduce a new runtime without a task need.
 
-- Keep project documentation in English to reduce token usage when sharing it with AI tools.
-- Respond to the user in Spanish by default, even when the project documentation is in English. Use another language only when the user explicitly requests it.
+## <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Change and verification practices
+
+- Read `README.md`, the relevant component README, and local instructions before making a change. Follow any more specific `AGENTS.md` located nearer to the files being changed.
+- Keep each change focused and preserve unrelated work in the checkout and other worktrees.
+- Keep project work on `dev` and push each commit to `origin/dev`.
+- Do not run the ML workload, external integrations, destructive data operations, or production recovery actions unless the user requests them.
+- Do not add or run tests unless requested. When verification is requested, prefer the same checks used by CI and report what ran and what did not.
+- The CI checks are defined in `.github/workflows/quality.yml`: Rust formatting, Clippy and tests; Maven tests; lint, tests and builds for both web clients; and ML unit tests. Run only the relevant checks for the requested change.
+- Useful component commands, from the indicated directory:
+
+  | Component | Commands |
+  | --- | --- |
+  | Rust (`apps/healops/server/`) | `cargo fmt --all -- --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` |
+  | Java (`apps/`) | `./mvnw --batch-mode --no-transfer-progress test` (PowerShell: `./mvnw.cmd -B -DskipTests package` for a package build) |
+  | Either web client directory | `pnpm lint`; `pnpm test`; `pnpm build` |
+  | ML (`apps/workloads/model/`) | `uv sync --locked`; in PowerShell set `$env:PYTHONPATH = "src"`, then run `uv run --locked python -m unittest discover -s tests -v` |
+
+- Use `rg` and `rg --files` for repository searches. For short reads, use `rg -n` or bounded `Get-Content`; use `Get-Content -Raw` only when the full file is needed. Use `apply_patch` for localized edits, then inspect the diff.
+
+## <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Git and GitHub workflow
+
+- Create commits only through `python scripts/git/commit.py` from the repository root, without arguments. Stage only files belonging to the intended commit. The tool displays the change context, validates the Conventional Commit message with Commitlint, and asks before committing staged files.
+- Do not bypass this flow with direct `git commit` or skipped hooks. Do not create a commit for documentation changes unless the user asks.
+- Use Conventional Commit messages, such as `docs: clarify local startup steps` or `fix(auth): validate token expiry`.
+- Always push project commits to `origin/dev`. The default branch is `main`; the `dev` workflow opens or updates the promotion pull request. Commitlint and quality workflows target pull requests to `main` and `dev`.
+- Keep `codex/*` and other task branches unpublished. Do not bypass branch protections; if GitHub blocks an authorized update, report the blocker.
+
+## <img src="https://api.iconify.design/lucide/book-open-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Documentation and skills
+
+- Keep repository documentation in English. Respond to the user in Spanish by default unless they request another language.
+- Use concise, verifiable prose. Do not include credentials, local secrets, or machine-specific values that are likely to become stale.
+- Use relevant installed skills when available, but treat repository instructions and manifests as authoritative. Check that a skill applies before using it; do not install new skills unless the user asks.
+- Useful skills include `rust-router`; `java-springboot` and `quarkus-update`; `vercel-react-best-practices`, `typescript-advanced-types`, and `vite`; `docker-compose-patterns`; `prometheus-configuration` and `grafana-dashboards`; `github-actions-templates`; `python-testing-patterns` and `ml-pipeline-workflow`; and `professional-documentation`. Load only skills relevant to the current task and verify that they are available in the active session.
