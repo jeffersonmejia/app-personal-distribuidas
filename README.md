@@ -5,7 +5,7 @@ This monorepo contains **HealOps**, a platform for observing and diagnosing dist
 ## Contents
 
 1. [Project overview](#1-project-overview)
-2. [Architecture and components](#2-architecture-and-components)
+2. [Architecture](#2-architecture)
 3. [Technology stack](#3-technology-stack)
 4. [Local requirements](#4-local-requirements)
 5. [Set up and run the platform](#5-set-up-and-run-the-platform)
@@ -22,7 +22,27 @@ The repository contains two independent functional areas:
 
 The ML workload is separate and runs only when requested. HealOps and laboratory databases are also kept separate.
 
-## 2. Architecture and components
+## 2. Architecture
+
+HealOps uses a Rust backend, React clients, and optional ML inference. The laboratory uses Quarkus for Auth and Spring Boot for Products and Orders. PostgreSQL stores their data separately.
+
+```mermaid
+flowchart LR
+    Operator[Operator] --> Client[React clients]
+    Client --> HealOps[HealOps API, Rust]
+    Model[ML model, optional] -. optional inference .-> HealOps
+    HealOps --> Lab[Laboratory, Quarkus and Spring Boot]
+    Lab --> DB[(PostgreSQL, separate databases)]
+
+    classDef user fill:#E0F2FE,stroke:#0284C7,color:#0C4A6E,stroke-width:2px
+    classDef core fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:2px
+    classDef model fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px
+    classDef data fill:#F3E8FF,stroke:#9333EA,color:#581C87,stroke-width:2px
+    class Operator,Client user
+    class HealOps,Lab core
+    class Model model
+    class DB data
+```
 
 | Path | Responsibility |
 |---|---|
@@ -38,7 +58,6 @@ The ML workload is separate and runs only when requested. HealOps and laboratory
 | `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
 | `scripts/` | Bootstrap, startup, quality, and model support scripts. |
 | `quality/` | Integration and performance checks, plus SonarQube resources. |
-| `docs/` | Architecture and project documentation. |
 
 ## 3. Technology stack
 
@@ -79,13 +98,13 @@ From the repository root, initialize `.env` and local secrets once on a new inst
 .\scripts\bootstrap\Initialize-LocalSecrets.ps1
 ```
 
-The initializer stops if the configuration or secrets already exist. Keep them to retain access to local databases. Start the laboratory services and HealOps with:
+Run the initializer when configuration files and secrets are absent. Keep them to retain access to local databases. Start the laboratory services and HealOps with:
 
 ```powershell
 .\scripts\platform\Start-Platform.ps1
 ```
 
-You can also start an individual component with scripts under `scripts/healops/`, `scripts/laboratory/`, or `scripts/observability/`. Develop each web client from its own directory:
+Start an individual component with scripts in `scripts/healops/`, `scripts/laboratory/`, and `scripts/observability/`. Develop each web client from its own directory:
 
 ```powershell
 Set-Location apps\healops\client
@@ -114,7 +133,6 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 
 ## 7. Documentation
 
-- [General architecture](docs/arquitectura/plataforma.md)
 - [ML workload guide](apps/workloads/model/README.md)
 
 ## 8. Quality
@@ -126,4 +144,4 @@ GitHub Actions and SonarQube serve different, complementary purposes:
 | GitHub Actions | Runs change-oriented checks: Rust formatting, Clippy and tests; Java tests; frontend lint, tests and builds; and ML model tests. | Defined in `.github/workflows/quality.yml` for pull requests and pushes to `main` and `development`. GitHub branch protection must require these job checks before they block a merge. |
 | SonarQube | Provides centralized static analysis and tracks code health indicators such as bugs, vulnerabilities, code smells, duplication and imported coverage. | `quality/sonarqube/` is currently a placeholder; scanner configuration and an analysis workflow are not set up yet. |
 
-In short, GitHub Actions checks whether a change passes its automated build and test steps. SonarQube adds a project-level view of maintainability and code risks over time. SonarQube can consume coverage reports produced by tests, but it does not replace those tests or create coverage by itself.
+GitHub Actions runs automated build and test checks for each change. SonarQube tracks project-level maintainability and code risks over time. It can consume coverage reports produced by tests. It does not replace tests and does not generate coverage.
