@@ -79,7 +79,35 @@ pub fn commit(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     );
     let _ = std::fs::remove_file(temp);
     result?;
-    util::run("git", ["push", "origin", "dev"], root)?;
+    sync(root)?;
     println!("commit created and pushed to origin/dev");
+    Ok(())
+}
+
+pub fn sync(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let branch = util::checked_output(
+        util::command("git", ["branch", "--show-current"], root)?,
+        "current branch",
+    )?;
+    if branch != "dev" {
+        return Err(format!("sync workflow requires branch 'dev'; current branch is '{branch}'").into());
+    }
+
+    let status = util::checked_output(
+        util::command("git", ["status", "--porcelain"], root)?,
+        "working tree status",
+    )?;
+    if !status.is_empty() {
+        return Err("sync requires a clean working tree; commit or stash local changes first".into());
+    }
+
+    util::run(
+        "git",
+        ["fetch", "origin", "+refs/heads/dev:refs/remotes/origin/dev"],
+        root,
+    )?;
+    util::run("git", ["rebase", "origin/dev"], root)?;
+    util::run("git", ["push", "origin", "dev"], root)?;
+    println!("dev synchronized and pushed to origin/dev");
     Ok(())
 }

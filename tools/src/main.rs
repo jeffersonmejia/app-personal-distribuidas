@@ -58,6 +58,7 @@ struct GitCommand {
 #[derive(Subcommand)]
 enum GitAction {
     Commit,
+    Sync,
 }
 
 #[derive(Args)]
@@ -289,6 +290,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         },
         Command::Git(command) => match command.command {
             GitAction::Commit => git_tools::commit(&repo)?,
+            GitAction::Sync => git_tools::sync(&repo)?,
         },
         Command::Platform(command) => match command.command {
             PlatformAction::Start { readiness_timeout } => {

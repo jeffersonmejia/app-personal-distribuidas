@@ -107,6 +107,7 @@ Build from the repository root with `cargo build --manifest-path tools/Cargo.tom
 | `bootstrap init-microservices` | None; creates only missing Microservices credentials. | `dev-tools bootstrap init-microservices` |
 | `bootstrap jwt-keygen` | Optional `--private-key PATH`, `--public-key PATH`. | `dev-tools bootstrap jwt-keygen` |
 | `git commit` | Interactive; validates and confirms staged files, commits, then pushes to `origin/dev`. | `dev-tools git commit` |
+| `git sync` | Requires a clean working tree on `dev`; fetches, rebases onto `origin/dev`, and pushes. | `dev-tools git sync` |
 | `platform start` | Optional `--readiness-timeout SECONDS` (default 300). | `dev-tools platform start --readiness-timeout 300` |
 | `healops start-java`, `healops start-rust` | None. | `dev-tools healops start-rust` |
 | `microservices start SERVICE` | `SERVICE`: `auth`, `products`, or `orders`; optional `--postgres-port PORT`. | `dev-tools microservices start products` |
