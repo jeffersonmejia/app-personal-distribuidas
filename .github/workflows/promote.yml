@@ -30,7 +30,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git checkout --detach origin/dev
-            git merge --no-ff --no-edit origin/main -m "Merge main into dev"
+            git merge --no-ff --no-edit -X ours origin/main -m "Merge main into dev"
             git push origin HEAD:dev
             git fetch origin main dev
           fi
