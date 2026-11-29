@@ -343,6 +343,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .merge(super::containers::router()?.route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
             ))
+            .merge(super::network::router()?.route_layer(
+                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+            ))
             .merge(observability_router(telemetry_source).route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
             ))

@@ -25,6 +25,28 @@ export function getContainers(token: string): Promise<ContainerSnapshot> {
   return request('/api/v1/containers', { token })
 }
 
+export interface NetworkSnapshot {
+  configured: boolean
+  observedAt: string
+  windowSeconds: number
+  logAvailable: boolean
+  proxyAvailable: boolean
+  bouncerAvailable: boolean
+  activeDecisions: number | null
+  sampled: boolean
+  requests: number
+  blocked: number
+  rateLimited: number
+  serverErrors: number
+  uniqueIps: number
+  ips: { ip: string; requests: number; blocked: number; rateLimited: number; serverErrors: number; averageLatencyMs: number; services: string[] }[]
+  timeline: { minute: number; requests: number; blocked: number; serverErrors: number }[]
+}
+
+export function getNetwork(token: string): Promise<NetworkSnapshot> {
+  return request('/api/v1/network', { token })
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string

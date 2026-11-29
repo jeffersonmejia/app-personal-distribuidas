@@ -33,6 +33,6 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid #0870A2;
+  outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
 }

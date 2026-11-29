@@ -192,6 +192,9 @@ dev-tools platform start
 
 Run `dev-tools --help` for all commands. Examples: `dev-tools microservices start products`, `dev-tools observability prometheus --executable <path>`, and `dev-tools quality contracts`.
 
+For the isolated HTTP gateway, CrowdSec detection, bouncer, and HealOps traffic view,
+follow the [local network protection guide](infrastructure/network/README.md).
+
 ### Part 3. <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the web clients
 
 Each client is developed from its own directory.

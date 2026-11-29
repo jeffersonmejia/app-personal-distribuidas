@@ -12,15 +12,15 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         '/lab-api/auth': {
-          target: environment.LAB_AUTH_PROXY_TARGET ?? 'http://127.0.0.1:18081',
+          target: environment.LAB_AUTH_PROXY_TARGET ?? 'http://127.0.0.1:18280',
           rewrite: (path) => path.replace(/^\/lab-api\/auth/, ''),
         },
         '/lab-api/products': {
-          target: environment.LAB_PRODUCTS_PROXY_TARGET ?? 'http://127.0.0.1:18082',
+          target: environment.LAB_PRODUCTS_PROXY_TARGET ?? 'http://127.0.0.1:18280',
           rewrite: (path) => path.replace(/^\/lab-api\/products/, ''),
         },
         '/lab-api/orders': {
-          target: environment.LAB_ORDERS_PROXY_TARGET ?? 'http://127.0.0.1:18083',
+          target: environment.LAB_ORDERS_PROXY_TARGET ?? 'http://127.0.0.1:18280',
           rewrite: (path) => path.replace(/^\/lab-api\/orders/, ''),
         },
       },

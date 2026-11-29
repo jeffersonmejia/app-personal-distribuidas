@@ -1,7 +1,13 @@
-type IconName = 'server' | 'database' | 'check' | 'warning' | 'question' | 'refresh' | 'moon' | 'exit'
+type IconName = 'server' | 'database' | 'check' | 'warning' | 'question' | 'refresh' | 'moon' | 'exit' | 'shield' | 'workflow' | 'eye' | 'bell' | 'lock' | 'chart'
 
 export function SystemIcon({ name, size = 22 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {name === 'eye' && <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>}
+    {name === 'bell' && <><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3ZM10 21h4M12 2v2" /></>}
+    {name === 'lock' && <><rect x="5" y="10" width="14" height="11" rx="3" /><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v3" /></>}
+    {name === 'chart' && <><path d="M4 3v17h17" /><circle cx="9" cy="13" r="1" /><circle cx="13" cy="8" r="1" /><circle cx="18" cy="11" r="1" /><circle cx="17" cy="4" r="1" /></>}
+    {name === 'shield' && <><path d="m12 3 8 3v6c0 4.5-4 7.6-8 9-4-1.4-8-4.5-8-9V6l8-3Z" /><path d="m8.5 12 2.5 2.5 4.5-5" /></>}
+    {name === 'workflow' && <><rect x="9" y="2" width="6" height="5" rx="1.5" /><rect x="2" y="17" width="7" height="5" rx="1.5" /><rect x="15" y="17" width="7" height="5" rx="1.5" /><path d="M12 7v5M5.5 17v-5h13v5" /></>}
     {name === 'server' && <><rect x="4" y="3" width="16" height="18" rx="4" /><path d="M4 12h16M8 7.5h.01M8 16.5h.01M12 7.5h4M12 16.5h4" /></>}
     {name === 'database' && <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>}
     {name === 'check' && <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>}

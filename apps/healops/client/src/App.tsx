@@ -11,6 +11,8 @@ const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').th
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
 const IntelligencePage = lazy(() => import('./features/intelligence/IntelligencePage').then((module) => ({ default: module.IntelligencePage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const SecurityPage = lazy(() => import('./features/shell/OperationsPages').then((module) => ({ default: module.SecurityPage })))
+const RecoveryOverviewPage = lazy(() => import('./features/shell/OperationsPages').then((module) => ({ default: module.RecoveryOverviewPage })))
 
 const resilienceFeatures = [
   { title: 'Monitorea', description: 'Consulta la disponibilidad de tus servicios y la base de datos de los microservicios.' },
@@ -129,7 +131,7 @@ function AuthenticatedRoutes() {
   const { session, restoring } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  const knownPath = ['/', '/services', '/incidents', '/ai', '/settings'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/services', '/incidents', '/ai', '/settings', '/security', '/recovery'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring) return <LoadingScreen label="Verificando sesión…" />
   if (!session) return <LoginScreen />
@@ -141,6 +143,8 @@ function AuthenticatedRoutes() {
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
       <Route path="ai" element={<IntelligencePage />} />
       <Route path="settings" element={<SettingsPage />} />
+      <Route path="security" element={<SecurityPage />} />
+      <Route path="recovery" element={<RecoveryOverviewPage />} />
       <Route path="*" element={<NotFoundScreen />} />
     </Route>
   </Routes></Suspense></LiveEventsProvider>
