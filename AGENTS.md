@@ -80,7 +80,7 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - Create commits only through `dev-tools git commit` from the repository root. Stage only files belonging to the intended commit. The CLI displays the change context, validates the Conventional Commit message with Commitlint, and asks before committing staged files.
 - Do not bypass this flow with direct `git commit` or skipped hooks. Do not create a commit for documentation changes unless the user asks.
 - Use Conventional Commit messages, such as `docs: clarify local startup steps` or `fix(auth): validate token expiry`.
-- Push feature commits to their matching `origin/feature/<name>` branch to open a pull request into `dev`. For direct commits made on `dev`, always push to `origin/dev`. Promote `dev` to `staging` through its automated pull request; promote `staging` to `main` through a manually approved pull request. Commitlint and quality workflows target pull requests to `dev`, `staging`, and `main`.
+- Push feature commits to their matching `origin/feature/<name>` branch to open a pull request into `dev`. For direct commits made on `dev`, always push to `origin/dev`. Promote `dev` to `staging` and `staging` to `main` through pull requests that merge automatically after required checks pass. Commitlint and quality workflows target pull requests to `dev`, `staging`, and `main`.
 - Keep task branches unpublished unless they use the requested `feature/<name>` flow. Do not bypass branch protections; if GitHub blocks an authorized update, report the blocker.
 
 ## <img src="https://api.iconify.design/lucide/book-open-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Documentation and skills

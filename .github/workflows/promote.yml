@@ -73,7 +73,7 @@ jobs:
         shell: bash
         run: |
           pull_request_number="$(gh pr list --state open --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --json number --jq '.[0].number // empty')"
-          body="$(printf 'Promotes `%s` to `%s`. Required checks run before merging. Promotions into `main` require manual approval.' "$HEAD_BRANCH" "$BASE_BRANCH")"
+          body="$(printf 'Promotes `%s` to `%s`. The pull request merges automatically after all required checks pass.' "$HEAD_BRANCH" "$BASE_BRANCH")"
           if [[ -z "$pull_request_number" ]]; then
             gh pr create --base "$BASE_BRANCH" --head "$HEAD_BRANCH" \
               --title "chore: promote ${HEAD_BRANCH} to ${BASE_BRANCH}" \
@@ -86,8 +86,8 @@ jobs:
           fi
           echo "number=$pull_request_number" >> "$GITHUB_OUTPUT"
 
-      - name: Enable auto-merge for dev to staging
-        if: steps.changes.outputs.has_changes == 'true' && steps.promotion.outputs.base == 'staging'
+      - name: Enable auto-merge after required checks
+        if: steps.changes.outputs.has_changes == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.PR_AUTOMATION_TOKEN }}
           PR_NUMBER: ${{ steps.pull-request.outputs.number }}

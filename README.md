@@ -310,13 +310,12 @@ flowchart LR
     Local[Local work] --> Feature[feature/<name>]
     Feature -->|Pull request and CI| Dev[dev]
     Dev -->|Promotion PR and CI; auto-merge| Staging[staging]
-    Staging -->|Production PR, CI, artifact verification| Review[Manual review: 1 approval]
-    Review -->|Merge| Main[main]
+    Staging -->|Production PR, CI, artifact verification; auto-merge| Main[main]
     Main -->|Create versioned release| Release[Release v1.0.0]
     Main -.->|Deployment pending AWS and Terraform| Deploy[Production]
 ```
 
-Applicable CI checks run on each pull request. `main` requires one approving review and its configured status checks. The promotion workflow opens the `dev` → `staging` and `staging` → `main` pull requests; it enables auto-merge only for `dev` → `staging`. Currently, `dev` and `staging` do not have GitHub branch protection configured. Merging to `main` creates the versioned release; deployment remains pending until AWS and Terraform are configured.
+Applicable CI checks run on each pull request. `staging` and `main` require their configured status checks before GitHub merges their promotion pull requests automatically. `dev` has no branch protection configured. Merging to `main` creates the versioned release; deployment remains pending until AWS and Terraform are configured.
 
 The following matrix shows the current state of the delivery policy. A clock icon means the control is planned but not configured; it does not block a promotion yet.
 
@@ -336,7 +335,7 @@ The following matrix shows the current state of the delivery policy. A clock ico
 | Database migration validation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
 | Artifact generation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
 | Artifact verification | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
-| Manual approval | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
+| Manual approval | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
 | Automatic deployment | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
 | Smoke tests | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
 | Health checks | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
