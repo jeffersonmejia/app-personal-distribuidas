@@ -1,0 +1,80 @@
+name: Update lead-time badge
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: update-lead-time-badge
+  cancel-in-progress: false
+
+jobs:
+  update-badge:
+    name: Update README badge
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Generate lead-time badge
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_API_URL: ${{ github.api_url }}
+        run: python .github/scripts/update_lead_time.py
+
+      - name: Stop when the badge is already current
+        id: changes
+        shell: bash
+        run: |
+          if git diff --quiet -- README.md; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate GitHub App token
+        if: steps.changes.outputs.changed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Open or update the badge pull request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: automation/update-lead-time-badge
+          PR_TITLE: 'docs: update dev-to-main lead-time badge'
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git switch -C "$BRANCH"
+          git add README.md
+          git commit -m "$PR_TITLE"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+
+          pull_request_number="$(gh pr list --state open --base main --head "$BRANCH" --json number --jq '.[0].number // empty')"
+          if [[ -z "$pull_request_number" ]]; then
+            gh pr create --base main --head "$BRANCH" --title "$PR_TITLE" --body "Automatically updates the average lead time for the 10 most recent merged pull requests from dev to main."
+            pull_request_number="$(gh pr list --state open --base main --head "$BRANCH" --json number --jq '.[0].number // empty')"
+          fi
+          gh pr merge "$pull_request_number" --auto --squash
