@@ -95,12 +95,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Rust test binaries failed to build.' }
     if (($Scenario -eq 'events' -or $IncludeAccessibility) -and -not (Test-Path -LiteralPath (Join-Path $harness 'node_modules\.bin\playwright.cmd'))) {
         Push-Location $harness
-        try { npm ci; if ($LASTEXITCODE -ne 0) { throw 'Playwright dependencies failed to install.' } }
+        try { pnpm install --frozen-lockfile; if ($LASTEXITCODE -ne 0) { throw 'Playwright dependencies failed to install.' } }
         finally { Pop-Location }
     }
     if ($Scenario -eq 'events' -or $IncludeAccessibility) {
         Push-Location $harness
-        try { npx playwright install chromium; if ($LASTEXITCODE -ne 0) { throw 'Chromium installation failed.' } }
+        try { pnpm exec playwright install chromium; if ($LASTEXITCODE -ne 0) { throw 'Chromium installation failed.' } }
         finally { Pop-Location }
     }
 
@@ -189,7 +189,7 @@ try {
                     Set-TestEnvironment 'AIOPS_E2E_VIEWPORT_WIDTH' $(if ($browserViewport -eq 'mobile') { '390' } else { '1440' })
                     Set-TestEnvironment 'AIOPS_E2E_VIEWPORT_HEIGHT' $(if ($browserViewport -eq 'mobile') { '844' } else { '1000' })
                     Write-Output "Real graph viewport: $browserViewport"
-                    npx playwright test specs/real-graph.spec.ts specs/accessibility.spec.ts
+                    pnpm exec playwright test specs/real-graph.spec.ts specs/accessibility.spec.ts
                     if ($LASTEXITCODE -ne 0) { throw 'Real graph/browser accessibility checks failed.' }
                 }
             } finally { Pop-Location }
@@ -204,12 +204,12 @@ try {
                 Set-TestEnvironment 'AIOPS_E2E_VIEWPORT_WIDTH' $(if ($browserViewport -eq 'mobile') { '390' } else { '1440' })
                 Set-TestEnvironment 'AIOPS_E2E_VIEWPORT_HEIGHT' $(if ($browserViewport -eq 'mobile') { '844' } else { '1000' })
                 Write-Output "Browser viewport: $browserViewport"
-                npx playwright test specs/incident-reconnect.spec.ts
+                pnpm exec playwright test specs/incident-reconnect.spec.ts
                 if ($LASTEXITCODE -ne 0) { throw 'Incident/reconnection browser test failed.' }
                 if ($IncludeAccessibility) {
                     # The previous real monitor/DB scenario has persisted incidents;
                     # detail accessibility can now be exercised without invented DTOs.
-                    npx playwright test specs/accessibility.spec.ts
+                    pnpm exec playwright test specs/accessibility.spec.ts
                     if ($LASTEXITCODE -ne 0) { throw 'Browser accessibility checks failed.' }
                 }
             }

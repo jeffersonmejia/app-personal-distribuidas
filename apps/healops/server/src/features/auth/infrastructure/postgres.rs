@@ -4,8 +4,8 @@ use uuid::Uuid;
 
 use crate::features::auth::{
     application::ports::{
-        AioPsUserAdministration, InitialAdministratorRepository, RefreshTokenRepository,
-        UserAuthenticator,
+        AioPsUserAdministration, InitialAdministratorRepository, NewAioPsUser,
+        RefreshTokenRepository, UserAuthenticator,
     },
     domain::{
         AioPsRole, AuthError, AuthenticatedUser, ManagedAioPsUser, NewAdministrator,
@@ -318,17 +318,17 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         Ok(row.is_some_and(|row| row.get(0)))
     }
 
-    async fn create_user(
-        &self,
-        user_id: Uuid,
-        username: &str,
-        normalized_username: &str,
-        password_hash: &str,
-        role: AioPsRole,
-        actor_id: Uuid,
-        correlation_id: Uuid,
-        now_unix_ms: u64,
-    ) -> Result<ManagedAioPsUser, AuthError> {
+    async fn create_user(&self, user: NewAioPsUser) -> Result<ManagedAioPsUser, AuthError> {
+        let NewAioPsUser {
+            user_id,
+            username,
+            normalized_username,
+            password_hash,
+            role,
+            actor_id,
+            correlation_id,
+            now_unix_ms,
+        } = user;
         let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
         tx.query_opt(
@@ -364,7 +364,7 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         tx.commit().await.map_err(|_| AuthError::Storage)?;
         Ok(ManagedAioPsUser {
             id: user_id,
-            username: username.to_owned(),
+            username,
             role,
             active: true,
             created_at_unix_ms: now_unix_ms,

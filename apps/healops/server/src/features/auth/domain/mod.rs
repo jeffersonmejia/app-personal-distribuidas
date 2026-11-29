@@ -89,7 +89,7 @@ pub fn normalize_username(username: &str) -> Result<String, AuthError> {
 }
 
 pub fn validate_password(raw_password: &str) -> Result<(), AuthError> {
-    if raw_password.is_empty() || raw_password.as_bytes().len() > MAX_BCRYPT_PASSWORD_BYTES {
+    if raw_password.is_empty() || raw_password.len() > MAX_BCRYPT_PASSWORD_BYTES {
         return Err(AuthError::InvalidPassword);
     }
     Ok(())

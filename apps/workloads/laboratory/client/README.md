@@ -18,4 +18,4 @@ VITE_LAB_ORDERS_API_URL=http://127.0.0.1:18083
 
 The APIs must allow the exact client origin via their existing CORS configuration. The client does not provide a fake API or seeded browser data.
 
-Run `npm install`, `npm run dev`, `npm test`, and `npm run build` from this directory.
+Run `pnpm install`, `pnpm dev`, `pnpm test`, and `pnpm build` from this directory.

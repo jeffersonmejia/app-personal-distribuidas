@@ -80,17 +80,7 @@ pub trait RefreshTokenValueGenerator: Send + Sync {
 pub trait AioPsUserAdministration: Send + Sync {
     async fn is_user_active(&self, user_id: Uuid) -> Result<bool, AuthError>;
 
-    async fn create_user(
-        &self,
-        user_id: Uuid,
-        username: &str,
-        normalized_username: &str,
-        password_hash: &str,
-        role: crate::features::auth::domain::AioPsRole,
-        actor_id: Uuid,
-        correlation_id: Uuid,
-        now_unix_ms: u64,
-    ) -> Result<ManagedAioPsUser, AuthError>;
+    async fn create_user(&self, user: NewAioPsUser) -> Result<ManagedAioPsUser, AuthError>;
 
     /// This operation must lock concurrent mutations and preserve the last active ADMIN atomically.
     async fn deactivate_user(
@@ -100,6 +90,17 @@ pub trait AioPsUserAdministration: Send + Sync {
         correlation_id: Uuid,
         now_unix_ms: u64,
     ) -> Result<ManagedAioPsUser, AuthError>;
+}
+
+pub struct NewAioPsUser {
+    pub user_id: Uuid,
+    pub username: String,
+    pub normalized_username: String,
+    pub password_hash: String,
+    pub role: crate::features::auth::domain::AioPsRole,
+    pub actor_id: Uuid,
+    pub correlation_id: Uuid,
+    pub now_unix_ms: u64,
 }
 
 pub trait Clock: Send + Sync {

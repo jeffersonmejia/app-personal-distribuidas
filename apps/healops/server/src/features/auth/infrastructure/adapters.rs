@@ -22,7 +22,7 @@ pub struct BcryptPasswordHasher;
 
 impl PasswordHasher for BcryptPasswordHasher {
     fn hash(&self, raw_password: &str) -> Result<String, AuthError> {
-        if raw_password.is_empty() || raw_password.as_bytes().len() > MAX_BCRYPT_PASSWORD_BYTES {
+        if raw_password.is_empty() || raw_password.len() > MAX_BCRYPT_PASSWORD_BYTES {
             return Err(AuthError::InvalidPassword);
         }
         hash(raw_password, BCRYPT_COST).map_err(|_| AuthError::Token)

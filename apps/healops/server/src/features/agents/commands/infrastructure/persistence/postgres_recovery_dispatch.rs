@@ -395,7 +395,7 @@ impl RecoveryDispatchStore for PostgresRecoveryDispatchStore {
             retries_for_action: 0,
             is_retry: false,
             last_restart_at_unix_ms: last
-                .map(|value| u64::try_from(value))
+                .map(u64::try_from)
                 .transpose()
                 .map_err(|_| DispatchStoreError::InvalidContext)?,
             evidence_available: request.evidence_available,

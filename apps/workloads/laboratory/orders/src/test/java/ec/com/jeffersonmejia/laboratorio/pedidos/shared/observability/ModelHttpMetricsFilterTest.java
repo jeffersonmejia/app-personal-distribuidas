@@ -35,7 +35,7 @@ class ModelHttpMetricsFilterTest {
         assertEquals(0.0, nonServerErrors(), 0.0);
         assertEquals(0.0, serverErrors(), 0.0);
         assertEquals(0L, requestCount());
-        assertEquals(3, registry.getMeters().size());
+        assertEquals(5, registry.getMeters().size());
         assertEquals(1, registry.get(ModelHttpMetricsFilter.DURATION_METRIC)
                 .tags("application", ModelHttpMetricsFilter.APPLICATION).timer().getId().getTags().size());
     }
@@ -85,15 +85,20 @@ class ModelHttpMetricsFilterTest {
                     (request, response) -> ((HttpServletResponse) response).setStatus(status));
         }
 
-        assertEquals(3, registry.getMeters().size());
+        assertEquals(5, registry.getMeters().size());
         registry.getMeters().forEach(meter -> meter.getId().getTags().forEach(tag -> {
             if (tag.getKey().equals("application")) {
                 assertEquals(ModelHttpMetricsFilter.APPLICATION, tag.getValue());
+            } else if (tag.getKey().equals("operation")) {
+                assertEquals(ModelHttpMetricsFilter.ORDER_CREATE, tag.getValue());
             } else {
                 assertEquals("outcome", tag.getKey());
                 if (meter.getId().getName().equals(ModelHttpMetricsFilter.REQUESTS_METRIC)) {
                     assertTrue(tag.getValue().equals(ModelHttpMetricsFilter.NON_5XX)
                             || tag.getValue().equals(ModelHttpMetricsFilter.SERVER_ERROR));
+                } else {
+                    assertTrue(tag.getValue().equals(ModelHttpMetricsFilter.SUCCESS)
+                            || tag.getValue().equals(ModelHttpMetricsFilter.FAILURE));
                 }
             }
         }));

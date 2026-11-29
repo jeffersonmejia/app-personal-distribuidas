@@ -411,7 +411,7 @@ mod tests {
     fn collection_is_unknown_without_observed_services_and_degraded_when_partial() {
         let unknown = ServiceNode::new("api", "API", "SERVICE");
         assert_eq!(
-            collection_state(&[unknown.clone()]),
+            collection_state(std::slice::from_ref(&unknown)),
             ObservationState::Unknown
         );
         let mut up = unknown;

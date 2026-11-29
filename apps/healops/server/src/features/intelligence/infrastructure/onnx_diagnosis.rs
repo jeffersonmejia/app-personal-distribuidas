@@ -181,9 +181,8 @@ impl OnnxClassifier {
     fn load(bytes: &[u8], class_count: usize) -> Result<Self, OnnxDiagnosisError> {
         let environment = CPU_ENVIRONMENT
             .get_or_init(|| ort::init().build().map_err(|error| error.to_string()))
-            .as_ref()
-            .map(Clone::clone)
-            .map_err(|error| OnnxDiagnosisError::Runtime(error.clone()))?;
+            .clone()
+            .map_err(OnnxDiagnosisError::Runtime)?;
         let session = Session::builder(&environment)
             .map_err(runtime_error)?
             .commit_from_memory(bytes)

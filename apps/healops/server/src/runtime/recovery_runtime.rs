@@ -23,7 +23,8 @@ use crate::features::{
             application::{
                 ports::{CommandJournal, RecoveryExecutor},
                 services::{
-                    RecoveryApprovalService, RecoveryCommandDispatcher, ValidatedCommandService,
+                    RecoveryApprovalService, RecoveryCommandDispatcher, RecoveryDispatchSettings,
+                    ValidatedCommandService,
                 },
             },
             domain::{CommandVerifier, LocalPolicy, RecoveryAction},
@@ -345,13 +346,16 @@ pub(crate) async fn configured(
         dispatch_store,
         executor_port,
         clock,
-        NonZeroU64::new(config.max_response_age_ms)
-            .ok_or("max_response_age_ms must be positive")?,
-        NonZeroU64::new(config.execution_timeout_ms)
-            .ok_or("execution_timeout_ms must be positive")?,
-        NonZeroU64::new(config.retry_base_delay_ms)
-            .ok_or("retry_base_delay_ms must be positive")?,
-        NonZeroU64::new(config.retry_max_delay_ms).ok_or("retry_max_delay_ms must be positive")?,
+        RecoveryDispatchSettings {
+            maximum_response_age_ms: NonZeroU64::new(config.max_response_age_ms)
+                .ok_or("max_response_age_ms must be positive")?,
+            execution_timeout_ms: NonZeroU64::new(config.execution_timeout_ms)
+                .ok_or("execution_timeout_ms must be positive")?,
+            retry_base_delay_ms: NonZeroU64::new(config.retry_base_delay_ms)
+                .ok_or("retry_base_delay_ms must be positive")?,
+            retry_max_delay_ms: NonZeroU64::new(config.retry_max_delay_ms)
+                .ok_or("retry_max_delay_ms must be positive")?,
+        },
     );
     let approval_service = Arc::new(RecoveryApprovalService::new(approval_store));
 

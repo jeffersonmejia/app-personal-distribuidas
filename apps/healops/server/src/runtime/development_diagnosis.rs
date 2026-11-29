@@ -29,7 +29,7 @@ pub enum DevelopmentInferenceState {
     TelemetryUnavailable,
     InvalidWindow,
     InferenceFailed,
-    Observed(DevelopmentWindowResult),
+    Observed(Box<DevelopmentWindowResult>),
 }
 
 #[derive(Clone)]
@@ -44,20 +44,20 @@ impl DevelopmentInferenceHandle {
 
     pub fn current(&self) -> DevelopmentInferenceState {
         let state = self.state.borrow().clone();
-        if let DevelopmentInferenceState::Observed(result) = &state {
-            let age = Utc::now()
+        if let DevelopmentInferenceState::Observed(result) = &state
+            && !Utc::now()
                 .timestamp()
-                .checked_sub(result.window_end_seconds);
-            if !age.is_some_and(|age| (0..=3).contains(&age)) {
-                return DevelopmentInferenceState::TelemetryUnavailable;
-            }
+                .checked_sub(result.window_end_seconds)
+                .is_some_and(|age| (0..=3).contains(&age))
+        {
+            return DevelopmentInferenceState::TelemetryUnavailable;
         }
         state
     }
 }
 
 enum Frame {
-    Sample(DiagnosisSample),
+    Sample(Box<DiagnosisSample>),
     Invalidate,
 }
 
@@ -83,11 +83,11 @@ pub async fn spawn(
                     engine.invalidate_service(ORDERS);
                     DevelopmentInferenceState::TelemetryUnavailable
                 }
-                Frame::Sample(sample) => match engine.observe(sample) {
+                Frame::Sample(sample) => match engine.observe(*sample) {
                     Ok(Some(result)) => {
                         tracing::info!(service = ORDERS, window_end_seconds = result.window_end_seconds,
                             eligible_for_decision = false, "Development ONNX window observed");
-                        DevelopmentInferenceState::Observed(result)
+                        DevelopmentInferenceState::Observed(Box::new(result))
                     }
                     Ok(None) => DevelopmentInferenceState::WaitingForWindow,
                     Err(crate::features::intelligence::infrastructure::development_window::DevelopmentWindowError::Window(_)) => {
@@ -143,16 +143,16 @@ pub async fn spawn(
             };
             // These typed reasons contain only signal/schema names, never
             // request bodies or credentials. Log changes, not every poll.
-            if let Some(reason) = &failure_reason {
-                if last_failure_reason.as_ref() != Some(reason) {
-                    tracing::warn!(service = ORDERS, reason = %reason,
-                        "Development sample unavailable");
-                }
+            if let Some(reason) = &failure_reason
+                && last_failure_reason.as_ref() != Some(reason)
+            {
+                tracing::warn!(service = ORDERS, reason = %reason,
+                    "Development sample unavailable");
             }
             last_failure_reason = failure_reason;
             let frame = if let Some(sample) = sample {
                 last_submitted = Some(sample.timestamp_seconds);
-                Frame::Sample(sample)
+                Frame::Sample(Box::new(sample))
             } else {
                 last_submitted = None;
                 Frame::Invalidate

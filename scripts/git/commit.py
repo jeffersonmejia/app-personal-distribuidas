@@ -30,6 +30,21 @@ TYPES = (
     "test",
 )
 
+COLOR = {
+    "reset": "\033[0m",
+    "cyan": "\033[36m",
+    "green": "\033[32m",
+    "yellow": "\033[33m",
+    "muted": "\033[90m",
+    "bold": "\033[1m",
+}
+
+
+def paint(value: str, *styles: str) -> str:
+    if not sys.stdout.isatty():
+        return value
+    return "".join(COLOR[style] for style in styles) + value + COLOR["reset"]
+
 
 class CommitToolError(RuntimeError):
     pass
@@ -51,21 +66,16 @@ def run(command: list[str], *, capture: bool = False) -> subprocess.CompletedPro
         raise CommitToolError(f"Could not run {command[0]}: {error}") from error
 
 
-def npm_command(*arguments: str) -> list[str]:
-    node = shutil.which("node")
-    npm = shutil.which("npm")
-    if not node or not npm:
-        raise CommitToolError("Node.js/npm is required to run the root commitlint configuration.")
+def pnpm_command(*arguments: str) -> list[str]:
+    pnpm = shutil.which("pnpm")
+    if pnpm:
+        return [pnpm, *arguments]
 
-    npm_path = Path(npm)
-    candidates = [
-        npm_path.parent / "node_modules" / "npm" / "bin" / "npm-cli.js",
-        npm_path.resolve(),
-    ]
-    npm_cli = next((path for path in candidates if path.is_file() and path.suffix.lower() == ".js"), None)
-    if not npm_cli:
-        raise CommitToolError("Could not locate npm's JavaScript CLI next to the Node.js installation.")
-    return [node, str(npm_cli), *arguments]
+    corepack = shutil.which("corepack")
+    if corepack:
+        return [corepack, "pnpm", *arguments]
+
+    raise CommitToolError("pnpm (or Corepack to provide the pinned pnpm version) is required for commitlint.")
 
 
 def git(*arguments: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
@@ -90,29 +100,55 @@ def staged_diff() -> bytes:
     return result.stdout
 
 
-def show_change_summary() -> bytes:
-    status = git("status", "--short", "--branch", capture=True)
-    print("\nGit status:")
-    print(status.stdout.rstrip() or "(clean)")
-
+def show_manual_summary() -> bytes:
     staged = git("diff", "--cached", "--stat", capture=True)
-    print("\nStaged diff summary:")
-    print(staged.stdout.rstrip() or "(no staged changes)")
-
     unstaged = git("diff", "--stat", capture=True)
-    print("\nUnstaged diff summary (these files will not be committed):")
-    print(unstaged.stdout.rstrip() or "(none)")
-
     names = git("diff", "--cached", "--name-status", capture=True)
-    print("\nStaged paths:")
-    print(names.stdout.rstrip() or "(none)")
+
+    print(paint("\nPrepared changes", "bold", "cyan"))
+    print(paint("Staged", "green"))
+    print(names.stdout.rstrip() or paint("(none)", "muted"))
+    print(paint("\nStaged summary", "green"))
+    print(staged.stdout.rstrip() or paint("(no staged changes)", "muted"))
+    print(paint("\nUnstaged summary (not included in this commit)", "yellow"))
+    print(unstaged.stdout.rstrip() or paint("(none)", "muted"))
 
     diff = staged_diff()
     if not diff:
         raise CommitToolError(
-            "There are no staged changes. Review git status and git diff, then stage only the files for this commit."
+            "There are no staged changes. Stage only the files for this commit, then run this tool again."
         )
     return diff
+
+
+def show_agent_context() -> bytes:
+    status = git("status", capture=True).stdout
+    unstaged_diff = git("diff", capture=True).stdout
+    staged_diff_text = git("diff", "--cached", capture=True).stdout
+    combined_diff = staged_diff()
+    if not combined_diff:
+        raise CommitToolError("There are no staged changes. Stage the files for this commit, then run this tool again.")
+
+    print(paint("\nFull context for agent analysis", "bold", "cyan"))
+    print(paint("===== git status =====", "bold", "green"))
+    print(status.rstrip() or "(clean)")
+    print(paint("\n===== git diff (working tree) =====", "bold", "yellow"))
+    print(unstaged_diff.rstrip() or paint("(no unstaged tracked changes)", "muted"))
+    print(paint("\n===== git diff --cached (staged) =====", "bold", "green"))
+    print(staged_diff_text.rstrip() or paint("(no staged changes)", "muted"))
+    return combined_diff
+
+
+def choose_mode() -> str:
+    print(paint("\n+------------------------------+", "cyan"))
+    print(paint("|       Semantic Git Commit    |", "bold", "cyan"))
+    print(paint("+------------------------------+", "cyan"))
+    print(f"  {paint('1', 'bold', 'green')}  Manual")
+    print(f"  {paint('2', 'bold', 'yellow')}  Agent (show full status and diffs)")
+    choice = input(paint("\nSelect mode [1/2]: ", "bold")).strip()
+    if choice not in {"1", "2"}:
+        raise CommitToolError("Choose 1 (Manual) or 2 (Agent).")
+    return choice
 
 
 def read_body() -> str:
@@ -155,7 +191,7 @@ def manual_message() -> str:
 
 def agent_message() -> str:
     print(
-        "Use the staged git diff you reviewed to write a concise Conventional Commit header.\n"
+        "Analyze the full status and both diffs above. Identify the logical change, then write a concise Conventional Commit header.\n"
         "Accepted form: type(scope): subject; scope is optional."
     )
     header = input("Agent-proposed header: ").strip()
@@ -172,9 +208,9 @@ def ensure_commitlint() -> None:
         return
 
     print(f"Installing root commitlint dependencies (@commitlint {COMMITLINT_VERSION})...")
-    npm_result = run(npm_command("ci", "--ignore-scripts", "--no-audit", "--no-fund"))
-    if npm_result.returncode != 0 or not local_cli.is_file():
-        raise CommitToolError("Could not install the root commitlint dependencies with npm ci.")
+    pnpm_result = run(pnpm_command("install", "--frozen-lockfile", "--ignore-scripts"))
+    if pnpm_result.returncode != 0 or not local_cli.is_file():
+        raise CommitToolError("Could not install the root commitlint dependencies with pnpm install.")
 
 
 def lint_message(message: str) -> Path:
@@ -192,7 +228,7 @@ def lint_message(message: str) -> Path:
         message_path = Path(message_file.name)
 
     try:
-        result = run(npm_command("exec", "--", "commitlint", "--edit", str(message_path)))
+        result = run(pnpm_command("exec", "commitlint", "--edit", str(message_path)))
     except CommitToolError:
         message_path.unlink(missing_ok=True)
         raise
@@ -203,6 +239,11 @@ def lint_message(message: str) -> Path:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            reconfigure(encoding="utf-8", errors="replace")
+
     if len(sys.argv) != 1:
         print("This tool has no command-line parameters. Run: python scripts/git/commit.py", file=sys.stderr)
         return 2
@@ -212,11 +253,8 @@ def main() -> int:
         if Path(root).resolve() != REPOSITORY_ROOT:
             raise CommitToolError("Run this tool from its own repository.")
 
-        original_diff = show_change_summary()
-        print("\nChoose a commit mode:")
-        print("1. Manual")
-        print("2. Agent")
-        choice = input("Option: ").strip()
+        choice = choose_mode()
+        original_diff = show_manual_summary() if choice == "1" else show_agent_context()
         if choice == "1":
             message = manual_message()
         elif choice == "2":

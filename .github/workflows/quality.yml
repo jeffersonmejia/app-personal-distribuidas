@@ -1,0 +1,173 @@
+name: Quality
+
+on:
+  pull_request:
+    branches: [main, development]
+  push:
+    branches: [main, development]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust quality
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/healops/server
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run Rust tests
+        run: cargo test
+
+  java:
+    name: Java quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Run laboratory Maven tests
+        working-directory: apps
+        run: bash ./mvnw --batch-mode --no-transfer-progress test
+
+  frontend:
+    name: Frontend quality (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: HealOps
+            directory: apps/healops/client
+          - name: Laboratory
+            directory: apps/workloads/laboratory/client
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.18.0
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: ${{ matrix.directory }}/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Run frontend tests
+        run: pnpm test
+      - name: Build frontend
+        run: pnpm build
+
+  model:
+    name: ML model tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/workloads/model
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install uv
+        run: python -m pip install --upgrade uv
+      - name: Install locked model dependencies
+        run: uv sync --locked
+      - name: Run model tests
+        env:
+          PYTHONPATH: src
+        run: uv run --locked python -m unittest discover -s tests -v
+
+  promote:
+    name: Create gated main pull request
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development'
+    needs: [rust, java, frontend, model]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.18.0
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Validate commits and pull request title
+        env:
+          PR_TITLE: 'chore: automate quality-gated main integration'
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          git fetch origin main
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec commitlint --from origin/main --to "$HEAD_SHA" --git-log-args="--no-merges" --verbose
+          printf '%s\n' "$PR_TITLE" | pnpm exec commitlint --verbose
+
+      - name: Generate GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Open or update the single main pull request
+        id: pull-request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_TITLE: 'chore: automate quality-gated main integration'
+          PR_BODY: |
+            ## Summary
+            - Integrate the reviewed development changes into main through one pull request.
+            - Require semantic commit validation and successful Rust, Java, frontend, and model quality checks.
+            - Squash and merge automatically after all main branch protections pass.
+
+            ## Validation
+            - Commitlint validates every commit and this pull request title.
+            - GitHub Actions runs the required project quality checks.
+        run: |
+          pull_request_number="$(gh pr list --state open --base main --head development --json number --jq '.[0].number // empty')"
+          if [[ -z "$pull_request_number" ]]; then
+            gh pr create --base main --head development --title "$PR_TITLE" --body "$PR_BODY"
+            pull_request_number="$(gh pr list --state open --base main --head development --json number --jq '.[0].number // empty')"
+          else
+            gh pr edit "$pull_request_number" --title "$PR_TITLE" --body "$PR_BODY"
+          fi
+          echo "number=$pull_request_number" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge after required checks pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.number }}
+        run: gh pr merge "$PR_NUMBER" --auto --squash

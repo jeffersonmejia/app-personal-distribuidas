@@ -12,9 +12,9 @@ Executed from `aiops/client` on 2026-11-22:
 
 | Command | Result |
 | --- | --- |
-| `npm test -- --reporter=dot` | PASS — 7 test files, 16 tests, 0 failures |
-| `npm run build` | PASS — TypeScript and Vite production bundle |
-| `npm run lint` | PASS — oxlint, no diagnostics |
+| `pnpm test -- --reporter=dot` | PASS — 7 test files, 16 tests, 0 failures |
+| `pnpm build` | PASS — TypeScript and Vite production bundle |
+| `pnpm lint` | PASS — oxlint, no diagnostics |
 | `git diff --check` | PASS |
 
 Build emits the existing dependency warning that the `react-compiler-runtime` module directive `use no memo` may not be preserved by the bundler. These are component-level frontend tests; no live backend or assistive-technology session was run.

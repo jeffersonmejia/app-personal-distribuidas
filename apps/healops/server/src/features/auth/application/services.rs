@@ -3,7 +3,7 @@ use uuid::Uuid;
 use crate::features::auth::{
     application::ports::{
         AccessTokenIssuer, AioPsUserAdministration, BootstrapSecretVerifier, Clock,
-        InitialAdministratorRepository, PasswordHasher, RefreshTokenRepository,
+        InitialAdministratorRepository, NewAioPsUser, PasswordHasher, RefreshTokenRepository,
         RefreshTokenValueGenerator, UserAuthenticator,
     },
     domain::{
@@ -172,16 +172,16 @@ impl AioPsUserAdministrationService<'_> {
         let normalized_username = normalize_username(username)?;
         let password_hash = self.password_hasher.hash(raw_password)?;
         self.users
-            .create_user(
-                Uuid::new_v4(),
-                username,
-                &normalized_username,
-                &password_hash,
+            .create_user(NewAioPsUser {
+                user_id: Uuid::new_v4(),
+                username: username.to_owned(),
+                normalized_username,
+                password_hash,
                 role,
                 actor_id,
                 correlation_id,
-                self.clock.now_unix_ms()?,
-            )
+                now_unix_ms: self.clock.now_unix_ms()?,
+            })
             .await
     }
 
