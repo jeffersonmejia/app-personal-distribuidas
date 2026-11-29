@@ -350,21 +350,19 @@ The matrix is the target policy. SonarQube and AWS deployment are pending until 
 ### Part 1. Workflow files
 
 ```mermaid
-flowchart TB
-    GitHub[".github/"] --> Scripts["scripts/"]
-    GitHub --> Workflows["workflows/"]
-    Scripts --> Metrics["update_lead_time.py<br/>Lead-time metrics"]
-    Workflows --> Commitlint["commitlint.yml<br/>Semantic commit validation"]
-    Workflows --> Quality["quality.yml<br/>Build, tests, and code quality"]
-    Workflows --> Security["security.yml<br/>Secret and dependency scans"]
-    Workflows --> Promote["promote.yml<br/>Promotion pull requests"]
-    Workflows --> UpdateMetrics["update-metrics.yml<br/>DevOps metrics"]
-    Workflows --> Staging["staging.yml<br/>Preproduction validation"]
-    Workflows --> Production["production.yml<br/>Release and production controls"]
-    Workflows --> Deploy["deploy.yml<br/>Reusable deployment and rollback"]
+flowchart LR
+    Feature["feature/*"] -->|Pull request| DevChecks["commitlint.yml<br/>quality.yml<br/>security.yml"]
+    DevChecks --> Dev["dev"]
+    Dev -->|promote.yml| StagingChecks["quality.yml<br/>security.yml<br/>staging.yml"]
+    StagingChecks --> Staging["staging"]
+    Staging -->|promote.yml| MainChecks["quality.yml<br/>security.yml<br/>production.yml"]
+    MainChecks --> Main["main"]
+    Main -.->|Merged staging-to-main PRs| Metrics["update-metrics.yml<br/>update_lead_time.py<br/>p50 and p90"]
+    Metrics -.->|Updates| Badges["README p50 and p90 badges"]
+    Main -.->|AWS pending| Deploy["deploy.yml"]
 ```
 
-`feature/*` branches are short-lived; create pull requests into `dev`. The persistent branches are `dev`, `staging`, and `main`.
+`feature/*` branches are short-lived; create pull requests into `dev`. The persistent branches are `dev`, `staging`, and `main`. The current p50 and p90 badges measure the open time of `staging` → `main` pull requests, not the full `feature` → `main` journey.
 
 ---
 
