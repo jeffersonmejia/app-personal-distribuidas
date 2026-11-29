@@ -157,10 +157,10 @@ jobs:
             - Commitlint validates every commit and this pull request title.
             - GitHub Actions runs the required project quality checks.
         run: |
-          pull_request_number="$(gh pr list --state open --base main --head "$GITHUB_REPOSITORY_OWNER:development" --json number --jq '.[0].number // empty')"
+          pull_request_number="$(gh pr list --state open --base main --head development --json number --jq '.[0].number // empty')"
           if [[ -z "$pull_request_number" ]]; then
             gh pr create --base main --head development --title "$PR_TITLE" --body "$PR_BODY"
-            pull_request_number="$(gh pr list --state open --base main --head "$GITHUB_REPOSITORY_OWNER:development" --json number --jq '.[0].number // empty')"
+            pull_request_number="$(gh pr list --state open --base main --head development --json number --jq '.[0].number // empty')"
           else
             gh pr edit "$pull_request_number" --title "$PR_TITLE" --body "$PR_BODY"
           fi
