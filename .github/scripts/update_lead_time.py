@@ -137,7 +137,7 @@ def update_readme(markdown: str) -> bool:
     if not MARKER_PATTERN.search(content):
         raise ValueError("README.md is missing the lead-time badge markers")
 
-    updated = MARKER_PATTERN.sub(rf"\1{markdown}\2", content, count=1)
+    updated = MARKER_PATTERN.sub(rf"\1\n\n{markdown}\n\n\2", content, count=1)
     if updated == content:
         return False
 
