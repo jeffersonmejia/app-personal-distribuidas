@@ -2,11 +2,14 @@ name: Update lead-time badge
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
   workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
 
 permissions:
   contents: write
+  actions: write
   pull-requests: read
 
 concurrency:
@@ -18,10 +21,10 @@ jobs:
     name: Update README badge
     runs-on: ubuntu-latest
     steps:
-      - name: Check out main
+      - name: Check out dev
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: dev
           persist-credentials: false
 
       - name: Set up Python
@@ -46,37 +49,22 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Generate GitHub App token
-        if: steps.changes.outputs.changed == 'true'
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-
-      - name: Open or update the badge pull request
+      - name: Commit badge update to dev
         if: steps.changes.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          BRANCH: automation/update-lead-time-badge
-          PR_TITLE: 'docs: update dev-to-main lead-time badge'
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PUSH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git switch -C "$BRANCH"
           git add README.md
-          git commit -m "$PR_TITLE"
-          git push --force origin "HEAD:refs/heads/$BRANCH"
+          git commit -m "docs: update dev-to-main lead-time badge"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push origin HEAD:dev
 
-          pull_request_number="$(gh pr list --state open --base main --head "$BRANCH" --json number --jq '.[0].number // empty')"
-          if [[ -z "$pull_request_number" ]]; then
-            gh pr create --base main --head "$BRANCH" --title "$PR_TITLE" --body "Automatically updates the average lead time for the 10 most recent merged pull requests from dev to main."
-            pull_request_number="$(gh pr list --state open --base main --head "$BRANCH" --json number --jq '.[0].number // empty')"
-          fi
-          gh pr merge "$pull_request_number" --auto --squash
+      - name: Start dev promotion workflow
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run promote.yml --ref dev
