@@ -24,7 +24,7 @@ paths:
     get:
       operationId: getObservabilityOverview
       tags: [observability]
-      summary: Read current AIOps and laboratory telemetry and 30-minute histories.
+      summary: Read current AIOps and microservices telemetry and 30-minute histories.
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
       responses:

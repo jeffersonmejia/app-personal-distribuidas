@@ -150,14 +150,14 @@ mod tests {
             },
         ];
         let rendered = render_prometheus(&samples, now);
-        assert!(rendered.contains("aiops_container_running{application=\"laboratory-auth\"} 1"));
+        assert!(rendered.contains("aiops_container_running{application=\"microservices-auth\"} 1"));
         assert!(
-            rendered.contains("aiops_container_running{application=\"laboratory-products\"} 0")
+            rendered.contains("aiops_container_running{application=\"microservices-products\"} 0")
         );
         assert!(rendered.contains(
-            "aiops_container_observed_at_seconds{application=\"laboratory-auth\"} 1795521599.000"
+            "aiops_container_observed_at_seconds{application=\"microservices-auth\"} 1795521599.000"
         ));
-        assert!(!rendered.contains("application=\"laboratory-orders\""));
+        assert!(!rendered.contains("application=\"microservices-orders\""));
     }
 
     #[tokio::test]
@@ -197,6 +197,6 @@ mod tests {
             .replace_batch(vec![ContainerObservation::unknown(Application::Orders)])
             .await;
         let rendered = cache.render_prometheus(now).await;
-        assert!(!rendered.contains("application=\"laboratory-orders\""));
+        assert!(!rendered.contains("application=\"microservices-orders\""));
     }
 }

@@ -289,7 +289,7 @@ fn spawn_recovery_verification(
     service_id: String,
     acknowledged_at_unix_ms: u64,
 ) -> bool {
-    if service_id != "laboratory-orders" {
+    if service_id != "microservices-orders" {
         tracing::warn!(command_id = %permit.command_id, %service_id, "no passive business signal is configured for this recovery target");
         return false;
     }

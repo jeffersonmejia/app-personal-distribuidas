@@ -276,19 +276,19 @@ impl PrometheusHttpAdapter {
             i64::try_from(now_seconds).map_err(|_| PrometheusHttpError::ClockUnavailable)?;
         let (successes, failures, success_observed_at, failure_observed_at) = tokio::join!(
             self.query_vector(
-                InstantMetric::LaboratoryOrdersOrderCreateSuccessCount,
+                InstantMetric::MicroservicesOrdersOrderCreateSuccessCount,
                 now_seconds,
             ),
             self.query_vector(
-                InstantMetric::LaboratoryOrdersOrderCreateFailureCount,
+                InstantMetric::MicroservicesOrdersOrderCreateFailureCount,
                 now_seconds,
             ),
             self.query_vector(
-                InstantMetric::LaboratoryOrdersOrderCreateSuccessObservedAt,
+                InstantMetric::MicroservicesOrdersOrderCreateSuccessObservedAt,
                 now_seconds,
             ),
             self.query_vector(
-                InstantMetric::LaboratoryOrdersOrderCreateFailureObservedAt,
+                InstantMetric::MicroservicesOrdersOrderCreateFailureObservedAt,
                 now_seconds,
             ),
         );
@@ -442,11 +442,11 @@ impl PrometheusHttpAdapter {
             i64::try_from(now_seconds).map_err(|_| PrometheusHttpError::ClockUnavailable)?;
         let (ratios, observed_at) = tokio::join!(
             self.query_vector(
-                InstantMetric::LaboratoryOrdersProductsFailureRatio,
+                InstantMetric::MicroservicesOrdersProductsFailureRatio,
                 now_seconds,
             ),
             self.query_vector(
-                InstantMetric::LaboratoryOrdersProductsCounterObservedAt,
+                InstantMetric::MicroservicesOrdersProductsCounterObservedAt,
                 now_seconds,
             ),
         );
@@ -943,9 +943,9 @@ fn container_runtime_samples(
     now_unix_ms: i64,
 ) -> Vec<ContainerRuntimeSample> {
     const ALLOWED_APPLICATIONS: [&str; 3] = [
-        "laboratory-auth",
-        "laboratory-products",
-        "laboratory-orders",
+        "microservices-auth",
+        "microservices-products",
+        "microservices-orders",
     ];
 
     running
@@ -995,8 +995,8 @@ fn dependency_failure_ratio_samples(
     observed_at: &[MetricSample],
     now_unix_ms: i64,
 ) -> Vec<DependencyFailureRatio> {
-    const APPLICATION: &str = "laboratory-orders";
-    const DEPENDENCY: &str = "laboratory-products";
+    const APPLICATION: &str = "microservices-orders";
+    const DEPENDENCY: &str = "microservices-products";
 
     ratios
         .iter()
@@ -1337,20 +1337,20 @@ mod tests {
     fn container_runtime_uses_observer_timestamp_and_only_exact_allowlisted_states() {
         let now = 1_700_000_000_000_i64;
         let running = parse_vector_response(
-            br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{"application":"laboratory-auth"},"value":[1700000000,"1"]},{"metric":{"application":"laboratory-products"},"value":[1700000000,"0"]},{"metric":{"application":"laboratory-orders"},"value":[1700000000,"0.5"]},{"metric":{"application":"aiops-app"},"value":[1700000000,"1"]}]}}"#,
+            br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{"application":"microservices-auth"},"value":[1700000000,"1"]},{"metric":{"application":"microservices-products"},"value":[1700000000,"0"]},{"metric":{"application":"microservices-orders"},"value":[1700000000,"0.5"]},{"metric":{"application":"aiops-app"},"value":[1700000000,"1"]}]}}"#,
         )
         .unwrap();
         let observed_at = parse_vector_response(
-            br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{"application":"laboratory-auth"},"value":[1700000000,"1699999999.250"]},{"metric":{"application":"laboratory-products"},"value":[1700000000,"1699999999.500"]},{"metric":{"application":"laboratory-orders"},"value":[1700000000,"1700000000"]},{"metric":{"application":"aiops-app"},"value":[1700000000,"1700000000"]}]}}"#,
+            br#"{"status":"success","data":{"resultType":"vector","result":[{"metric":{"application":"microservices-auth"},"value":[1700000000,"1699999999.250"]},{"metric":{"application":"microservices-products"},"value":[1700000000,"1699999999.500"]},{"metric":{"application":"microservices-orders"},"value":[1700000000,"1700000000"]},{"metric":{"application":"aiops-app"},"value":[1700000000,"1700000000"]}]}}"#,
         )
         .unwrap();
 
         let samples = container_runtime_samples(&running, &observed_at, now);
         assert_eq!(samples.len(), 2);
-        assert_eq!(samples[0].application, "laboratory-auth");
+        assert_eq!(samples[0].application, "microservices-auth");
         assert!(samples[0].running);
         assert_eq!(samples[0].observed_at_unix_ms, now - 750);
-        assert_eq!(samples[1].application, "laboratory-products");
+        assert_eq!(samples[1].application, "microservices-products");
         assert!(!samples[1].running);
         assert_eq!(samples[1].observed_at_unix_ms, now - 500);
     }
@@ -1365,10 +1365,10 @@ mod tests {
         };
         let samples = container_runtime_samples(
             &[
-                make("laboratory-auth", 1.0),
-                make("laboratory-products", 2.0),
+                make("microservices-auth", 1.0),
+                make("microservices-products", 2.0),
             ],
-            &[make("laboratory-orders", (now / 1_000) as f64)],
+            &[make("microservices-orders", (now / 1_000) as f64)],
             now,
         );
         assert!(samples.is_empty());
@@ -1395,7 +1395,7 @@ mod tests {
 
     #[test]
     fn parses_range_samples_and_aggregates_by_timestamp() {
-        let response = br#"{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"application":"aiops-app"},"values":[[1700000000,"1"],[1700000003,"2"]]},{"metric":{"application":"laboratory-auth"},"values":[[1700000000,"3"],[1700000003,"4"]]}]}}"#;
+        let response = br#"{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"application":"aiops-app"},"values":[[1700000000,"1"],[1700000003,"2"]]},{"metric":{"application":"microservices-auth"},"values":[[1700000000,"3"],[1700000003,"4"]]}]}}"#;
         let parsed = parse_range_response(response).expect("valid range");
         assert_eq!(parsed.len(), 2);
         let aggregated = aggregate_history(parsed, super::RangeAggregation::Sum);
@@ -1512,7 +1512,7 @@ mod tests {
             available: true,
             collected_at_unix_ms: Some(3_000),
             values: vec![super::ContainerRuntimeSample {
-                application: "laboratory-auth".to_owned(),
+                application: "microservices-auth".to_owned(),
                 observed_at_unix_ms: 0,
                 running: true,
             }],
@@ -1523,7 +1523,7 @@ mod tests {
             available: true,
             collected_at_unix_ms: Some(4_000),
             values: vec![super::ContainerRuntimeSample {
-                application: "laboratory-products".to_owned(),
+                application: "microservices-products".to_owned(),
                 observed_at_unix_ms: 1_000,
                 running: false,
             }],

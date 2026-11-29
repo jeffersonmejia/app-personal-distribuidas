@@ -4,10 +4,10 @@ const enabled = process.env.AIOPS_E2E_REAL_GRAPH === '1'
 const username = process.env.AIOPS_E2E_USERNAME
 const password = process.env.AIOPS_E2E_PASSWORD
 const apiBaseUrl = 'http://127.0.0.1:8080'
-const requiredLaboratoryServices = [
-  'laboratory-auth',
-  'laboratory-products',
-  'laboratory-orders',
+const requiredMicroservicesServices = [
+  'microservices-auth',
+  'microservices-products',
+  'microservices-orders',
 ] as const
 
 type ServiceNode = {
@@ -162,7 +162,7 @@ test('authenticated services view shows fresh lab metrics and the configured Ord
 
     const services = new Map(topology.nodes.map((service) => [service.id, service]))
     const now = Date.now()
-    for (const serviceId of requiredLaboratoryServices) {
+    for (const serviceId of requiredMicroservicesServices) {
       const service = services.get(serviceId)
       expect(service, `API must include ${serviceId}`).toBeDefined()
       expect(service!.kind).toBe('SERVICE')
@@ -177,8 +177,8 @@ test('authenticated services view shows fresh lab metrics and the configured Ord
       expectRatio(service!.jvmHeapUsageRatio, `${serviceId} JVM heap`)
     }
 
-    const orders = services.get('laboratory-orders')!
-    const products = services.get('laboratory-products')!
+    const orders = services.get('microservices-orders')!
+    const products = services.get('microservices-products')!
     expect(topology.edges).toContainEqual({
       source: orders.id,
       target: products.id,

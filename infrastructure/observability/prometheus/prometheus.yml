@@ -13,17 +13,17 @@ scrape_configs:
     static_configs:
       - targets: [127.0.0.1:8080]
 
-  - job_name: laboratory-auth
+  - job_name: microservices-auth
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: [127.0.0.1:18081]
 
-  - job_name: laboratory-products
+  - job_name: microservices-products
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: [127.0.0.1:18082]
 
-  - job_name: laboratory-orders
+  - job_name: microservices-orders
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: [127.0.0.1:18083]

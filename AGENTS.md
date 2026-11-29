@@ -12,7 +12,7 @@
 
 ## <img src="https://api.iconify.design/lucide/target.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Mission and boundaries
 
-This repository is a monorepo for HealOps, a platform for observing and diagnosing distributed systems, and a controlled laboratory of authentication, product, and order services. It also contains local infrastructure and an optional ML workload.
+This repository is a monorepo for HealOps, a platform for observing and diagnosing distributed systems, and a controlled group of microservices for authentication, products, and orders. It also contains local infrastructure and an optional ML workload.
 
 Keep changes within the component that owns them. Before changing a boundary, API, database contract, or technology, read the relevant README, manifest, and nearby implementation. Preserve compatibility between services and clients unless the task explicitly calls for a contract change.
 
@@ -21,19 +21,19 @@ Keep changes within the component that owns them. Before changing a boundary, AP
 | <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps backend | `apps/healops/server/` | Rust API, agents, and backend services |
 | <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps client | `apps/healops/client/` | React web client |
 | <img src="https://api.iconify.design/lucide/file-code-2.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps contracts | `apps/healops/contracts/` | Shared API and event contracts |
-| <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory Auth | `apps/workloads/laboratory/auth/` | Quarkus authentication service |
-| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory Products and Orders | `apps/workloads/laboratory/products/`, `apps/workloads/laboratory/orders/` | Spring Boot services |
-| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Laboratory client | `apps/workloads/laboratory/client/` | React web client |
-| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/model/` | Model training and evaluation |
+| <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Auth | `apps/workloads/microservices/auth/` | Quarkus authentication service |
+| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Products and Orders | `apps/workloads/microservices/products/`, `apps/workloads/microservices/orders/` | Spring Boot services |
+| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices client | `apps/workloads/microservices/client/` | React web client |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/ml/` | Model training and evaluation |
 | <img src="https://api.iconify.design/lucide/server.svg?color=%230078D4" width="20" height="20" alt=""> | Local infrastructure | `compose.yaml`, `infrastructure/` | Separate PostgreSQL databases and observability configuration |
-| <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Scripts and quality checks | `scripts/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
+| <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Local CLI and quality checks | `tools/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
 
 ```mermaid
 flowchart LR
     Telemetry[Services and telemetry] --> HealOps[HealOps: observe and diagnose]
     HealOps --> Operator[Operator reviews evidence]
     Operator --> Action[Authorized recovery]
-    Lab[Laboratory: Auth, Products, Orders] --> Databases[(Separate PostgreSQL databases)]
+    Lab[Microservices: Auth, Products, Orders] --> Databases[(Separate PostgreSQL databases)]
     Infra[Infrastructure and observability] -. supports .-> HealOps
     Infra -. supports .-> Lab
     Model[Optional ML workload] -. when requested .-> HealOps
@@ -48,11 +48,11 @@ Use the repository manifests and lockfiles as the source of truth. The following
 | | Component | Project requirement |
 |:-:| --- | --- |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust backend | Stable Rust, MSRV 1.88; Axum 0.8.9 |
-| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Laboratory Auth | Java 25; Quarkus 3.40.1.2 |
-| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Laboratory Products and Orders | Java 25; Spring Boot 4.1.2 |
+| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Microservices Auth | Java 25; Quarkus 3.40.1.2 |
+| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Microservices Products and Orders | Java 25; Spring Boot 4.1.2 |
 | <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | Web clients | React 19.3.1, TypeScript 7.0.2, Vite 8.3.8, pnpm 12.18.0 |
-| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | Persistence | PostgreSQL `18.7-bookworm`; separate HealOps and laboratory instances |
-| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | ML workload | Python `>=3.11,<3.14`; dependencies are managed in `apps/workloads/model/` |
+| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | Persistence | PostgreSQL `18.7-bookworm`; separate HealOps and microservices instances |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | ML workload | Python `>=3.11,<3.14`; dependencies are managed in `apps/workloads/ml/` |
 
 Check the component's manifest and lockfile before relying on or changing a version. Do not upgrade dependencies or introduce a new runtime without a task need.
 
@@ -71,13 +71,13 @@ Check the component's manifest and lockfile before relying on or changing a vers
   | Rust (`apps/healops/server/`) | `cargo fmt --all -- --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` |
   | Java (`apps/`) | `./mvnw --batch-mode --no-transfer-progress test` (PowerShell: `./mvnw.cmd -B -DskipTests package` for a package build) |
   | Either web client directory | `pnpm lint`; `pnpm test`; `pnpm build` |
-  | ML (`apps/workloads/model/`) | `uv sync --locked`; in PowerShell set `$env:PYTHONPATH = "src"`, then run `uv run --locked python -m unittest discover -s tests -v` |
+  | ML (`apps/workloads/ml/`) | `uv sync --locked`; in PowerShell set `$env:PYTHONPATH = "src"`, then run `uv run --locked python -m unittest discover -s tests -v` |
 
 - Use `rg` and `rg --files` for repository searches. For short reads, use `rg -n` or bounded `Get-Content`; use `Get-Content -Raw` only when the full file is needed. Use `apply_patch` for localized edits, then inspect the diff.
 
 ## <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Git and GitHub workflow
 
-- Create commits only through `python scripts/git/commit.py` from the repository root, without arguments. Stage only files belonging to the intended commit. The tool displays the change context, validates the Conventional Commit message with Commitlint, and asks before committing staged files.
+- Create commits only through `dev-tools git commit` from the repository root. Stage only files belonging to the intended commit. The CLI displays the change context, validates the Conventional Commit message with Commitlint, and asks before committing staged files.
 - Do not bypass this flow with direct `git commit` or skipped hooks. Do not create a commit for documentation changes unless the user asks.
 - Use Conventional Commit messages, such as `docs: clarify local startup steps` or `fix(auth): validate token expiry`.
 - Always push project commits to `origin/dev`. The default branch is `main`; the `dev` workflow opens or updates the promotion pull request. Commitlint and quality workflows target pull requests to `main` and `dev`.
@@ -89,8 +89,39 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - Use concise, verifiable prose. Do not include credentials, local secrets, or machine-specific values that are likely to become stale.
 - Use installed skills as focused guidance alongside repository instructions, code, manifests, and lockfiles; repository sources remain authoritative. Confirm each skill is available in the active session, read its `SKILL.md` and any referenced resources before applying it, and do not install skills unless the user asks. Use only the skills relevant to the current task.
 - For Rust work in `apps/healops/server/`, start with `rust-router`; follow its routing guidance to any more specific Rust skill needed for ownership, async, errors, performance, or domain design.
-- For Java services, use `quarkus-update` for `apps/workloads/laboratory/auth/` and `java-springboot` for `apps/workloads/laboratory/products/` and `apps/workloads/laboratory/orders/`.
+- For Java services, use `quarkus-update` for `apps/workloads/microservices/auth/` and `java-springboot` for `apps/workloads/microservices/products/` and `apps/workloads/microservices/orders/`.
 - For web client work, use `vercel-react-best-practices` for React performance and component patterns, `typescript-advanced-types` for complex type design, and `vite` for Vite configuration or behavior.
 - For infrastructure and delivery work, use `docker-compose-patterns` for Compose changes, `prometheus-configuration` or `grafana-dashboards` for observability, and `github-actions-templates` for workflow changes.
 - For the optional model workload, use `ml-pipeline-workflow` for end-to-end ML pipelines and `python-testing-patterns` for Python tests. Do not run the workload unless the user requests it.
 - For edits to `README.md`, `docs/`, or agent guides including this file, use `professional-documentation`: inspect authoritative repository sources first, write concise and verifiable GitHub Markdown, and check changed links, headings, commands, and diagrams where applicable. Do not add unsupported claims or duplicate existing guidance.
+
+## Herramientas CLI Locales (dev-tools)
+
+Build from the repository root with `cargo build --manifest-path tools/Cargo.toml --release`. The binary is `tools/target/release/dev-tools.exe` on Windows (or `tools/target/release/dev-tools` on Unix). Add `tools/target/release` to `PATH` to invoke `dev-tools` from any directory. Run `dev-tools --help` or `dev-tools <command> --help` for current help.
+
+**Strict rule:** Use `dev-tools <subcommand>` as the first option for every repository task covered below. Do not run the corresponding standalone Python/PowerShell scripts or replace them with long manual command sequences.
+
+| Command | Arguments | Example |
+| --- | --- | --- |
+| `bootstrap init` | None; creates `.env`, local credentials, and the RSA key pair; refuses to overwrite existing setup. | `dev-tools bootstrap init` |
+| `bootstrap init-microservices` | None; creates only missing Microservices credentials. | `dev-tools bootstrap init-microservices` |
+| `bootstrap jwt-keygen` | Optional `--private-key PATH`, `--public-key PATH`. | `dev-tools bootstrap jwt-keygen` |
+| `git commit` | Interactive; validates and confirms staged files, commits, then pushes to `origin/dev`. | `dev-tools git commit` |
+| `git sync` | Requires a clean working tree on `dev`; fetches, rebases onto `origin/dev`, and pushes. | `dev-tools git sync` |
+| `platform start` | Optional `--readiness-timeout SECONDS` (default 300). | `dev-tools platform start --readiness-timeout 300` |
+| `healops start-java`, `healops start-rust` | None. | `dev-tools healops start-rust` |
+| `microservices start SERVICE` | `SERVICE`: `auth`, `products`, or `orders`; optional `--postgres-port PORT`. | `dev-tools microservices start products` |
+| `microservices build` | Optional `--wsl-distribution NAME` (default `Ubuntu`). | `dev-tools microservices build` |
+| `microservices deploy` | Optional `--wsl-distribution NAME`, `--postgres-port PORT`, `--container-suffix SUFFIX`, `--port-forward-state PATH`, `--enable-evaluation-faults`. | `dev-tools microservices deploy --postgres-port 55436` |
+| `microservices ports ACTION` | `ACTION`: `ensure` or `remove`; `--state-path PATH` required; optional `--wsl-distribution NAME`, `--container-suffix SUFFIX`. | `dev-tools microservices ports ensure --state-path apps/workloads/ml/runs/temp/ports.json` |
+| `observability prometheus` | Required `--executable PATH`; optional `--aiops-port PORT` (8080). | `dev-tools observability prometheus --executable C:\tools\prometheus.exe` |
+| `observability grafana` | Required `--executable PATH`; optional `--port PORT` (3000), `--prometheus-url URL`. | `dev-tools observability grafana --executable C:\tools\grafana\bin\grafana.exe` |
+| `quality contracts` | None. | `dev-tools quality contracts` |
+| `quality stage003` | Optional `--viewport desktop|mobile|both`, `--scenario events|signals|network`, `--include-accessibility`, `--prometheus-executable PATH`. | `dev-tools quality stage003 --viewport desktop` |
+| `quality fault-checks` | Optional `--wsl-distribution NAME` (Ubuntu), `--scenario all|container-stop|latency|http-5xx|dependency|cpu-pressure`. | `dev-tools quality fault-checks --scenario all` |
+| `ml colab auth` | Optional `--login` (interactive Google ADC login). | `dev-tools ml colab auth` |
+| `ml colab run` | Optional `--session NAME` (`ml`), `--run-id ID`, `--create-session`, `--gpu T4|L4|G4|H100|A100`, `--high-mem`. | `dev-tools ml colab run --session ml --run-id openrca2-run1` |
+| `ml colab status` | Required `--run-id ID`. | `dev-tools ml colab status --run-id openrca2-run1` |
+| `ml colab resume` | Required `--run-id ID`; optional `--no-log-export`; never starts training again. | `dev-tools ml colab resume --run-id openrca2-run1` |
+
+Global option: `--repo PATH` selects this repository checkout when running outside it.

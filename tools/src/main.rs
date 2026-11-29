@@ -1,0 +1,371 @@
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+mod bootstrap;
+mod colab;
+mod git_tools;
+mod observability;
+mod operations;
+mod rootless;
+mod stage003;
+mod util;
+
+#[derive(Parser)]
+#[command(name = "dev-tools", version, about = "Project utility toolbox")]
+struct Cli {
+    #[arg(long, global = true, value_name = "PATH")]
+    repo: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    Bootstrap(BootstrapCommand),
+    Git(GitCommand),
+    Platform(PlatformCommand),
+    Healops(HealopsCommand),
+    Microservices(MicroservicesCommand),
+    Observability(ObservabilityCommand),
+    Quality(QualityCommand),
+    Ml(MlCommand),
+}
+
+#[derive(Args)]
+struct BootstrapCommand {
+    #[command(subcommand)]
+    command: BootstrapAction,
+}
+
+#[derive(Subcommand)]
+enum BootstrapAction {
+    Init,
+    InitMicroservices,
+    JwtKeygen {
+        #[arg(long, default_value = ".secrets/microservices-auth-private-key.pem")]
+        private_key: PathBuf,
+        #[arg(long, default_value = ".secrets/microservices-auth-public-key.pem")]
+        public_key: PathBuf,
+    },
+}
+
+#[derive(Args)]
+struct GitCommand {
+    #[command(subcommand)]
+    command: GitAction,
+}
+
+#[derive(Subcommand)]
+enum GitAction {
+    Commit,
+    Sync,
+}
+
+#[derive(Args)]
+struct PlatformCommand {
+    #[command(subcommand)]
+    command: PlatformAction,
+}
+
+#[derive(Subcommand)]
+enum PlatformAction {
+    Start {
+        #[arg(long, default_value_t = 300)]
+        readiness_timeout: u64,
+    },
+}
+
+#[derive(Args)]
+struct HealopsCommand {
+    #[command(subcommand)]
+    command: HealopsAction,
+}
+
+#[derive(Subcommand)]
+enum HealopsAction {
+    StartJava,
+    StartRust,
+}
+
+#[derive(Args)]
+struct MicroservicesCommand {
+    #[command(subcommand)]
+    command: MicroservicesAction,
+}
+
+#[derive(Subcommand)]
+enum MicroservicesAction {
+    Start {
+        #[arg(value_enum)]
+        service: Service,
+        #[arg(long, default_value_t = 0)]
+        postgres_port: u16,
+    },
+    Build {
+        #[arg(long, default_value = "Ubuntu")]
+        wsl_distribution: String,
+    },
+    Deploy(DeployArgs),
+    Ports(PortsArgs),
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Service {
+    Auth,
+    Products,
+    Orders,
+}
+
+#[derive(Args)]
+struct DeployArgs {
+    #[arg(long, default_value = "Ubuntu")]
+    wsl_distribution: String,
+    #[arg(long, default_value_t = 55436, value_parser = clap::value_parser!(u16).range(1024..=65535))]
+    postgres_port: u16,
+    #[arg(long, default_value = "")]
+    container_suffix: String,
+    #[arg(long)]
+    port_forward_state: Option<PathBuf>,
+    #[arg(long)]
+    enable_evaluation_faults: bool,
+}
+
+#[derive(Args)]
+struct PortsArgs {
+    #[arg(value_enum)]
+    action: PortAction,
+    #[arg(long, default_value = "Ubuntu")]
+    wsl_distribution: String,
+    #[arg(long)]
+    state_path: PathBuf,
+    #[arg(long, default_value = "")]
+    container_suffix: String,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PortAction {
+    Ensure,
+    Remove,
+}
+
+#[derive(Args)]
+struct ObservabilityCommand {
+    #[command(subcommand)]
+    command: ObservabilityAction,
+}
+
+#[derive(Subcommand)]
+enum ObservabilityAction {
+    Prometheus {
+        #[arg(long)]
+        executable: PathBuf,
+        #[arg(long, default_value_t = 8080)]
+        aiops_port: u16,
+    },
+    Grafana {
+        #[arg(long)]
+        executable: PathBuf,
+        #[arg(long, default_value_t = 3000)]
+        port: u16,
+        #[arg(long, default_value = "http://127.0.0.1:9090")]
+        prometheus_url: String,
+    },
+}
+
+#[derive(Args)]
+struct QualityCommand {
+    #[command(subcommand)]
+    command: QualityAction,
+}
+
+#[derive(Subcommand)]
+enum QualityAction {
+    Contracts,
+    Stage003 {
+        #[arg(long, value_enum, default_value_t = Viewport::Desktop)]
+        viewport: Viewport,
+        #[arg(long, value_enum, default_value_t = Scenario::Events)]
+        scenario: Scenario,
+        #[arg(long)]
+        include_accessibility: bool,
+        #[arg(long)]
+        prometheus_executable: Option<PathBuf>,
+    },
+    FaultChecks {
+        #[arg(long, default_value = "Ubuntu")]
+        wsl_distribution: String,
+        #[arg(long, value_enum, default_value_t = FaultScenario::All)]
+        scenario: FaultScenario,
+    },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Viewport {
+    Desktop,
+    Mobile,
+    Both,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Scenario {
+    Events,
+    Signals,
+    Network,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum FaultScenario {
+    All,
+    ContainerStop,
+    Latency,
+    Http5xx,
+    Dependency,
+    CpuPressure,
+}
+
+#[derive(Args)]
+struct MlCommand {
+    #[command(subcommand)]
+    command: MlAction,
+}
+
+#[derive(Subcommand)]
+enum MlAction {
+    Colab(ColabCommand),
+}
+
+#[derive(Args)]
+struct ColabCommand {
+    #[command(subcommand)]
+    command: ColabAction,
+}
+
+#[derive(Subcommand)]
+enum ColabAction {
+    Auth {
+        #[arg(long)]
+        login: bool,
+    },
+    Run {
+        #[arg(long, default_value = "ml")]
+        session: String,
+        #[arg(long)]
+        run_id: Option<String>,
+        #[arg(long)]
+        create_session: bool,
+        #[arg(long, value_parser = ["T4", "L4", "G4", "H100", "A100"])]
+        gpu: Option<String>,
+        #[arg(long)]
+        high_mem: bool,
+    },
+    Status {
+        #[arg(long)]
+        run_id: String,
+    },
+    Resume {
+        #[arg(long)]
+        run_id: String,
+        #[arg(long)]
+        no_log_export: bool,
+    },
+}
+
+fn main() {
+    if let Err(error) = run(Cli::parse()) {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
+    let repo = util::repository_root(cli.repo)?;
+    match cli.command {
+        Command::Bootstrap(command) => match command.command {
+            BootstrapAction::Init => bootstrap::initialize(&repo)?,
+            BootstrapAction::InitMicroservices => bootstrap::initialize_microservices(&repo)?,
+            BootstrapAction::JwtKeygen {
+                private_key,
+                public_key,
+            } => bootstrap::generate_keypair(&repo, &private_key, &public_key)?,
+        },
+        Command::Git(command) => match command.command {
+            GitAction::Commit => git_tools::commit(&repo)?,
+            GitAction::Sync => git_tools::sync(&repo)?,
+        },
+        Command::Platform(command) => match command.command {
+            PlatformAction::Start { readiness_timeout } => {
+                operations::start_platform(&repo, readiness_timeout)?
+            }
+        },
+        Command::Healops(command) => match command.command {
+            HealopsAction::StartJava => operations::start_healops(&repo, false)?,
+            HealopsAction::StartRust => operations::start_healops(&repo, true)?,
+        },
+        Command::Microservices(command) => match command.command {
+            MicroservicesAction::Start {
+                service,
+                postgres_port,
+            } => operations::start_microservice(&repo, service, postgres_port)?,
+            MicroservicesAction::Build { wsl_distribution } => {
+                operations::build_microservices(&repo, &wsl_distribution)?
+            }
+            MicroservicesAction::Deploy(args) => operations::deploy_microservices(&repo, args)?,
+            MicroservicesAction::Ports(args) => rootless::manage_ports(&repo, args)?,
+        },
+        Command::Observability(command) => match command.command {
+            ObservabilityAction::Prometheus {
+                executable,
+                aiops_port,
+            } => observability::start_prometheus(&repo, &executable, aiops_port)?,
+            ObservabilityAction::Grafana {
+                executable,
+                port,
+                prometheus_url,
+            } => observability::start_grafana(&repo, &executable, port, &prometheus_url)?,
+        },
+        Command::Quality(command) => match command.command {
+            QualityAction::Contracts => operations::validate_contracts(&repo)?,
+            QualityAction::Stage003 {
+                viewport,
+                scenario,
+                include_accessibility,
+                prometheus_executable,
+            } => stage003::run(
+                &repo,
+                viewport,
+                scenario,
+                include_accessibility,
+                prometheus_executable.as_deref(),
+            )?,
+            QualityAction::FaultChecks {
+                wsl_distribution,
+                scenario,
+            } => operations::fault_checks(&repo, &wsl_distribution, scenario)?,
+        },
+        Command::Ml(command) => match command.command {
+            MlAction::Colab(command) => match command.command {
+                ColabAction::Auth { login } => colab::auth(login)?,
+                ColabAction::Run {
+                    session,
+                    run_id,
+                    create_session,
+                    gpu,
+                    high_mem,
+                } => colab::run(
+                    &repo,
+                    &session,
+                    run_id.as_deref(),
+                    create_session,
+                    gpu.as_deref(),
+                    high_mem,
+                )?,
+                ColabAction::Status { run_id } => colab::status(&repo, &run_id, false, false)?,
+                ColabAction::Resume {
+                    run_id,
+                    no_log_export,
+                } => colab::status(&repo, &run_id, true, no_log_export)?,
+            },
+        },
+    }
+    Ok(())
+}

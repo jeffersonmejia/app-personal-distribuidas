@@ -291,14 +291,14 @@ pub fn max_metric(
 
 pub fn default_topology_edges() -> Vec<ServiceEdge> {
     [
-        ("laboratory-orders", "laboratory-products", "CALLS"),
+        ("microservices-orders", "microservices-products", "CALLS"),
         ("aiops-app", "aiops_db", "PERSISTS_TO"),
-        ("laboratory-auth", "auth_db", "PERSISTS_TO"),
-        ("laboratory-products", "products_db", "PERSISTS_TO"),
-        ("laboratory-orders", "orders_db", "PERSISTS_TO"),
-        ("aiops-app", "laboratory-auth", "SCRAPES"),
-        ("aiops-app", "laboratory-products", "SCRAPES"),
-        ("aiops-app", "laboratory-orders", "SCRAPES"),
+        ("microservices-auth", "auth_db", "PERSISTS_TO"),
+        ("microservices-products", "products_db", "PERSISTS_TO"),
+        ("microservices-orders", "orders_db", "PERSISTS_TO"),
+        ("aiops-app", "microservices-auth", "SCRAPES"),
+        ("aiops-app", "microservices-products", "SCRAPES"),
+        ("aiops-app", "microservices-orders", "SCRAPES"),
     ]
     .into_iter()
     .map(|(source, target, relation)| ServiceEdge::new(source, target, relation))
@@ -308,9 +308,9 @@ pub fn default_topology_edges() -> Vec<ServiceEdge> {
 pub fn default_service_nodes() -> Vec<ServiceNode> {
     [
         ("aiops-app", "AIOps", "APPLICATION"),
-        ("laboratory-auth", "Auth", "SERVICE"),
-        ("laboratory-products", "Productos", "SERVICE"),
-        ("laboratory-orders", "Pedidos", "SERVICE"),
+        ("microservices-auth", "Auth", "SERVICE"),
+        ("microservices-products", "Productos", "SERVICE"),
+        ("microservices-orders", "Pedidos", "SERVICE"),
         ("aiops_db", "AIOps PostgreSQL", "DATABASE"),
         ("auth_db", "Auth PostgreSQL", "DATABASE"),
         ("products_db", "Productos PostgreSQL", "DATABASE"),

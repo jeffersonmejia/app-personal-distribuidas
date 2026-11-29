@@ -25,21 +25,21 @@ import org.springframework.stereotype.Service;
 public class TelemetryCollector {
 
     private static final String APPLICATIONS =
-            "aiops-app|laboratory-auth|laboratory-products|laboratory-orders";
+            "aiops-app|microservices-auth|microservices-products|microservices-orders";
     private static final List<NodeDefinition> NODES = List.of(
             new NodeDefinition("aiops-app", "AIOps", "APPLICATION", "aiops-app"),
-            new NodeDefinition("laboratory-auth", "Auth", "SERVICE", "laboratory-auth"),
-            new NodeDefinition("laboratory-products", "Productos", "SERVICE", "laboratory-products"),
-            new NodeDefinition("laboratory-orders", "Pedidos", "SERVICE", "laboratory-orders"));
+            new NodeDefinition("microservices-auth", "Auth", "SERVICE", "microservices-auth"),
+            new NodeDefinition("microservices-products", "Productos", "SERVICE", "microservices-products"),
+            new NodeDefinition("microservices-orders", "Pedidos", "SERVICE", "microservices-orders"));
     private static final List<ServiceEdge> EDGES = List.of(
-            new ServiceEdge("laboratory-orders", "laboratory-products", "CALLS"),
+            new ServiceEdge("microservices-orders", "microservices-products", "CALLS"),
             new ServiceEdge("aiops-app", "aiops_db", "PERSISTS_TO"),
-            new ServiceEdge("laboratory-auth", "auth_db", "PERSISTS_TO"),
-            new ServiceEdge("laboratory-products", "products_db", "PERSISTS_TO"),
-            new ServiceEdge("laboratory-orders", "orders_db", "PERSISTS_TO"),
-            new ServiceEdge("aiops-app", "laboratory-auth", "SCRAPES"),
-            new ServiceEdge("aiops-app", "laboratory-products", "SCRAPES"),
-            new ServiceEdge("aiops-app", "laboratory-orders", "SCRAPES"));
+            new ServiceEdge("microservices-auth", "auth_db", "PERSISTS_TO"),
+            new ServiceEdge("microservices-products", "products_db", "PERSISTS_TO"),
+            new ServiceEdge("microservices-orders", "orders_db", "PERSISTS_TO"),
+            new ServiceEdge("aiops-app", "microservices-auth", "SCRAPES"),
+            new ServiceEdge("aiops-app", "microservices-products", "SCRAPES"),
+            new ServiceEdge("aiops-app", "microservices-orders", "SCRAPES"));
     private static final List<NodeDefinition> DATABASES = List.of(
             new NodeDefinition("aiops_db", "AIOps PostgreSQL", "DATABASE", null),
             new NodeDefinition("auth_db", "Auth PostgreSQL", "DATABASE", null),

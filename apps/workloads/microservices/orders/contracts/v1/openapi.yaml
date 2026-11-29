@@ -1,0 +1,413 @@
+openapi: 3.1.1
+info:
+  title: Microservices Orders API
+  version: 1.0.0
+  description: >-
+    Creates an order from products verified by the Microservices Products service and provides
+    the authenticated user's own order history. Product prices and names are snapshotted at creation.
+servers:
+  - url: http://127.0.0.1:18083
+    description: Local development; bind to loopback.
+security:
+  - accessToken: []
+tags:
+  - name: orders
+    description: Authenticated order creation and personal history.
+paths:
+  /api/v1/orders:
+    post:
+      operationId: createOrder
+      tags: [orders]
+      summary: Creates an order after validating every product with Microservices Products.
+      description: >-
+        The service validates all product IDs before committing an order. If Microservices Products
+        is unavailable or any requested product cannot be used, no order is persisted. Repeating
+        the same request with the same idempotency key returns the original order; reusing that
+        key with a different request returns 409.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order created and persisted.
+          headers:
+            Location:
+              description: URI of the new order.
+              schema:
+                type: string
+                format: uri-reference
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Idempotency-Replayed:
+              description: True when this response returns the result of a previous request.
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '200':
+          description: An identical request with this idempotency key already created the order.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+                const: true
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProductUnavailable'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableOrder'
+        '503':
+          $ref: '#/components/responses/ProductsUnavailable'
+    get:
+      operationId: listOwnOrders
+      tags: [orders]
+      summary: Lists the authenticated user's orders in newest-first order.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Page of the authenticated user's orders.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/orders/{orderId}:
+    get:
+      operationId: getOwnOrder
+      tags: [orders]
+      summary: Gets one order owned by the authenticated user.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order details.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+  /actuator/health:
+    get:
+      operationId: getOrdersHealth
+      tags: [orders]
+      summary: Checks process and configured dependency health.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Service health information.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          description: A configured health indicator is unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /actuator/health/readiness:
+    get:
+      operationId: getOrdersReadiness
+      tags: [orders]
+      summary: Checks whether the service can accept requests.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Service is ready to accept requests.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          description: Service is not ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /actuator/prometheus:
+    get:
+      operationId: scrapeOrdersMetrics
+      tags: [orders]
+      summary: Scrapes service metrics in Prometheus text format.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Prometheus metrics.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        RS256 JWT issued by Microservices Auth and verified locally with its configured public key.
+        The `uid` claim identifies the owner. Tokens have no active revocation channel and remain
+        valid until their 15-minute expiry.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key, reused unchanged for retries of the same request.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+  headers:
+    CorrelationId:
+      description: Request correlation UUID.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    ApiProblem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+      required: [title, status, code, correlationId]
+      additionalProperties: true
+    CreateOrderRequest:
+      type: object
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CreateOrderItem'
+      required: [items]
+      additionalProperties: false
+    CreateOrderItem:
+      type: object
+      properties:
+        productId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+      required: [productId, quantity]
+      additionalProperties: false
+    OrderItem:
+      type: object
+      properties:
+        productId:
+          type: string
+          format: uuid
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        unitPrice:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,7})\.[0-9]{2}$'
+        lineTotal:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,11})\.[0-9]{2}$'
+        currency:
+          type: string
+          const: USD
+      required: [productId, sku, name, quantity, unitPrice, lineTotal, currency]
+      additionalProperties: false
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: CREATED
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        totalAmount:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,13})\.[0-9]{2}$'
+        currency:
+          type: string
+          const: USD
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, userId, status, items, totalAmount, currency, createdAt]
+      additionalProperties: false
+    OrderPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          minimum: 0
+          format: int64
+        totalPages:
+          type: integer
+          minimum: 0
+      required: [items, page, size, totalElements, totalPages]
+      additionalProperties: false
+  responses:
+    BadRequest:
+      description: Invalid request or pagination parameters.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    OrderNotFound:
+      description: The order does not exist or is not owned by the authenticated user.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    ProductUnavailable:
+      description: Product does not exist or is inactive in Microservices Products.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    IdempotencyConflict:
+      description: Idempotency key was already used with a different request body.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    UnprocessableOrder:
+      description: The requested order items cannot be accepted.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'
+    ProductsUnavailable:
+      description: Microservices Products is unavailable; no order is persisted.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ApiProblem'

@@ -39,9 +39,10 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 3. [Technology stack](#technology-stack)
 4. [Prerequisites](#prerequisites)
 5. [Quick start](#quick-start)
-6. [ML workload](#ml-workload)
-7. [Documentation](#documentation)
-8. [Quality](#quality)
+6. [Utilities CLI](#utilities-cli)
+7. [ML workload](#ml-workload)
+8. [Documentation](#documentation)
+9. [Quality](#quality)
 
 ---
 
@@ -102,7 +103,7 @@ flowchart LR
 | <img src="https://api.iconify.design/lucide/monitor.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/client/` | Microservices web client. |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/ml/` | ML model training and evaluation. |
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
-| <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `scripts/` | Bootstrap, startup, quality, and model support scripts. |
+| <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `tools/` | Rust `dev-tools` CLI for bootstrap, startup, quality, Git, observability, and ML operations. |
 | <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="20" height="20" alt=""> | `quality/` | Integration and performance checks, plus SonarQube resources. |
 
 ---
@@ -129,8 +130,8 @@ flowchart LR
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust | Backend (HealOps) | Platform API and backend services. |
 | <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java | Backend (microservices) | Auth (Quarkus), Products and Orders (Spring Boot). |
 | <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | SQL | Databases (HealOps and microservices) | PostgreSQL schemas, migrations, and database scripts. |
-| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | Python | ML (HealOps) | Model training, evaluation, artifact validation, and ML orchestration. |
-| <img src="https://api.iconify.design/simple-icons/powershell.svg?color=%235391FE" width="20" height="20" alt=""> | PowerShell | Tooling (local operations) | Windows startup, bootstrap, and operational scripts. |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | Python | ML (HealOps) | Model training, evaluation, and artifact validation. |
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust | Tooling | The `dev-tools` local operations CLI. |
 
 ---
 
@@ -139,7 +140,8 @@ flowchart LR
 
 | | Requirement | Needed for |
 |:-:|---|---|
-| <img src="https://api.iconify.design/lucide/app-window.svg?color=%230078D4" width="20" height="20" alt=""> | Windows 11 with PowerShell | Startup and operational scripts |
+| <img src="https://api.iconify.design/lucide/app-window.svg?color=%230078D4" width="20" height="20" alt=""> | Windows 11 | Local operations CLI |
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Stable Rust and Cargo | Build the `dev-tools` CLI |
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | Docker Desktop (running) | Local infrastructure |
 | <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java 25 | Building the Java services |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Stable Rust | HealOps backend |
@@ -153,10 +155,26 @@ flowchart LR
 
 ### <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 1: Initialize local configuration
 
+Build the Rust CLI once from the repository root:
+
+```powershell
+cargo build --manifest-path tools/Cargo.toml --release
+```
+
+The executable is `tools/target/release/dev-tools.exe`. To add its directory to your user `PATH` in PowerShell:
+
+```powershell
+$bin = (Resolve-Path .\tools\target\release).Path
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (($path -split ';') -notcontains $bin) {
+    [Environment]::SetEnvironmentVariable('Path', (@($path, $bin) -join ';'), 'User')
+}
+```
+
 From the repository root, create `.env` and local secrets. Do this **once** on a new installation:
 
 ```powershell
-.\scripts\bootstrap\Initialize-LocalSecrets.ps1
+dev-tools bootstrap init
 ```
 
 > [!IMPORTANT]
@@ -167,10 +185,10 @@ From the repository root, create `.env` and local secrets. Do this **once** on a
 Start the microservices and HealOps together:
 
 ```powershell
-.\scripts\platform\Start-Platform.ps1
+dev-tools platform start
 ```
 
-You can also start an individual component with the scripts under `scripts/healops/`, `scripts/microservices/`, or `scripts/observability/`.
+Run `dev-tools --help` for all commands. Examples: `dev-tools microservices start products`, `dev-tools observability prometheus --executable <path>`, and `dev-tools quality contracts`.
 
 ### <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the web clients
 
@@ -209,6 +227,23 @@ Set-Location apps
 
 ---
 
+<a id="utilities-cli"></a>
+## <img src="https://api.iconify.design/lucide/terminal-square.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Utilities CLI
+
+The repository's local utility commands are consolidated in the Rust project at [`tools/`](tools/). Build it with `cargo build --manifest-path tools/Cargo.toml --release`, then run `dev-tools --help` for command syntax. Add `tools/target/release` to your Windows user `PATH` to use `dev-tools` from the repository root or elsewhere.
+
+```powershell
+dev-tools bootstrap init
+dev-tools platform start
+dev-tools microservices start auth
+dev-tools observability prometheus --executable <path>
+dev-tools quality contracts
+```
+
+The complete command reference and the rule for repository utility tasks are in [`AGENTS.md`](AGENTS.md).
+
+---
+
 <a id="ml-workload"></a>
 ## <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
 
@@ -241,7 +276,7 @@ The p90 uses the nearest-rank method. Both figures include checks and review in 
 
 <!-- LEAD_TIME_START -->
 
-[![Dev-to-main promotion time p50](https://img.shields.io/badge/dev%20to%20main-p50%205m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev) [![Dev-to-main promotion time p90](https://img.shields.io/badge/dev%20to%20main-p90%2012m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)
+[![Dev-to-main promotion time p50](https://img.shields.io/badge/dev%20to%20main-p50%205m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev) [![Dev-to-main promotion time p90](https://img.shields.io/badge/dev%20to%20main-p90%209m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)
 
 <!-- LEAD_TIME_END -->
 

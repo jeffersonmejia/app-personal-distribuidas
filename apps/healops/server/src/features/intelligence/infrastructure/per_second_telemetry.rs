@@ -31,10 +31,10 @@ const HEAP_MAX: &str = "aiops_jvm_heap_max_bytes";
 const HIKARI_ACTIVE: &str = "hikaricp_connections_active";
 const HIKARI_MAX: &str = "hikaricp_connections_max";
 const DEPENDENCY_REQUESTS: &str = "aiops_dependency_requests_total";
-const ORDERS: &str = "laboratory-orders";
-const PRODUCTS: &str = "laboratory-products";
+const ORDERS: &str = "microservices-orders";
+const PRODUCTS: &str = "microservices-products";
 // Five seconds retains raw samples for caller-selected buckets; it is not an aggregation.
-const RAW_ORDERS_QUERY: &str = r#"{__name__=~"aiops_model_http_request_duration_seconds_count|aiops_model_http_request_duration_seconds_bucket|aiops_model_http_requests_total|process_cpu_usage|system_memory_usage_ratio|system_memory_cgroup_limited|aiops_jvm_heap_used_bytes|aiops_jvm_heap_max_bytes|hikaricp_connections_active|hikaricp_connections_max|aiops_dependency_requests_total",application="laboratory-orders"}[5s]"#;
+const RAW_ORDERS_QUERY: &str = r#"{__name__=~"aiops_model_http_request_duration_seconds_count|aiops_model_http_request_duration_seconds_bucket|aiops_model_http_requests_total|process_cpu_usage|system_memory_usage_ratio|system_memory_cgroup_limited|aiops_jvm_heap_used_bytes|aiops_jvm_heap_max_bytes|hikaricp_connections_active|hikaricp_connections_max|aiops_dependency_requests_total",application="microservices-orders"}[5s]"#;
 
 const METRIC_NAMES: [&str; 11] = [
     MODEL_HTTP_DURATION_COUNT,
@@ -327,7 +327,7 @@ pub fn build_orders_bundle_for_second(
     service.jvm_heap_usage_ratio = Some(heap_ratio);
     service
         .validate()
-        .map_err(|_| PerSecondTelemetryError::InvalidGauge("laboratory-orders"))?;
+        .map_err(|_| PerSecondTelemetryError::InvalidGauge("microservices-orders"))?;
 
     Ok(PerSecondTelemetryBundle {
         service,
@@ -981,8 +981,8 @@ mod tests {
     fn metric_name(name: &str) -> BTreeMap<String, String> {
         BTreeMap::from([
             ("__name__".to_owned(), name.to_owned()),
-            ("application".to_owned(), "laboratory-orders".to_owned()),
-            ("job".to_owned(), "laboratory-orders".to_owned()),
+            ("application".to_owned(), "microservices-orders".to_owned()),
+            ("job".to_owned(), "microservices-orders".to_owned()),
             ("instance".to_owned(), "127.0.0.1:18083".to_owned()),
         ])
     }
@@ -1026,7 +1026,7 @@ mod tests {
             series(
                 DEPENDENCY_REQUESTS,
                 BTreeMap::from([
-                    ("dependency".to_owned(), "laboratory-products".to_owned()),
+                    ("dependency".to_owned(), "microservices-products".to_owned()),
                     ("outcome".to_owned(), "success".to_owned()),
                 ]),
                 100.0,
@@ -1035,7 +1035,7 @@ mod tests {
             series(
                 DEPENDENCY_REQUESTS,
                 BTreeMap::from([
-                    ("dependency".to_owned(), "laboratory-products".to_owned()),
+                    ("dependency".to_owned(), "microservices-products".to_owned()),
                     ("outcome".to_owned(), "failure".to_owned()),
                 ]),
                 5.0,
@@ -1132,7 +1132,7 @@ mod tests {
         assert_eq!(series[0].samples[0].timestamp_seconds, START);
         assert_eq!(series[0].samples[1].timestamp_seconds, END);
 
-        let invalid = br#"{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"process_cpu_usage","application":"laboratory-orders","job":"laboratory-orders","instance":"127.0.0.1:18083"},"values":[[1700000000,"NaN"]]}]}}"#;
+        let invalid = br#"{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"process_cpu_usage","application":"microservices-orders","job":"microservices-orders","instance":"127.0.0.1:18083"},"values":[[1700000000,"NaN"]]}]}}"#;
         assert_eq!(
             parse_prometheus_matrix(invalid),
             Err(PerSecondTelemetryError::InvalidResponse)

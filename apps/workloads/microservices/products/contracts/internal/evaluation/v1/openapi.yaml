@@ -1,0 +1,106 @@
+openapi: 3.1.1
+info:
+  title: Microservices Products Evaluation Fault API
+  version: 1.0.0
+  description: >-
+    Internal evaluation-only controls. The controller exists only with the evaluation Spring profile and
+    LAB_PRODUCTS_FAULT_INJECTION_ENABLED=true. Calls must originate from loopback inside the service container
+    and include the mounted evaluation key. Never expose or proxy this endpoint from the browser client.
+servers:
+  - url: http://127.0.0.1:18082/internal/evaluation/v1
+    description: Loopback inside the Microservices Products container; invoke through docker exec.
+security:
+  - EvaluationKey: []
+paths:
+  /faults:
+    post:
+      operationId: activateProductEvaluationFault
+      summary: Activates one bounded catalog response fault.
+      parameters:
+        - name: X-Lab-Evaluation-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 32
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FaultRequest'
+      responses:
+        '200':
+          description: Fault activated until expiresAt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          description: Caller is not loopback or evaluation key is invalid.
+        '404':
+          description: Evaluation profile is disabled.
+    delete:
+      operationId: clearProductEvaluationFault
+      summary: Clears the active catalog response fault.
+      parameters:
+        - name: X-Lab-Evaluation-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 32
+            maxLength: 128
+      responses:
+        '200':
+          description: Active fault cleared.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultState'
+        '403':
+          description: Caller is not loopback or evaluation key is invalid.
+        '404':
+          description: Evaluation profile is disabled.
+components:
+  securitySchemes:
+    EvaluationKey:
+      type: apiKey
+      in: header
+      name: X-Lab-Evaluation-Key
+      description: Secret value mounted read-only inside the Products container.
+  schemas:
+    FaultRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, durationMillis]
+      properties:
+        mode:
+          type: string
+          enum: [LATENCY, HTTP_5XX, CPU_PRESSURE]
+        durationMillis:
+          type: integer
+          minimum: 100
+          maximum: 5000
+    FaultState:
+      type: object
+      additionalProperties: false
+      required: [mode, expiresAt]
+      properties:
+        mode:
+          type: string
+          enum: [NONE, LATENCY, HTTP_5XX, CPU_PRESSURE]
+        expiresAt:
+          type: string
+          format: date-time
+  responses:
+    Problem:
+      description: Invalid request.
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            additionalProperties: true

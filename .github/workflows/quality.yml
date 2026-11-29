@@ -26,6 +26,9 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Run Rust tests
         run: cargo test
+      - name: Run dev-tools tests
+        working-directory: .
+        run: cargo test --manifest-path tools/Cargo.toml
 
   java:
     name: Java quality
@@ -37,7 +40,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Run laboratory Maven tests
+      - name: Run microservices Maven tests
         working-directory: apps
         run: bash ./mvnw --batch-mode --no-transfer-progress test
 
@@ -50,8 +53,8 @@ jobs:
         include:
           - name: HealOps
             directory: apps/healops/client
-          - name: Laboratory
-            directory: apps/workloads/laboratory/client
+          - name: Microservices
+            directory: apps/workloads/microservices/client
     defaults:
       run:
         working-directory: ${{ matrix.directory }}
@@ -81,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: apps/workloads/model
+        working-directory: apps/workloads/ml
     steps:
       - uses: actions/checkout@v7
       - name: Set up Python

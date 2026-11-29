@@ -43,7 +43,7 @@ function incident(detail: Partial<IncidentDetail> = {}): IncidentDetail {
   return {
     id: '3c984873-2a0d-4f35-a1f5-33ea0d3e0327',
     correlationId: '99fc6eb8-5f3c-49fb-9db9-ae882bb58381',
-    serviceId: 'laboratory-orders',
+    serviceId: 'microservices-orders',
     severity: 'CRITICAL',
     status: 'DETECTADO',
     title: 'Pedidos no responde',
@@ -51,7 +51,7 @@ function incident(detail: Partial<IncidentDetail> = {}): IncidentDetail {
     lastObservedAt: '2026-11-24T10:00:00Z',
     probableCause: null,
     confidence: null,
-    affectedServices: ['laboratory-orders'],
+    affectedServices: ['microservices-orders'],
     timeline: [],
     ...detail,
   }

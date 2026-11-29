@@ -1,6 +1,6 @@
 # Incident WebSocket contract v1
 
-The Rust AIOps backend in `apps/aiops/server` owns and publishes this contract for the React dashboard. Spring Boot remains limited to the laboratory services.
+The Rust AIOps backend in `apps/aiops/server` owns and publishes this contract for the React dashboard. Spring Boot remains limited to the microservices.
 
 - WebSocket path: `/api/v1/events/incidents` on the authenticated AIOps origin.
 - The client first obtains a single-use ticket from `POST /api/v1/events/tickets` with its in-memory access JWT and CSRF header.
