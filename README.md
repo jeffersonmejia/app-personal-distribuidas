@@ -6,7 +6,7 @@
 
 ### Autonomous Distributed Systems Diagnosis and Recovery Platform
 
-Observe distributed systems, review incidents, and support diagnosis, backed by a controlled laboratory of authentication, product, and order services.
+Observe distributed systems, review incidents, and support diagnosis, backed by a controlled group of microservices for authentication, products, and orders.
 
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Axum](https://img.shields.io/badge/Axum-0.8.9-CE412B?logo=rust&logoColor=white)](https://github.com/tokio-rs/axum)
@@ -53,11 +53,11 @@ This monorepo contains two independent functional areas, plus an optional ML wor
 | | Area | Description |
 |:-:|---|---|
 | <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | **HealOps** | Rust backend and React client for observing services, reviewing incidents, and supporting diagnosis. |
-| <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%230078D4" width="20" height="20" alt=""> | **Laboratory** | Auth (Quarkus), Products and Orders (Spring Boot), and a React client. A controlled environment for validating authentication, the product catalog, and order flows. |
+| <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%230078D4" width="20" height="20" alt=""> | **Microservices** | Auth (Quarkus), Products and Orders (Spring Boot), and a React client. A controlled environment for validating authentication, the product catalog, and order flows. |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | **ML workload** | Model training and evaluation. Runs **only when requested** and is not part of the normal startup. |
 
 > [!NOTE]
-> HealOps and laboratory databases are kept **separate**, and the ML workload is fully independent of the platform startup.
+> HealOps and Microservices use **separate databases**, and the ML workload is fully independent of platform startup.
 
 ---
 
@@ -71,11 +71,11 @@ flowchart LR
         HS --> HDB[(HealOps DB<br/>PostgreSQL)]
     end
 
-    subgraph Laboratory
-        LC[Laboratory Client<br/>React] --> AUTH[Auth<br/>Quarkus]
+    subgraph Microservices
+        LC[Microservices Client<br/>React] --> AUTH[Auth<br/>Quarkus]
         LC --> PROD[Products<br/>Spring Boot]
         LC --> ORD[Orders<br/>Spring Boot]
-        AUTH --> LDB[(Laboratory DB<br/>PostgreSQL)]
+        AUTH --> LDB[(Microservices DB<br/>PostgreSQL)]
         PROD --> LDB
         ORD --> LDB
     end
@@ -84,7 +84,7 @@ flowchart LR
         PROM[Prometheus] --> GRAF[Grafana]
     end
 
-    PROM -.->|observes| Laboratory
+    PROM -.->|observes| Microservices
     PROM -.->|observes| HS
 ```
 
@@ -96,11 +96,11 @@ flowchart LR
 | <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | `apps/healops/client/` | HealOps web interface in React. |
 | <img src="https://api.iconify.design/lucide/file-text.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/contracts/` | Shared HealOps contracts, including OpenAPI and events. |
 | <img src="https://api.iconify.design/lucide/archive.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/legacy/` | Previous Spring backend retained as a reference. |
-| <img src="https://api.iconify.design/lucide/lock.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/auth/` | Laboratory identity service (Quarkus). |
-| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/products/` | Products service (Spring Boot). |
-| <img src="https://api.iconify.design/lucide/receipt.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/orders/` | Orders service (Spring Boot). |
-| <img src="https://api.iconify.design/lucide/monitor.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/client/` | Laboratory web client. |
-| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/model/` | ML model training and evaluation. |
+| <img src="https://api.iconify.design/lucide/lock.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/auth/` | Microservices identity service (Quarkus). |
+| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/products/` | Products service (Spring Boot). |
+| <img src="https://api.iconify.design/lucide/receipt.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/orders/` | Orders service (Spring Boot). |
+| <img src="https://api.iconify.design/lucide/monitor.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/client/` | Microservices web client. |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/ml/` | ML model training and evaluation. |
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
 | <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `scripts/` | Bootstrap, startup, quality, and model support scripts. |
 | <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="20" height="20" alt=""> | `quality/` | Integration and performance checks, plus SonarQube resources. |
@@ -113,10 +113,10 @@ flowchart LR
 | | Component | Main technologies |
 |:-:|---|---|
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | **HealOps** | Stable Rust (MSRV 1.88), Axum 0.8.9, React 19, TypeScript 7, Vite 8 |
-| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | **Laboratory** | Java 25, Quarkus 3.40.1.2 (Auth), Spring Boot 4.1.2 (Products and Orders) |
-| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | **Persistence** | PostgreSQL 18.7, with separate databases for HealOps and the laboratory |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | **Microservices** | Java 25, Quarkus 3.40.1.2 (Auth), Spring Boot 4.1.2 (Products and Orders) |
+| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | **Persistence** | PostgreSQL 18.7, with separate databases for HealOps and the microservices |
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | **Local infrastructure** | Docker Compose, Prometheus, Grafana |
-| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | **ML workload** | Python `>=3.11,<3.14`; environment and dependencies in `apps/workloads/model/` |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | **ML workload** | Python `>=3.11,<3.14`; environment and dependencies in `apps/workloads/ml/` |
 
 > [!TIP]
 > Exact dependency versions are recorded in each component's lockfiles and build manifests.
@@ -125,10 +125,10 @@ flowchart LR
 
 | | Language | Area | Usage |
 |:-:|---|---|---|
-| <img src="https://api.iconify.design/simple-icons/typescript.svg?color=%233178C6" width="20" height="20" alt=""> | TypeScript | Frontend (HealOps and laboratory) | React web clients. |
+| <img src="https://api.iconify.design/simple-icons/typescript.svg?color=%233178C6" width="20" height="20" alt=""> | TypeScript | Frontend (HealOps and microservices) | React web clients. |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust | Backend (HealOps) | Platform API and backend services. |
-| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java | Backend (laboratory) | Auth (Quarkus), Products and Orders (Spring Boot). |
-| <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | SQL | Databases (HealOps and laboratory) | PostgreSQL schemas, migrations, and database scripts. |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java | Backend (microservices) | Auth (Quarkus), Products and Orders (Spring Boot). |
+| <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | SQL | Databases (HealOps and microservices) | PostgreSQL schemas, migrations, and database scripts. |
 | <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | Python | ML (HealOps) | Model training, evaluation, artifact validation, and ML orchestration. |
 | <img src="https://api.iconify.design/simple-icons/powershell.svg?color=%235391FE" width="20" height="20" alt=""> | PowerShell | Tooling (local operations) | Windows startup, bootstrap, and operational scripts. |
 
@@ -164,13 +164,13 @@ From the repository root, create `.env` and local secrets. Do this **once** on a
 
 ### <img src="https://api.iconify.design/lucide/play.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 2: Start the platform
 
-Start the laboratory services and HealOps together:
+Start the microservices and HealOps together:
 
 ```powershell
 .\scripts\platform\Start-Platform.ps1
 ```
 
-You can also start an individual component with the scripts under `scripts/healops/`, `scripts/laboratory/`, or `scripts/observability/`.
+You can also start an individual component with the scripts under `scripts/healops/`, `scripts/microservices/`, or `scripts/observability/`.
 
 ### <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the web clients
 
@@ -188,10 +188,10 @@ pnpm dev
 </details>
 
 <details open>
-<summary><img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="18" height="18" align="center" alt=""> <strong>Laboratory client</strong></summary>
+<summary><img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="18" height="18" align="center" alt=""> <strong>Microservices client</strong></summary>
 
 ```powershell
-Set-Location apps\workloads\laboratory\client
+Set-Location apps\workloads\microservices\client
 pnpm install
 pnpm dev
 ```
@@ -212,12 +212,12 @@ Set-Location apps
 <a id="ml-workload"></a>
 ## <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
 
-Model training, evaluation, and validation code lives in `apps/workloads/model/`. Its project guide describes the OpenRCA and Colab workflow.
+Model training, evaluation, and validation code lives in `apps/workloads/ml/`. Its project guide describes the OpenRCA and Colab workflow.
 
 > [!NOTE]
 > Running the ML workload is **optional** and is not part of the normal platform startup.
 
-Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before running it.
+Read [`apps/workloads/ml/README.md`](apps/workloads/ml/README.md) before running it.
 
 ---
 
@@ -226,7 +226,7 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 
 | | Document | Description |
 |:-:|---|---|
-| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | [ML workload guide](apps/workloads/model/README.md) | Training, evaluation, and the OpenRCA/Colab workflow. |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | [ML workload guide](apps/workloads/ml/README.md) | Training, evaluation, and the OpenRCA/Colab workflow. |
 
 ---
 
@@ -235,13 +235,13 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 
 ### Dev-to-main lead time
 
-Median (p50) time that a `dev` → `main` pull request remains open, from creation to merge, across the 10 most recent merged promotion PRs:
+Time from creation to merge for the 10 most recent merged `dev` → `main` pull requests. The p50 is the median: half took this long or less. The p90 is the time within which 9 out of 10 promotions finished, showing the slower end of the usual experience:
 
-The median reduces the effect of outliers without discarding valid promotions. This measures the promotion cycle, including checks and review; it is not commit-to-production lead time.
+The p90 uses the nearest-rank method. Both figures include checks and review in the promotion cycle; they are not commit-to-production lead time.
 
 <!-- LEAD_TIME_START -->
 
-[![Dev-to-main promotion time, median](https://img.shields.io/badge/dev%20to%20main-p50%205m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)
+[![Dev-to-main promotion time p50](https://img.shields.io/badge/dev%20to%20main-p50%205m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev) [![Dev-to-main promotion time p90](https://img.shields.io/badge/dev%20to%20main-p90%2012m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev)
 
 <!-- LEAD_TIME_END -->
 
