@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: security-${{ github.event.pull_request.number || github.ref }}
@@ -34,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Scan project dependencies
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
