@@ -123,9 +123,10 @@ jobs:
           npx commitlint --from origin/main --to "$HEAD_SHA" --git-log-args="--no-merges" --verbose
           printf '%s\n' "$PR_TITLE" | npx commitlint --verbose
 
-      - name: Open or update the single main pull request and enable auto-merge
+      - name: Open or update the single main pull request
+        id: pull-request
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PR_AUTOMATION_TOKEN }}
           PR_TITLE: 'chore: automate quality-gated main integration'
           PR_BODY: |
             ## Summary
@@ -144,4 +145,10 @@ jobs:
           else
             gh pr edit "$pull_request_number" --title "$PR_TITLE" --body "$PR_BODY"
           fi
-          gh pr merge "$pull_request_number" --auto --squash
+          echo "number=$pull_request_number" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge after required checks pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.number }}
+        run: gh pr merge "$PR_NUMBER" --auto --squash
