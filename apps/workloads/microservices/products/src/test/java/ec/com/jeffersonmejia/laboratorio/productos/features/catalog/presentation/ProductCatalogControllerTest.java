@@ -45,6 +45,7 @@ class ProductCatalogControllerTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired JwtEncoder jwtEncoder;
+    @Autowired org.springframework.boot.health.registry.HealthContributorRegistry healthRegistry;
 
     @Test
     void authenticatedUserListsStablePagesOfExplicitTestData() throws Exception {
@@ -94,11 +95,18 @@ class ProductCatalogControllerTest {
     void missingOrInvalidBearerTokenIsRejected() throws Exception {
         mockMvc.perform(get("/api/v1/products"))
                 .andExpect(status().isUnauthorized())
+                .andExpect(header().exists("X-Correlation-Id"))
+                .andExpect(jsonPath("$.correlationId").isNotEmpty())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
 
         mockMvc.perform(get("/api/v1/products")
+                        .header("X-Correlation-Id", CORRELATION_ID)
                         .header("Authorization", "Bearer not-a-signed-jwt"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string("X-Correlation-Id", CORRELATION_ID))
+                .andExpect(jsonPath("$.correlationId").value(CORRELATION_ID))
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
 
     @Test
@@ -110,6 +118,25 @@ class ProductCatalogControllerTest {
         mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN));
+    }
+
+    @Test
+    void readinessTracksDatabaseAvailability() throws Exception {
+        var database = healthRegistry.unregisterContributor("db");
+        try {
+            healthRegistry.registerContributor("db",
+                    (org.springframework.boot.health.contributor.HealthIndicator) () ->
+                            org.springframework.boot.health.contributor.Health.down().build());
+            mockMvc.perform(get("/actuator/health/readiness"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.status").value("DOWN"));
+        } finally {
+            healthRegistry.unregisterContributor("db");
+            healthRegistry.registerContributor("db", database);
+        }
+        mockMvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
     }
 
     @Test

@@ -63,7 +63,11 @@ public class OrdersSecurityConfiguration {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt ->
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .authenticationEntryPoint((request, response, exception) -> problemWriter.write(
+                                request, response, 401, "Authentication required", "AUTHENTICATION_REQUIRED",
+                                "A valid microservices access token is required."))
+                        .jwt(jwt ->
                         jwt.jwtAuthenticationConverter(microservicesOrdersJwtAuthenticationConverter)))
                 .headers(headers -> headers
                         .contentSecurityPolicy(policy -> policy
