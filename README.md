@@ -104,7 +104,6 @@ flowchart LR
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
 | <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `scripts/` | Bootstrap, startup, quality, and model support scripts. |
 | <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="20" height="20" alt=""> | `quality/` | Integration and performance checks, plus SonarQube resources. |
-| <img src="https://api.iconify.design/lucide/book-open.svg?color=%230078D4" width="20" height="20" alt=""> | `docs/` | Architecture and project documentation. |
 
 ---
 
@@ -227,7 +226,6 @@ Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before r
 
 | | Document | Description |
 |:-:|---|---|
-| <img src="https://api.iconify.design/lucide/building-2.svg?color=%230078D4" width="20" height="20" alt=""> | [General architecture](docs/architecture.md) | Platform architecture overview. |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | [ML workload guide](apps/workloads/model/README.md) | Training, evaluation, and the OpenRCA/Colab workflow. |
 
 ---
