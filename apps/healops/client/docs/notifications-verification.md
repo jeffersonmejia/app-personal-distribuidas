@@ -16,9 +16,9 @@ Executed from `aiops/client` on 2026-11-22 (UTC):
 
 | Command | Result |
 | --- | --- |
-| `npm test -- --reporter=dot` | PASS — 5 test files, 12 tests, 0 failures |
-| `npm run build` | PASS — TypeScript and Vite production bundle; Vite reports an existing `use no memo` module-directive warning from `react-compiler-runtime` |
-| `npm run lint` | PASS — oxlint, no diagnostics |
+| `pnpm test -- --reporter=dot` | PASS — 5 test files, 12 tests, 0 failures |
+| `pnpm build` | PASS — TypeScript and Vite production bundle; Vite reports an existing `use no memo` module-directive warning from `react-compiler-runtime` |
+| `pnpm lint` | PASS — oxlint, no diagnostics |
 | `git diff --check` | PASS — no whitespace errors |
 
 The mocked client tests do not establish backend authentication, persistence, WebSocket handshake, or database behavior. Backend runtime/integration evidence remains a separate criterion.

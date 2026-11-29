@@ -1,6 +1,7 @@
 {
   "name": "app-personal-distribuidas-tools",
   "private": true,
+  "packageManager": "pnpm@12.18.0",
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0"

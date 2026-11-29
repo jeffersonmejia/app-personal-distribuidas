@@ -1,6 +1,7 @@
 {
   "name": "aiops-client-e2e",
   "private": true,
+  "packageManager": "pnpm@12.18.0",
   "type": "module",
   "scripts": {
     "test": "playwright test"

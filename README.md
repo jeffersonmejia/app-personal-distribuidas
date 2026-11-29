@@ -68,7 +68,7 @@ Exact dependency versions are recorded in each component's lockfiles and build m
 - Windows 11 with PowerShell and Docker Desktop running.
 - Java 25 to build the Java services.
 - Stable Rust for HealOps.
-- Node.js and npm for the web clients.
+- Node.js and pnpm for the web clients.
 - A compatible Python version only when working with the ML workload.
 
 ## 5. Set up and run the platform
@@ -89,14 +89,14 @@ You can also start an individual component with scripts under `scripts/healops/`
 
 ```powershell
 Set-Location apps\healops\client
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 ```powershell
 Set-Location apps\workloads\laboratory\client
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 Build the Java services with the Maven Wrapper from `apps/`:

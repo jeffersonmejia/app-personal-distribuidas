@@ -17,7 +17,7 @@ Push-Location $repositoryRoot
 try {
     foreach ($openApiPath in $openApiPaths) {
         Write-Output "Validating $openApiPath..."
-        npx --yes @redocly/cli@2.78.0 lint $openApiPath
+        pnpm dlx @redocly/cli@2.78.0 lint $openApiPath
         if ($LASTEXITCODE -ne 0) {
             throw "OpenAPI validation failed for '$openApiPath'."
         }

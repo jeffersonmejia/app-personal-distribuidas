@@ -30,7 +30,7 @@ Versions declared by the project or observed in the local environment. Requireme
 | React / React DOM | 19.3.1 | Web clients |
 | TypeScript | 7.0.2 | Web client typing |
 | Vite | 8.3.8 | Web development and bundling |
-| Node.js / npm | Local 24.20.0 / 11.19.0 | Web tooling and commit validation |
+| Node.js / pnpm | Local 24.20.0 / 12.18.0 | Web tooling and commit validation |
 | Python | Local 3.12.10; ML requires `>=3.11,<3.14` | Tools and models in `apps/workloads/model` |
 | Docker CLI | Local 29.8.0 | Database and workload containers |
 | Commitlint | 21.3.0 | Conventional Commit message validation |

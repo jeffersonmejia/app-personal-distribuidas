@@ -66,21 +66,16 @@ def run(command: list[str], *, capture: bool = False) -> subprocess.CompletedPro
         raise CommitToolError(f"Could not run {command[0]}: {error}") from error
 
 
-def npm_command(*arguments: str) -> list[str]:
-    node = shutil.which("node")
-    npm = shutil.which("npm")
-    if not node or not npm:
-        raise CommitToolError("Node.js/npm is required to run the root commitlint configuration.")
+def pnpm_command(*arguments: str) -> list[str]:
+    pnpm = shutil.which("pnpm")
+    if pnpm:
+        return [pnpm, *arguments]
 
-    npm_path = Path(npm)
-    candidates = [
-        npm_path.parent / "node_modules" / "npm" / "bin" / "npm-cli.js",
-        npm_path.resolve(),
-    ]
-    npm_cli = next((path for path in candidates if path.is_file() and path.suffix.lower() == ".js"), None)
-    if not npm_cli:
-        raise CommitToolError("Could not locate npm's JavaScript CLI next to the Node.js installation.")
-    return [node, str(npm_cli), *arguments]
+    corepack = shutil.which("corepack")
+    if corepack:
+        return [corepack, "pnpm", *arguments]
+
+    raise CommitToolError("pnpm (or Corepack to provide the pinned pnpm version) is required for commitlint.")
 
 
 def git(*arguments: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
@@ -213,9 +208,9 @@ def ensure_commitlint() -> None:
         return
 
     print(f"Installing root commitlint dependencies (@commitlint {COMMITLINT_VERSION})...")
-    npm_result = run(npm_command("ci", "--ignore-scripts", "--no-audit", "--no-fund"))
-    if npm_result.returncode != 0 or not local_cli.is_file():
-        raise CommitToolError("Could not install the root commitlint dependencies with npm ci.")
+    pnpm_result = run(pnpm_command("install", "--frozen-lockfile", "--ignore-scripts"))
+    if pnpm_result.returncode != 0 or not local_cli.is_file():
+        raise CommitToolError("Could not install the root commitlint dependencies with pnpm install.")
 
 
 def lint_message(message: str) -> Path:
@@ -233,7 +228,7 @@ def lint_message(message: str) -> Path:
         message_path = Path(message_file.name)
 
     try:
-        result = run(npm_command("exec", "--", "commitlint", "--edit", str(message_path)))
+        result = run(pnpm_command("exec", "commitlint", "--edit", str(message_path)))
     except CommitToolError:
         message_path.unlink(missing_ok=True)
         raise
