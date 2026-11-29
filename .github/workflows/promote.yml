@@ -1,0 +1,79 @@
+name: Promote dev
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: promote-dev
+  cancel-in-progress: true
+
+jobs:
+  pull-request:
+    name: Open main pull request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify dev is synchronized with main
+        id: sync
+        run: |
+          git fetch origin main dev
+          if ! git merge-base --is-ancestor origin/main origin/dev; then
+            echo "::error::dev is behind main. Merge main into dev, then push dev again."
+            exit 1
+          fi
+
+          if git diff --quiet origin/main origin/dev; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "dev and main have identical file trees. No pull request is needed."
+            exit 0
+          fi
+
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+
+      - name: Generate GitHub App installation token
+        if: steps.sync.outputs.has_changes == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Open or update the single main pull request
+        if: steps.sync.outputs.has_changes == 'true'
+        id: pull-request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_TITLE: 'chore: integrate dev into main'
+          PR_BODY: |
+            ## Summary
+            Integrates changes from `dev` into `main`.
+
+            ## Checks
+            GitHub Actions runs Commitlint and project quality checks on this pull request. Auto-merge waits for all required checks and branch protections.
+        run: |
+          pull_request_number="$(gh pr list --state open --base main --head dev --json number --jq '.[0].number // empty')"
+          if [[ -z "$pull_request_number" ]]; then
+            gh pr create --base main --head dev --title "$PR_TITLE" --body "$PR_BODY"
+            pull_request_number="$(gh pr list --state open --base main --head dev --json number --jq '.[0].number // empty')"
+          else
+            gh pr edit "$pull_request_number" --title "$PR_TITLE" --body "$PR_BODY"
+          fi
+          echo "number=$pull_request_number" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge after required checks pass
+        if: steps.sync.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.number }}
+        run: gh pr merge "$PR_NUMBER" --auto --squash

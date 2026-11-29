@@ -2,9 +2,7 @@ name: Commitlint
 
 on:
   pull_request:
-    branches: [main, development]
-  push:
-    branches: [main, development]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -33,24 +31,9 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Validate pull request title
-        if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: printf '%s\n' "$PR_TITLE" | pnpm exec commitlint --verbose
 
       - name: Validate every pull request commit
-        if: github.event_name == 'pull_request'
         run: pnpm exec commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --git-log-args="--no-merges" --verbose
-
-      - name: Validate commits pushed to branch
-        if: github.event_name == 'push'
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          if [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
-            git fetch origin main
-            pnpm exec commitlint --from origin/main --to "$HEAD_SHA" --git-log-args="--no-merges" --verbose
-          else
-            pnpm exec commitlint --from "$BEFORE_SHA" --to "$HEAD_SHA" --git-log-args="--no-merges" --verbose
-          fi

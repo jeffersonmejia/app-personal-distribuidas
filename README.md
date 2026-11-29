@@ -1,91 +1,184 @@
-# Autonomous Distributed Systems Diagnosis and Recovery Platform
+<div align="center">
 
-This monorepo contains **HealOps**, a platform for observing and diagnosing distributed systems, and a **laboratory** of authentication, product, and order services. It also includes an ML workload and the local infrastructure used to run and observe the services.
+<img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="72" height="72" alt="HealOps logo">
 
-## Contents
+# HealOps
 
-1. [Project overview](#1-project-overview)
-2. [Architecture and components](#2-architecture-and-components)
-3. [Technology stack](#3-technology-stack)
-4. [Local requirements](#4-local-requirements)
-5. [Set up and run the platform](#5-set-up-and-run-the-platform)
-6. [ML workload](#6-ml-workload)
-7. [Documentation](#7-documentation)
-8. [Quality](#8-quality)
+### Autonomous Distributed Systems Diagnosis and Recovery Platform
 
-## 1. Project overview
+Observe distributed systems, review incidents, and support diagnosis, backed by a controlled laboratory of authentication, product, and order services.
 
-The repository contains two independent functional areas:
+[![Rust](https://img.shields.io/badge/Rust-1.88%2B-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Axum](https://img.shields.io/badge/Axum-0.8.9-CE412B?logo=rust&logoColor=white)](https://github.com/tokio-rs/axum)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+[![Java](https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Quarkus](https://img.shields.io/badge/Quarkus-3.40.1.2-4695EB?logo=quarkus&logoColor=white)](https://quarkus.io/)
+[![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.7-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
+[![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 
-- **HealOps:** Rust backend and React client for observing services, reviewing incidents, and supporting diagnosis.
-- **Laboratory:** Auth (Quarkus), Products, and Orders (Spring Boot), plus a React client. It provides a controlled environment for validating authentication, the product catalog, and order flows.
+[Overview](#overview) &nbsp;|&nbsp;
+[Architecture](#architecture) &nbsp;|&nbsp;
+[Quick start](#quick-start) &nbsp;|&nbsp;
+[ML workload](#ml-workload) &nbsp;|&nbsp;
+[Documentation](#documentation) &nbsp;|&nbsp;
+[Quality](#quality)
 
-The ML workload is separate and runs only when requested. HealOps and laboratory databases are also kept separate.
+</div>
 
-## 2. Architecture and components
+---
 
-| Path | Responsibility |
-|---|---|
-| `apps/healops/server/` | HealOps API and services in Rust. |
-| `apps/healops/client/` | HealOps web interface in React. |
-| `apps/healops/contracts/` | Shared HealOps contracts, including OpenAPI and events. |
-| `apps/healops/legacy/` | Previous Spring backend retained as a reference. |
-| `apps/workloads/laboratory/auth/` | Laboratory identity service in Quarkus. |
-| `apps/workloads/laboratory/products/` | Products service in Spring Boot. |
-| `apps/workloads/laboratory/orders/` | Orders service in Spring Boot. |
-| `apps/workloads/laboratory/client/` | Laboratory web client. |
-| `apps/workloads/model/` | ML model training and evaluation. |
-| `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
-| `scripts/` | Bootstrap, startup, quality, and model support scripts. |
-| `quality/` | Integration and performance checks, plus SonarQube resources. |
-| `docs/` | Architecture and project documentation. |
+<a id="table-of-contents"></a>
+## <img src="https://api.iconify.design/lucide/list.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Table of contents
 
-## 3. Technology stack
+1. [Overview](#overview)
+2. [Architecture](#architecture)
+3. [Technology stack](#technology-stack)
+4. [Prerequisites](#prerequisites)
+5. [Quick start](#quick-start)
+6. [ML workload](#ml-workload)
+7. [Documentation](#documentation)
+8. [Quality](#quality)
 
-| Component | Main technologies |
-|---|---|
-| HealOps | Stable Rust (MSRV 1.88), Axum 0.8.9, React 19, TypeScript 7, Vite 8. |
-| Laboratory | Java 25, Quarkus 3.40.1.2 for Auth, Spring Boot 4.1.2 for Products and Orders. |
-| Persistence | PostgreSQL 18.7; separate databases for HealOps and the laboratory. |
-| Local infrastructure | Docker Compose, Prometheus, and Grafana. |
-| ML workload | Python `>=3.11,<3.14`; environment and dependencies in `apps/workloads/model/`. |
+---
 
-Exact dependency versions are recorded in each component's lockfiles and build manifests.
+<a id="overview"></a>
+## <img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Overview
+
+This monorepo contains two independent functional areas, plus an optional ML workload and the local infrastructure used to run and observe everything.
+
+| | Area | Description |
+|:-:|---|---|
+| <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | **HealOps** | Rust backend and React client for observing services, reviewing incidents, and supporting diagnosis. |
+| <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%230078D4" width="20" height="20" alt=""> | **Laboratory** | Auth (Quarkus), Products and Orders (Spring Boot), and a React client. A controlled environment for validating authentication, the product catalog, and order flows. |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | **ML workload** | Model training and evaluation. Runs **only when requested** and is not part of the normal startup. |
+
+> [!NOTE]
+> HealOps and laboratory databases are kept **separate**, and the ML workload is fully independent of the platform startup.
+
+---
+
+<a id="architecture"></a>
+## <img src="https://api.iconify.design/lucide/network.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Architecture
+
+```mermaid
+flowchart LR
+    subgraph HealOps
+        HC[HealOps Client<br/>React] --> HS[HealOps Server<br/>Rust, Axum]
+        HS --> HDB[(HealOps DB<br/>PostgreSQL)]
+    end
+
+    subgraph Laboratory
+        LC[Laboratory Client<br/>React] --> AUTH[Auth<br/>Quarkus]
+        LC --> PROD[Products<br/>Spring Boot]
+        LC --> ORD[Orders<br/>Spring Boot]
+        AUTH --> LDB[(Laboratory DB<br/>PostgreSQL)]
+        PROD --> LDB
+        ORD --> LDB
+    end
+
+    subgraph Observability
+        PROM[Prometheus] --> GRAF[Grafana]
+    end
+
+    PROM -.->|observes| Laboratory
+    PROM -.->|observes| HS
+```
+
+### Repository layout
+
+| | Path | Responsibility |
+|:-:|---|---|
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | `apps/healops/server/` | HealOps API and services in Rust. |
+| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | `apps/healops/client/` | HealOps web interface in React. |
+| <img src="https://api.iconify.design/lucide/file-text.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/contracts/` | Shared HealOps contracts, including OpenAPI and events. |
+| <img src="https://api.iconify.design/lucide/archive.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/legacy/` | Previous Spring backend retained as a reference. |
+| <img src="https://api.iconify.design/lucide/lock.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/auth/` | Laboratory identity service (Quarkus). |
+| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/products/` | Products service (Spring Boot). |
+| <img src="https://api.iconify.design/lucide/receipt.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/orders/` | Orders service (Spring Boot). |
+| <img src="https://api.iconify.design/lucide/monitor.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/laboratory/client/` | Laboratory web client. |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/model/` | ML model training and evaluation. |
+| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
+| <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `scripts/` | Bootstrap, startup, quality, and model support scripts. |
+| <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="20" height="20" alt=""> | `quality/` | Integration and performance checks, plus SonarQube resources. |
+| <img src="https://api.iconify.design/lucide/book-open.svg?color=%230078D4" width="20" height="20" alt=""> | `docs/` | Architecture and project documentation. |
+
+---
+
+<a id="technology-stack"></a>
+## <img src="https://api.iconify.design/lucide/layers.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Technology stack
+
+| | Component | Main technologies |
+|:-:|---|---|
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | **HealOps** | Stable Rust (MSRV 1.88), Axum 0.8.9, React 19, TypeScript 7, Vite 8 |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | **Laboratory** | Java 25, Quarkus 3.40.1.2 (Auth), Spring Boot 4.1.2 (Products and Orders) |
+| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | **Persistence** | PostgreSQL 18.7, with separate databases for HealOps and the laboratory |
+| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | **Local infrastructure** | Docker Compose, Prometheus, Grafana |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | **ML workload** | Python `>=3.11,<3.14`; environment and dependencies in `apps/workloads/model/` |
+
+> [!TIP]
+> Exact dependency versions are recorded in each component's lockfiles and build manifests.
 
 ### Languages by area
 
-| Language | Area | Usage |
-|---|---|---|
-| TypeScript | Frontend — HealOps and laboratory | React web clients. |
-| Rust | Backend — HealOps | Platform API and backend services. |
-| Java | Backend — laboratory | Auth (Quarkus), Products, and Orders (Spring Boot). |
-| SQL | Databases — HealOps and laboratory | PostgreSQL schemas, migrations, and database scripts. |
-| Python | ML — HealOps | Model training, evaluation, artifact validation, and ML orchestration. |
-| PowerShell | Tooling — local operations | Windows startup, bootstrap, and operational scripts. |
+| | Language | Area | Usage |
+|:-:|---|---|---|
+| <img src="https://api.iconify.design/simple-icons/typescript.svg?color=%233178C6" width="20" height="20" alt=""> | TypeScript | Frontend (HealOps and laboratory) | React web clients. |
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust | Backend (HealOps) | Platform API and backend services. |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java | Backend (laboratory) | Auth (Quarkus), Products and Orders (Spring Boot). |
+| <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | SQL | Databases (HealOps and laboratory) | PostgreSQL schemas, migrations, and database scripts. |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | Python | ML (HealOps) | Model training, evaluation, artifact validation, and ML orchestration. |
+| <img src="https://api.iconify.design/simple-icons/powershell.svg?color=%235391FE" width="20" height="20" alt=""> | PowerShell | Tooling (local operations) | Windows startup, bootstrap, and operational scripts. |
 
-## 4. Local requirements
+---
 
-- Windows 11 with PowerShell and Docker Desktop running.
-- Java 25 to build the Java services.
-- Stable Rust for HealOps.
-- Node.js and pnpm for the web clients.
-- A compatible Python version only when working with the ML workload.
+<a id="prerequisites"></a>
+## <img src="https://api.iconify.design/lucide/list-checks.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Prerequisites
 
-## 5. Set up and run the platform
+| | Requirement | Needed for |
+|:-:|---|---|
+| <img src="https://api.iconify.design/lucide/app-window.svg?color=%230078D4" width="20" height="20" alt=""> | Windows 11 with PowerShell | Startup and operational scripts |
+| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | Docker Desktop (running) | Local infrastructure |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java 25 | Building the Java services |
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Stable Rust | HealOps backend |
+| <img src="https://api.iconify.design/simple-icons/nodedotjs.svg?color=%235FA04E" width="20" height="20" alt=""> | Node.js and pnpm | Web clients |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | A compatible Python version | ML workload only (optional) |
 
-From the repository root, initialize `.env` and local secrets once on a new installation:
+---
+
+<a id="quick-start"></a>
+## <img src="https://api.iconify.design/lucide/rocket.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quick start
+
+### <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 1: Initialize local configuration
+
+From the repository root, create `.env` and local secrets. Do this **once** on a new installation:
 
 ```powershell
 .\scripts\bootstrap\Initialize-LocalSecrets.ps1
 ```
 
-The initializer stops if the configuration or secrets already exist. Keep them to retain access to local databases. Start the laboratory services and HealOps with:
+> [!IMPORTANT]
+> The initializer stops if the configuration or secrets already exist. Keep them to retain access to your local databases.
+
+### <img src="https://api.iconify.design/lucide/play.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 2: Start the platform
+
+Start the laboratory services and HealOps together:
 
 ```powershell
 .\scripts\platform\Start-Platform.ps1
 ```
 
-You can also start an individual component with scripts under `scripts/healops/`, `scripts/laboratory/`, or `scripts/observability/`. Develop each web client from its own directory:
+You can also start an individual component with the scripts under `scripts/healops/`, `scripts/laboratory/`, or `scripts/observability/`.
+
+### <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the web clients
+
+Each client is developed from its own directory.
+
+<details open>
+<summary><img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="18" height="18" align="center" alt=""> <strong>HealOps client</strong></summary>
 
 ```powershell
 Set-Location apps\healops\client
@@ -93,37 +186,71 @@ pnpm install
 pnpm dev
 ```
 
+</details>
+
+<details open>
+<summary><img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="18" height="18" align="center" alt=""> <strong>Laboratory client</strong></summary>
+
 ```powershell
 Set-Location apps\workloads\laboratory\client
 pnpm install
 pnpm dev
 ```
 
-Build the Java services with the Maven Wrapper from `apps/`:
+</details>
+
+### <img src="https://api.iconify.design/lucide/hammer.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 4: Build the Java services
+
+Use the Maven Wrapper from `apps/`:
 
 ```powershell
 Set-Location apps
 .\mvnw.cmd -B -DskipTests package
 ```
 
-## 6. ML workload
+---
 
-Model training, evaluation, and validation code is in `apps/workloads/model/`. Its project guide describes the OpenRCA and Colab workflow. Running the ML workload is optional and is not part of the normal platform startup.
+<a id="ml-workload"></a>
+## <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
+
+Model training, evaluation, and validation code lives in `apps/workloads/model/`. Its project guide describes the OpenRCA and Colab workflow.
+
+> [!NOTE]
+> Running the ML workload is **optional** and is not part of the normal platform startup.
 
 Read [`apps/workloads/model/README.md`](apps/workloads/model/README.md) before running it.
 
-## 7. Documentation
+---
 
-- [General architecture](docs/arquitectura/plataforma.md)
-- [ML workload guide](apps/workloads/model/README.md)
+<a id="documentation"></a>
+## <img src="https://api.iconify.design/lucide/book-open.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Documentation
 
-## 8. Quality
+| | Document | Description |
+|:-:|---|---|
+| <img src="https://api.iconify.design/lucide/building-2.svg?color=%230078D4" width="20" height="20" alt=""> | [General architecture](docs/architecture.md) | Platform architecture overview. |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | [ML workload guide](apps/workloads/model/README.md) | Training, evaluation, and the OpenRCA/Colab workflow. |
 
-GitHub Actions and SonarQube serve different, complementary purposes:
+---
 
-| Tool | Purpose | Current status |
-|---|---|---|
-| GitHub Actions | Runs change-oriented checks: Rust formatting, Clippy and tests; Java tests; frontend lint, tests and builds; and ML model tests. | Defined in `.github/workflows/quality.yml` for pull requests and pushes to `main` and `development`. GitHub branch protection must require these job checks before they block a merge. |
-| SonarQube | Provides centralized static analysis and tracks code health indicators such as bugs, vulnerabilities, code smells, duplication and imported coverage. | `quality/sonarqube/` is currently a placeholder; scanner configuration and an analysis workflow are not set up yet. |
+<a id="quality"></a>
+## <img src="https://api.iconify.design/lucide/shield-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quality
 
-In short, GitHub Actions checks whether a change passes its automated build and test steps. SonarQube adds a project-level view of maintainability and code risks over time. SonarQube can consume coverage reports produced by tests, but it does not replace those tests or create coverage by itself.
+GitHub Actions and SonarQube serve different, complementary purposes.
+
+| | Tool | Purpose | Current status |
+|:-:|---|---|---|
+| <img src="https://api.iconify.design/simple-icons/githubactions.svg?color=%232088FF" width="20" height="20" alt=""> | **GitHub Actions** | Runs change-oriented checks: Rust formatting, Clippy and tests; Java tests; frontend lint, tests and builds; and ML model tests. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Defined in `.github/workflows/quality.yml` for pull requests targeting `main` and `development`. |
+| <img src="https://api.iconify.design/lucide/bug.svg?color=%230078D4" width="20" height="20" alt=""> | **SonarQube** | Centralized static analysis that tracks bugs, vulnerabilities, code smells, duplication, and imported coverage. | ![Pending](https://img.shields.io/badge/status-not_set_up-DBAB09) `quality/sonarqube/` is a placeholder; scanner configuration and an analysis workflow are not set up yet. |
+
+> [!WARNING]
+> GitHub branch protection must require the job checks from `quality.yml` before they can block a merge.
+
+**In short:** GitHub Actions verifies that a change passes its automated build and test steps. SonarQube adds a project-level view of maintainability and code risk over time. It can consume coverage reports produced by tests, but it does not replace those tests or create coverage by itself.
+
+---
+
+<div align="center">
+
+Built with Rust, Java, React, and Python.
+
+</div>
