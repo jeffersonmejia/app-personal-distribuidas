@@ -1,6 +1,8 @@
 use std::io;
 
 pub mod development_diagnosis;
+mod containers;
+mod local_user;
 mod hybrid_diagnosis;
 pub mod migrations;
 #[cfg(feature = "agent-grpc")]

@@ -5,7 +5,7 @@ import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
 import { getApiErrorMessage } from './shared/ui/ResourceMessage'
 
-const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then((module) => ({ default: module.OverviewPage })))
+const OverviewPage = lazy(() => import('./features/dashboard/ContainerDashboard').then((module) => ({ default: module.ContainerDashboard })))
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
@@ -13,9 +13,9 @@ const IntelligencePage = lazy(() => import('./features/intelligence/Intelligence
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 
 const resilienceFeatures = [
-  { title: 'Monitorea', description: 'Consulta el estado de tus servicios, sigue sus métricas y explora las dependencias entre aplicaciones.' },
-  { title: 'Diagnostica', description: 'Relaciona señales con incidentes, revisa qué ocurrió y encuentra evidencia del servicio afectado.' },
-  { title: 'Recupera', description: 'Evalúa políticas y evidencia, pide aprobación cuando haga falta y verifica cada respuesta.' },
+  { title: 'Monitorea', description: 'Consulta la disponibilidad de tus servicios y la base de datos de los microservicios.' },
+  { title: 'Detecta', description: 'Identifica contenedores detenidos y la caída de la base de datos de los microservicios.' },
+  { title: 'Visualiza', description: 'Recibe avisos y revisa qué servicios dependen del contenedor afectado.' },
 ]
 
 const loginSlides = [
@@ -84,7 +84,7 @@ function LoginScreen() {
 
   return <main className="login-layout"><section className="login-card">
     <header className="login-heading"><h2>Iniciar sesión</h2></header>
-    <header className="login-brand"><h1>SRAP</h1><p>Sistema de recuperación de aplicaciones distribuidas</p></header>
+    <header className="login-brand"><h1>HealOps</h1><p>Monitoreo de contenedores</p></header>
     <form className="login-form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="username">Usuario</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg><input className="login-input" id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={64} /></span>
       <label htmlFor="password">Contraseña</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2.5" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg><input className="login-input" id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} /></span>

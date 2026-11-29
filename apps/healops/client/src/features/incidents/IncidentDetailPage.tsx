@@ -19,8 +19,8 @@ export function IncidentDetailPage() {
       <section className="detail-card">
         <div className="incident-topline"><span className={`severity severity-${incident.severity.toLowerCase()}`}>{incident.severity}</span><StatePill state={incident.status} /></div>
         <h3>{incident.title}</h3>
-        <p>{incident.serviceId} · correlación <code>{incident.correlationId}</code></p>
-        <p>Primera observación {new Date(incident.firstObservedAt).toLocaleString()} · última {new Date(incident.lastObservedAt).toLocaleString()}</p>
+        <p>{incident.serviceId}. Correlación: <code>{incident.correlationId}</code></p>
+        <p>Primera observación: {new Date(incident.firstObservedAt).toLocaleString()}. Última: {new Date(incident.lastObservedAt).toLocaleString()}</p>
         <div className="probable-cause"><strong>Causa probable</strong><p>{incident.probableCause ?? 'Desconocida: el diagnóstico aún no aporta una causa probable.'}</p>
           {incident.confidence !== null && <span>Confianza reportada: {(incident.confidence * 100).toFixed(0)}%</span>}
         </div>

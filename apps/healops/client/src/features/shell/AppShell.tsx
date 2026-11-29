@@ -1,16 +1,11 @@
 import { NavLink, Outlet } from 'react-router'
 import { useState } from 'react'
-import { NotificationCenter } from '../notifications/NotificationCenter'
 import { useAuth } from '../auth/AuthContext'
-import { useLiveEvents } from '../events/LiveEventsContext'
+import { SystemIcon } from '../../shared/ui/SystemIcon'
 import { applyColorScheme, type ColorScheme } from '../../shared/theme/initializeTheme'
 
 const destinations = [
   { to: '/', label: 'Inicio', icon: 'home', end: true },
-  { to: '/services', label: 'Servicios', icon: 'services' },
-  { to: '/incidents', label: 'Incidentes', icon: 'incidents' },
-  { to: '/ai', label: 'IA', icon: 'intelligence' },
-  { to: '/settings', label: 'Ajustes', icon: 'settings' },
 ]
 
 function NavigationIcon({ name }: { name: string }) {
@@ -40,19 +35,18 @@ function ColorSchemeToggle() {
   }
   return <button className="button button-secondary theme-toggle" type="button" aria-label="Tema oscuro"
     aria-pressed={scheme === 'dark'} onClick={toggle}>
-    Oscuro
+    <SystemIcon name="moon" size={18} /><span>Tema</span>
   </button>
 }
 
 export function AppShell() {
   const { session, signOut } = useAuth()
-  const { connection } = useLiveEvents()
   return <div className="app-frame">
     <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
     <header className="app-header">
       <div className="brand-lockup"><span className="brand-mark" aria-hidden="true">H</span><div><h1 className="brand-title">HealOps</h1><span>Operaciones distribuidas</span></div></div>
-      <div className="header-actions"><ColorSchemeToggle /><span className={`connection-state connection-${connection}`} role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true" />{connection === 'connected' ? 'Eventos en vivo' : connection === 'offline' ? 'Sin sesión en vivo' : connection === 'connecting' ? 'Conectando' : 'Reconectando'}</span>
-        {session && <><NotificationCenter /><span className="user-chip">{session.username}<small>{session.role}</small></span><button className="button button-quiet" onClick={() => void signOut()}>Salir</button></>}
+      <div className="header-actions"><ColorSchemeToggle /><span className="monitor-mode">Solo observación</span>
+        {session && <><span className="user-chip">{session.username}</span><button className="button button-quiet" onClick={() => void signOut()}><SystemIcon name="exit" size={18} />Salir</button></>}
       </div>
     </header>
     <div className="workspace"><nav className="primary-nav" aria-label="Secciones principales">

@@ -30,11 +30,11 @@ export function IncidentsPage() {
           {result.items.map((incident) => <li key={incident.id} className="incident-card">
             <div className="incident-topline"><span className={`severity severity-${incident.severity.toLowerCase()}`}>{incident.severity}</span><StatePill state={incident.status} /></div>
             <h3><Link to={`/incidents/${incident.id}`}>{incident.title}</Link></h3>
-            <p>{incident.serviceId} · primera observación {new Date(incident.firstObservedAt).toLocaleString()}</p>
+            <p>{incident.serviceId}. Primera observación: {new Date(incident.firstObservedAt).toLocaleString()}</p>
             <p className="correlation-label">Correlación <code>{incident.correlationId}</code></p>
           </li>)}
         </ul>
-        <div className="pagination"><span>{result.totalElements} incidentes · página {result.page + 1} de {Math.max(result.totalPages, 1)}</span>
+        <div className="pagination"><span>{result.totalElements} incidentes. Página {result.page + 1} de {Math.max(result.totalPages, 1)}</span>
           <div><button className="button button-secondary" disabled={result.page === 0} onClick={() => setPage((value) => Math.max(value - 1, 0))}>Anterior</button><button className="button button-secondary" disabled={result.page + 1 >= result.totalPages} onClick={() => setPage((value) => value + 1)}>Siguiente</button></div>
         </div>
       </>}

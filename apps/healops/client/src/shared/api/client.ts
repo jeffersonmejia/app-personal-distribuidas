@@ -15,6 +15,16 @@ import type {
 
 const apiBase = ((import.meta.env.VITE_AIOPS_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '')
 
+export interface ContainerSnapshot {
+  mode: 'containers'
+  checkedAt: string | null
+  items: { name: string; label: string; kind: 'service' | 'database'; engine: string; dependsOn: string[]; state: 'RUNNING' | 'STOPPED' | 'MISSING' | 'UNKNOWN'; observedAt: string | null; changedAt: string | null; affectedBy: string[] }[]
+}
+
+export function getContainers(token: string): Promise<ContainerSnapshot> {
+  return request('/api/v1/containers', { token })
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
