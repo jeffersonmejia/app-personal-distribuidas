@@ -121,7 +121,9 @@ async fn real_signals_scenario() -> TestResult<()> {
     let username = required_env("LAB_E2E_USERNAME")?;
     let password = required_env("LAB_E2E_PASSWORD")?;
     if username.len() < 3 || !(14..=72).contains(&password.len()) {
-        return Err("microservices integration credentials do not meet the configured bounds".into());
+        return Err(
+            "microservices integration credentials do not meet the configured bounds".into(),
+        );
     }
     let secret_path = required_env("LAB_AUTH_BOOTSTRAP_SECRET_FILE")?;
     let bootstrap_secret = fs::read_to_string(secret_path)?;
@@ -468,7 +470,12 @@ async fn bootstrap_and_login(
                 "microservices auth bootstrap transport failed"
             }
         })?;
-    require_status(bootstrap, StatusCode::CREATED, "microservices auth bootstrap").await?;
+    require_status(
+        bootstrap,
+        StatusCode::CREATED,
+        "microservices auth bootstrap",
+    )
+    .await?;
     println!(
         "Microservices bootstrap setup completed in {} ms",
         setup_started.elapsed().as_millis()
@@ -501,7 +508,8 @@ async fn select_test_product(client: &Client, token: &str) -> TestResult<String>
         .bearer_auth(token)
         .send()
         .await?;
-    let response = require_status(response, StatusCode::OK, "microservices products catalog").await?;
+    let response =
+        require_status(response, StatusCode::OK, "microservices products catalog").await?;
     let body: Value = response.json().await?;
     let product_id = body
         .get("items")

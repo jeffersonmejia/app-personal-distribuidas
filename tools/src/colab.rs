@@ -54,6 +54,38 @@ fn hardware(raw: &str) -> Result<Value, Box<dyn std::error::Error>> {
         json!({"hardware":value(fields[0])?,"shape":value(fields[1])?,"variant":value(fields[2])?,"status":value(fields[3])?}),
     )
 }
+
+fn session_list_contains(listing: &str, session: &str) -> bool {
+    listing.lines().any(|line| {
+        let line = line.trim();
+        let listed_session = line
+            .strip_prefix('[')
+            .and_then(|value| value.split_once(']').map(|(name, _)| name))
+            .or_else(|| line.split_whitespace().next());
+        listed_session == Some(session)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::session_list_contains;
+
+    #[test]
+    fn matches_bracketed_session_listing() {
+        let output = "[ml] m-s-usw1c4-example | Hardware: CPU | Shape: Standard";
+        assert!(session_list_contains(output, "ml"));
+    }
+
+    #[test]
+    fn matches_legacy_unbracketed_session_listing() {
+        assert!(session_list_contains("ml\n", "ml"));
+    }
+
+    #[test]
+    fn does_not_match_a_session_name_prefix() {
+        assert!(!session_list_contains("[ml-extra] runtime-id", "ml"));
+    }
+}
 fn remote_artifacts(
     session: &str,
     remote: &str,
@@ -322,12 +354,7 @@ pub fn run(
     let mut state = json!({"run_id":id,"session":session,"status":"PREPARING","stage":"session_preflight","requirements_sha256":digest(&requirements)?,"source_files_sha256":source_hashes,"remote_output_dir":remote,"local_output_dir":out});
     save(&state_path, &state)?;
     let sessions = colab(&["sessions".into()], true)?;
-    if !sessions.lines().any(|line| {
-        line.trim_start_matches(['[', ' '])
-            .split_whitespace()
-            .next()
-            == Some(session)
-    }) {
+    if !session_list_contains(&sessions, session) {
         if !create {
             return Err(
                 format!("Colab session '{session}' not found; pass --create-session").into(),

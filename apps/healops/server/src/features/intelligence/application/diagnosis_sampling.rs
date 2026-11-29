@@ -40,7 +40,9 @@ pub enum SampleTemporalSemantics {
 pub enum DiagnosisSamplingError {
     #[error("rolling Prometheus windows are not eligible as one-second model observations")]
     UnsupportedTemporalSemantics,
-    #[error("the current signal contract supports complete model rows only for microservices-orders")]
+    #[error(
+        "the current signal contract supports complete model rows only for microservices-orders"
+    )]
     UnsupportedService,
     #[error("required diagnosis measurement `{0}` is missing")]
     Missing(&'static str),

@@ -193,7 +193,8 @@ impl InstantMetric {
 }
 
 fn microservices_orders_products_failure_ratio_expression() -> String {
-    const LABELS: &str = "application=\"microservices-orders\",dependency=\"microservices-products\"";
+    const LABELS: &str =
+        "application=\"microservices-orders\",dependency=\"microservices-products\"";
     let failure_rate = format!(
         "sum by (application,dependency) (rate(aiops_dependency_requests_total{{{LABELS},outcome=\"failure\"}}[30s]))"
     );

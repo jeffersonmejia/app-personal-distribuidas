@@ -26,6 +26,9 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Run Rust tests
         run: cargo test
+      - name: Run dev-tools tests
+        working-directory: .
+        run: cargo test --manifest-path tools/Cargo.toml
 
   java:
     name: Java quality
