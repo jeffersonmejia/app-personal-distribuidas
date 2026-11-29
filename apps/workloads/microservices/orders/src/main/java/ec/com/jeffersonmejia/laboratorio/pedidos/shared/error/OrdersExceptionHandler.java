@@ -17,8 +17,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 @RestControllerAdvice
+@org.springframework.core.annotation.Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
 public class OrdersExceptionHandler {
     @ExceptionHandler({ MethodArgumentNotValidException.class, HandlerMethodValidationException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             org.springframework.web.bind.MissingRequestHeaderException.class,
             jakarta.validation.ConstraintViolationException.class })
     ProblemDetail invalidRequest(Exception exception, HttpServletRequest request) {
