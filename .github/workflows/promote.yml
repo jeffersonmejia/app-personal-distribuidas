@@ -15,6 +15,7 @@ concurrency:
 jobs:
   pull-request:
     name: Open next-stage pull request
+    if: github.ref_name != 'dev' || !startsWith(github.event.head_commit.message, 'docs: update staging-to-main lead-time badges')
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository history
