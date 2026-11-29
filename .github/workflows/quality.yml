@@ -123,10 +123,19 @@ jobs:
           npx commitlint --from origin/main --to "$HEAD_SHA" --git-log-args="--no-merges" --verbose
           printf '%s\n' "$PR_TITLE" | npx commitlint --verbose
 
+      - name: Generate GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
       - name: Open or update the single main pull request
         id: pull-request
         env:
-          GH_TOKEN: ${{ secrets.PR_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_TITLE: 'chore: automate quality-gated main integration'
           PR_BODY: |
             ## Summary
