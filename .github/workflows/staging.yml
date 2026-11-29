@@ -1,0 +1,107 @@
+name: Staging validation
+
+on:
+  pull_request:
+    branches: [staging]
+  push:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build and verify release artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Package microservices and run Maven tests
+        working-directory: apps
+        run: bash ./mvnw --batch-mode --no-transfer-progress verify
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.18.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: |
+            apps/healops/client/pnpm-lock.yaml
+            apps/workloads/microservices/client/pnpm-lock.yaml
+
+      - name: Build web clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          for directory in apps/healops/client apps/workloads/microservices/client; do
+            pushd "$directory"
+            pnpm install --frozen-lockfile
+            pnpm build
+            popd
+          done
+
+      - name: Build Microservices container images
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in auth products orders; do
+            docker build \
+              --file "apps/workloads/microservices/${service}/Dockerfile" \
+              --tag "microservices-${service}:staging" \
+              "apps/workloads/microservices/${service}"
+          done
+
+      - name: Prepare and verify artifact manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          cp -R apps/workloads/microservices/auth/target/quarkus-app dist/release/microservices-auth
+          find apps/workloads/microservices -path '*/target/*.jar' -type f -exec cp {} dist/release/ \;
+          cp -R apps/healops/client/dist dist/release/healops-client
+          cp -R apps/workloads/microservices/client/dist dist/release/microservices-client
+          test -n "$(find dist/release -maxdepth 1 -name '*.jar' -print -quit)"
+          (
+            cd dist
+            find release -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
+
+      - name: Upload verified release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 90
+
+  pending-environmental-checks:
+    name: E2E, performance, and deployment checks pending
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record unavailable environment checks
+        shell: bash
+        run: |
+          {
+            echo '## Checks pending environment setup'
+            echo
+            echo 'Integration, database-migration, E2E, performance, load, smoke, health, and rollback checks are not run: their harnesses or staging runtime are not configured.'
+            echo 'AWS deployment prerequisites are not configured.'
+            echo 'This notice does not represent those checks as passed.'
+          } >> "$GITHUB_STEP_SUMMARY"

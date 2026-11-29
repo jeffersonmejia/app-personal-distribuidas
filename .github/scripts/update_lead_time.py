@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update the README badge with the recent dev-to-main lead time."""
+"""Update the README badge with the recent staging-to-main lead time."""
 
 from __future__ import annotations
 
@@ -42,8 +42,8 @@ def github_get(url: str, token: str) -> object:
         return json.load(response)
 
 
-def get_recent_dev_pull_requests(api_url: str, repository: str, token: str) -> list[dict]:
-    """Return up to 10 most recently merged PRs from dev into main."""
+def get_recent_staging_pull_requests(api_url: str, repository: str, token: str) -> list[dict]:
+    """Return up to 10 most recently merged PRs from staging into main."""
     pull_requests: list[dict] = []
     page = 1
 
@@ -59,7 +59,7 @@ def get_recent_dev_pull_requests(api_url: str, repository: str, token: str) -> l
         pull_requests.extend(
             pr
             for pr in page_items
-            if pr.get("merged_at") and pr.get("head", {}).get("ref") == "dev"
+            if pr.get("merged_at") and pr.get("head", {}).get("ref") == "staging"
         )
         if len(page_items) < PULL_REQUESTS_PER_PAGE:
             break
@@ -70,7 +70,7 @@ def get_recent_dev_pull_requests(api_url: str, repository: str, token: str) -> l
 
 
 def get_promotion_duration(pr: dict) -> float | None:
-    """Measure how long the dev-to-main pull request stayed open."""
+    """Measure how long the staging-to-main pull request stayed open."""
     created_at = pr.get("created_at")
     merged_at = pr.get("merged_at")
     if not created_at or not merged_at:
@@ -105,7 +105,7 @@ def badge_markdown(durations: list[float]) -> str:
 
     pull_requests_url = (
         f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
-        "/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Adev"
+        "/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging"
     )
     badges = []
     for percentile, duration in metrics:
@@ -124,9 +124,9 @@ def badge_markdown(durations: list[float]) -> str:
             color = "yellow"
         else:
             color = "orange"
-        badge_url = f"https://img.shields.io/badge/dev%20to%20main-{quote(label, safe='')}-{color}"
+        badge_url = f"https://img.shields.io/badge/staging%20to%20main-{quote(label, safe='')}-{color}"
         badges.append(
-            f"[![Dev-to-main promotion time {percentile}]({badge_url})]"
+            f"[![Staging-to-main promotion time {percentile}]({badge_url})]"
             f"({pull_requests_url})"
         )
     return " ".join(badges)
@@ -157,14 +157,14 @@ def main() -> int:
         print("GITHUB_REPOSITORY and GITHUB_TOKEN are required", file=sys.stderr)
         return 1
 
-    pull_requests = get_recent_dev_pull_requests(api_url, repository, token)
+    pull_requests = get_recent_staging_pull_requests(api_url, repository, token)
     durations = [
         duration
         for pr in pull_requests
         if (duration := get_promotion_duration(pr)) is not None
     ]
     updated = update_readme(badge_markdown(durations))
-    print(f"Updated README.md using {len(durations)} merged dev-to-main promotion(s).")
+    print(f"Updated README.md using {len(durations)} merged staging-to-main promotion(s).")
     print("README badge changed." if updated else "README badge is already current.")
     return 0
 

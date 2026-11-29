@@ -12,7 +12,7 @@
 
 ## 1. Resumen
 
-Microservicio de identidad del laboratorio. Permite crear el primer administrador mediante bootstrap de un solo uso, iniciar sesión, crear usuarios y consultar la identidad autenticada.
+Microservicio de identidad del entorno de microservicios. Permite crear el primer administrador mediante bootstrap de un solo uso, iniciar sesión, crear usuarios y consultar la identidad autenticada.
 
 ## 2. Scope
 
@@ -86,7 +86,7 @@ No vuelvas a ejecutar el inicializador si `.env` o los secretos ya existen. Desp
 dev-tools microservices start auth
 ```
 
-El script inicia PostgreSQL del laboratorio mediante Compose y ejecuta Quarkus en modo desarrollo. Auth queda disponible en `http://127.0.0.1:18084`.
+El script inicia PostgreSQL de microservicios mediante Compose y ejecuta Quarkus en modo desarrollo. Auth queda disponible en `http://127.0.0.1:18084`.
 
 - Readiness: `http://127.0.0.1:18084/actuator/health/readiness`
 - OpenAPI: `http://127.0.0.1:18084/actuator/openapi`
@@ -98,4 +98,4 @@ El script inicia PostgreSQL del laboratorio mediante Compose y ejecuta Quarkus e
 - No existen cuentas ni contraseñas predeterminadas.
 - El entorno de desarrollo usa el puerto `18084`. La imagen del servicio usa el puerto `18081`.
 - La integración del JWT con Productos, Pedidos y el cliente React se valida en una etapa aparte.
-- El código Spring original se conserva en `apps/laboratorio/auth` como referencia.
+- Auth es el servicio de identidad del entorno `apps/workloads/microservices/`.

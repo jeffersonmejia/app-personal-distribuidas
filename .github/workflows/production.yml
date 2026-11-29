@@ -1,0 +1,110 @@
+name: Production release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-release:
+    if: github.event_name == 'pull_request'
+    name: Verify production candidate
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Locate the successful staging artifact run
+        id: staging-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs_url="repos/${GITHUB_REPOSITORY}/actions/workflows/staging.yml/runs?branch=staging&event=push&per_page=100"
+          for attempt in {1..40}; do
+            runs="$(gh api "$runs_url")"
+            run_id="$(jq -r --arg sha "$STAGING_SHA" '.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success") | .id' <<< "$runs" | head -n 1)"
+            if [[ -n "$run_id" ]]; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            failed="$(jq -r --arg sha "$STAGING_SHA" '.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion != "success") | .id' <<< "$runs" | head -n 1)"
+            if [[ -n "$failed" ]]; then
+              echo "::error::Staging artifact workflow run $failed did not succeed."
+              exit 1
+            fi
+            sleep 15
+          done
+          echo '::error::No successful staging artifact run was found for this candidate.'
+          exit 1
+      - name: Download the artifact built from staging
+        uses: actions/download-artifact@v4
+        with:
+          name: staging-${{ github.event.pull_request.head.sha }}
+          path: verified-artifacts
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.staging-run.outputs.run_id }}
+      - name: Verify staging artifact checksums
+        working-directory: verified-artifacts
+        run: sha256sum --check SHA256SUMS
+      - name: Validate fixed project version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -q "<version>${version}</version>" apps/pom.xml
+          echo "Verified project version ${version}."
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Rebuild production candidate
+        working-directory: apps
+        run: bash ./mvnw --batch-mode --no-transfer-progress verify
+
+  create-release:
+    if: github.event_name == 'push'
+    name: Create versioned release and changelog
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Create GitHub release when version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v${version}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release ${tag} already exists; project version remains unchanged."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" \
+            --title "$tag" --generate-notes
+
+  deployment-pending:
+    if: github.event_name == 'push'
+    name: AWS deployment pending
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target: production

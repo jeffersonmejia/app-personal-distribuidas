@@ -7,7 +7,7 @@ RUN apt-get update \
     && chown 10001:10001 /opt/app
 
 WORKDIR /opt/app
-COPY --chown=10001:10001 target/microservices-orders-0.1.0-SNAPSHOT.jar app.jar
+COPY --chown=10001:10001 target/microservices-orders-1.0.0.jar app.jar
 
 USER 10001:10001
 
