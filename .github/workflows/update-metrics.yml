@@ -58,9 +58,3 @@ jobs:
         run: |
           ./tools/target/release/dev-tools git commit-metrics \
             --message "docs: update staging-to-main lead-time badges"
-
-      - name: Start dev promotion workflow
-        if: steps.changes.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run promote.yml --ref dev
