@@ -1,7 +1,13 @@
-type IconName = 'server' | 'database' | 'check' | 'warning' | 'question' | 'refresh' | 'moon' | 'exit' | 'shield' | 'workflow' | 'eye' | 'bell' | 'lock' | 'chart' | 'bars'
+type IconName = 'server' | 'database' | 'check' | 'warning' | 'question' | 'refresh' | 'moon' | 'sun' | 'person' | 'exit' | 'shield' | 'workflow' | 'eye' | 'bell' | 'lock' | 'chart' | 'bars' | 'arrow-right' | 'clock' | 'cube' | 'pulse'
 
 export function SystemIcon({ name, size = 22 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {name === 'clock' && <><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></>}
+    {name === 'cube' && <><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm0 10 9-5M12 12 3 7M12 12v10M7.5 4.5l9 5" /></>}
+    {name === 'pulse' && <path d="M2 12h5l3-8 4 16 3-8h5" />}
+    {name === 'arrow-right' && <path d="M4 12h16m-6-6 6 6-6 6" />}
+    {name === 'sun' && <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>}
+    {name === 'person' && <><circle cx="12" cy="8" r="4" /><path d="M4 21v-1a8 8 0 0 1 16 0v1" /></>}
     {name === 'bars' && <><rect x="3" y="13" width="4" height="8" rx="1.2" /><rect x="10" y="8" width="4" height="13" rx="1.2" /><rect x="17" y="3" width="4" height="18" rx="1.2" /></>}
     {name === 'eye' && <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>}
     {name === 'bell' && <><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3ZM10 21h4M12 2v2" /></>}

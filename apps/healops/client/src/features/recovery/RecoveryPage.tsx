@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
 import { useResource } from '../../shared/api/useResource'
 import { ApiError } from '../../shared/api/client'
@@ -7,6 +8,7 @@ import { SystemIcon } from '../../shared/ui/SystemIcon'
 import { approveRecovery, getRecovery, savePolicy, type RecoveryPolicy, type RecoverySnapshot, type IncidentState, type AttemptState } from './api'
 import './recovery.css'
 import { RecoveryCharts } from './RecoveryCharts'
+import { LoadingSkeleton } from '../../shared/ui/LoadingSkeleton'
 
 const names: Record<string,string> = { auth: 'Auth', products: 'Products', orders: 'Orders' }
 const incidentLabels: Record<IncidentState,string> = { PENDING: 'Pendiente de aprobación', BLOCKED: 'En espera', RECOVERING: 'Reiniciando', VERIFYING: 'Verificando', FAILED: 'Verificación fallida', EXHAUSTED: 'Límite alcanzado', REVIEW: 'Revisión necesaria', RESOLVED: 'Resuelto', REPLACED: 'Contenedor reemplazado' }
@@ -43,6 +45,8 @@ function PolicyCard({ policy, disabled, token, csrf, onSaved }: { policy: Recove
 }
 
 function RecoveryContent({ data, token, csrf, administrator, reload }: { data: RecoverySnapshot; token: string; csrf: string | null; administrator: boolean; reload: () => void }) {
+  const [params] = useSearchParams()
+  const view = ['policies', 'incidents', 'history'].includes(params.get('view') ?? '') ? params.get('view') : 'analysis'
   const [pending, setPending] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const requests = useRef(new Map<string,string>())
@@ -62,28 +66,30 @@ function RecoveryContent({ data, token, csrf, administrator, reload }: { data: R
     finally { setPending(null) }
   }
   return <>
-    <div className="recovery-summary" aria-label="Resumen de recuperación">
+    {view === 'analysis' && <div className="recovery-summary" aria-label="Resumen de recuperación">
       <article className="operation-card"><SystemIcon name="warning" /><span>Incidentes</span><strong>{active.length}</strong></article>
       <article className="operation-card"><SystemIcon name="refresh" /><span>En curso</span><strong>{history.filter(a => a.state === 'RESERVED' || a.state === 'VERIFYING').length}</strong></article>
       <article className="operation-card"><SystemIcon name="check" /><span>Verificadas</span><strong>{history.filter(a => a.state === 'SUCCEEDED').length}</strong></article>
-    </div>
+    </div>}
     {!data.storageAvailable || !data.observerAvailable ? <div className="operation-card recovery-alert" role="status"><SystemIcon name="warning" />{!data.storageAvailable ? 'Auditoría no disponible' : 'Estado no disponible'}</div> : null}
-    <RecoveryCharts data={data} />
-    <section className="operation-card"><h3 className="operation-title"><SystemIcon name="server" />Servicios</h3><div className="recovery-services">{data.services.map(service => <div key={service.service}><SystemIcon name={service.state === 'HEALTHY' ? 'check' : service.state === 'UNKNOWN' ? 'question' : 'warning'} /><div><strong>{names[service.service]}</strong><span>{({ HEALTHY: 'Disponible', FAILED: 'No disponible', STARTING: 'Iniciando', UNKNOWN: 'Sin datos' })[service.state]}</span>{service.blockedBy.length > 0 ? <small>Dependencia: {service.blockedBy.map(reason => reasons[reason] ?? reason).join(', ')}</small> : null}</div></div>)}</div></section>
-    <section aria-labelledby="recovery-policies-heading"><header className="recovery-section-heading"><h3 id="recovery-policies-heading"><SystemIcon name="shield" />Políticas</h3><span>Manual</span></header><div className="recovery-policy-grid">{data.policies.map(policy => <PolicyCard key={`${policy.service}:${policy.version}`} policy={policy} disabled={!administrator || !data.storageAvailable || !csrf} token={token} csrf={csrf} onSaved={reload} />)}</div><div className="recovery-limits"><span><SystemIcon name="lock" size={16} />{data.hourlyLimit} autorizaciones por hora y servicio</span><span><SystemIcon name="check" size={16} />3 comprobaciones de salud</span><span>Verificación: {data.verificationSeconds} s</span></div></section>
-    <section aria-labelledby="active-recoveries-heading"><header className="recovery-section-heading"><h3 id="active-recoveries-heading"><SystemIcon name="bell" />Incidentes activos</h3></header>
+    {view === 'analysis' && <><RecoveryCharts data={data} />
+    <section className="operation-card"><h3 className="operation-title"><SystemIcon name="server" />Servicios</h3><div className="recovery-services">{data.services.map(service => <div key={service.service}><SystemIcon name={service.state === 'HEALTHY' ? 'check' : service.state === 'UNKNOWN' ? 'question' : 'warning'} /><div><strong>{names[service.service]}</strong><span>{({ HEALTHY: 'Disponible', FAILED: 'No disponible', STARTING: 'Iniciando', UNKNOWN: 'Sin datos' })[service.state]}</span>{service.blockedBy.length > 0 ? <small>Dependencia: {service.blockedBy.map(reason => reasons[reason] ?? reason).join(', ')}</small> : null}</div></div>)}</div></section></>}
+    {view === 'policies' && <section aria-labelledby="recovery-policies-heading"><header className="recovery-section-heading"><h3 id="recovery-policies-heading"><SystemIcon name="shield" />Políticas</h3><span>Manual</span></header><div className="recovery-policy-grid">{data.policies.map(policy => <PolicyCard key={`${policy.service}:${policy.version}`} policy={policy} disabled={!administrator || !data.storageAvailable || !csrf} token={token} csrf={csrf} onSaved={reload} />)}</div><div className="recovery-limits"><span><SystemIcon name="lock" size={16} />{data.hourlyLimit} autorizaciones por hora y servicio</span><span><SystemIcon name="check" size={16} />3 comprobaciones de salud</span><span>Verificación: {data.verificationSeconds} s</span></div></section>}
+    {view === 'incidents' && <section aria-labelledby="active-recoveries-heading"><header className="recovery-section-heading"><h3 id="active-recoveries-heading"><SystemIcon name="bell" />Incidentes activos</h3></header>
       {message ? <p className="recovery-message" role="alert">{message}</p> : null}
       {active.length === 0 ? <div className="operation-card recovery-empty"><SystemIcon name="check" />Sin incidentes</div> : <div className="recovery-incidents">{active.map(incident => <article className="operation-card" key={incident.id}><header className="recovery-incident-heading"><h4><SystemIcon name="warning" />{names[incident.service]}</h4><span>{incidentLabels[incident.state]}</span></header><p>{reasonText(incident.reason)}</p><div className="recovery-evidence"><span>{incident.failedChecks} fallos consecutivos</span><span>{incident.attempts.length} intentos autorizados</span><time dateTime={new Date(incident.detectedAt).toISOString()}>{date(incident.detectedAt)}</time></div>{administrator && incident.state === 'PENDING' ? <button className="button" type="button" disabled={!available || busy || pending !== null} onClick={() => void approve(incident.id, incident.attempts.length)}><SystemIcon name="refresh" size={17} />{pending === incident.id ? 'Autorizando' : incident.attempts.length > 0 ? 'Aprobar nuevo intento' : 'Aprobar y reiniciar'}</button> : null}</article>)}</div>}
-    </section>
-    <section className="operation-card" aria-labelledby="recovery-history-heading"><h3 id="recovery-history-heading" className="operation-title"><SystemIcon name="workflow" />Historial</h3>
+    </section>}
+    {view === 'history' && <section className="operation-card" aria-labelledby="recovery-history-heading"><h3 id="recovery-history-heading" className="operation-title"><SystemIcon name="workflow" />Historial</h3>
       {history.length === 0 ? <div className="recovery-empty"><SystemIcon name="workflow" />Sin recuperaciones</div> : <div className="recovery-table-scroll"><table className="recovery-table"><thead><tr><th>Servicio</th><th>Acción</th><th>Resultado</th><th>Aprobado por</th><th>Duración</th><th>Fecha</th></tr></thead><tbody>{history.slice(0,50).map(attempt => <tr key={attempt.id}><th scope="row">{names[attempt.service]}</th><td>Reinicio</td><td>{attemptLabels[attempt.state]}<small>{reasonText(attempt.result)}</small></td><td>{attempt.approvedBy}</td><td>{attempt.finishedAt === null ? 'En curso' : `${Math.max(0, Math.round((attempt.finishedAt-attempt.startedAt)/1000))} s`}</td><td>{date(attempt.startedAt)}</td></tr>)}</tbody></table></div>}
-    </section>
+    </section>}
   </>
 }
 
 export function RecoveryPage() {
   const { session, csrfToken } = useAuth()
+  const [params] = useSearchParams()
+  const skeleton = <LoadingSkeleton layout={!params.get('view') || params.get('view') === 'analysis' ? 'recovery' : 'panel'} />
   const load = useCallback(() => getRecovery(session!.accessToken), [session])
   const resource = useResource(load, undefined, 5_000)
-  return <div className="page-stack operations-page recovery-page"><header className="page-heading"><h2>Autorrecuperación</h2><div className="recovery-page-actions"><span className="recovery-mode"><SystemIcon name="lock" size={16} />{resource.data?.mode === 'manual' ? 'Manual' : resource.data ? 'Desactivada' : 'Conectando'}</span><button className="button" type="button" disabled={resource.status === 'loading'} onClick={resource.reload}><SystemIcon name="refresh" size={18} />Actualizar</button></div></header><ResourceMessage state={resource} onRetry={resource.reload}>{data => <RecoveryContent data={data} token={session!.accessToken} csrf={csrfToken} administrator={session?.role === 'ADMIN'} reload={resource.reload} />}</ResourceMessage></div>
+  return <div className="page-stack operations-page recovery-page"><header className="page-heading"><h2>Autorrecuperación</h2><div className="recovery-page-actions"><span className="recovery-mode"><SystemIcon name="lock" size={16} />{resource.data?.mode === 'manual' ? 'Manual' : resource.data ? 'Desactivada' : 'Conectando'}</span><button className="button" type="button" disabled={resource.status === 'loading'} onClick={resource.reload}><SystemIcon name="refresh" size={18} />Actualizar</button></div></header><ResourceMessage state={resource} onRetry={resource.reload} skeleton={skeleton}>{data => <RecoveryContent data={data} token={session!.accessToken} csrf={csrfToken} administrator={session?.role === 'ADMIN'} reload={resource.reload} />}</ResourceMessage></div>
 }

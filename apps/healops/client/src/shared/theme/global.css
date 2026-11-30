@@ -8,6 +8,13 @@ body {
   margin: 0;
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input, textarea, [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 label {

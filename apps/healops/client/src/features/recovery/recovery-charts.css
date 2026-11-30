@@ -8,8 +8,7 @@
 .recovery-periods button[aria-pressed='true'] { background: var(--ios-bg); border-color: var(--ios-line); color: var(--ios-blue); }
 .recovery-service-filter select { min-height: 44px; max-width: 190px; font-size: .78rem; }
 .recovery-charts-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
-.recovery-chart-panel { min-width: 0; --chart-verified: #333333; --chart-failed: #777777; --chart-pending: #aaaaaa; --chart-unknown: #cccccc; --chart-skipped: #e1e1e1; }
-html[data-color-scheme='dark'] .recovery-chart-panel { --chart-verified: #e2e2e2; --chart-failed: #a1a1a1; --chart-pending: #737373; --chart-unknown: #505050; --chart-skipped: #343434; }
+.recovery-chart-panel { min-width: 0; --chart-verified: var(--chart-green); --chart-failed: var(--chart-red); --chart-pending: var(--chart-blue); --chart-unknown: var(--chart-amber); --chart-skipped: var(--chart-purple); }
 .recovery-chart-heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: .75rem; }
 .recovery-chart-heading h3 { margin: 0; font-size: .92rem; }
 .recovery-chart-heading > span { font-size: .7rem; color: var(--ios-secondary); }
@@ -19,7 +18,7 @@ html[data-color-scheme='dark'] .recovery-chart-panel { --chart-verified: #e2e2e2
 .recovery-bar-chart .recovery-chart-value { fill: var(--ios-blue); font-size: 14px; }
 .recovery-chart-gridline { stroke: var(--ios-line); stroke-width: 1; }
 .recovery-chart-hitarea { fill: transparent; }
-.recovery-chart-bar { stroke: var(--ios-secondary); stroke-width: .5; transition: opacity 140ms ease; pointer-events: none; }
+.recovery-chart-bar { stroke: var(--ios-card); stroke-width: .5; transition: opacity 140ms ease; pointer-events: none; }
 .recovery-chart-group.focused .recovery-chart-bar { opacity: .75; }
 .recovery-chart-group:focus-visible { outline: 1px solid var(--ios-secondary); outline-offset: 3px; }
 .tone-verified { fill: var(--chart-verified); background: var(--chart-verified); }
@@ -28,12 +27,10 @@ html[data-color-scheme='dark'] .recovery-chart-panel { --chart-verified: #e2e2e2
 .tone-unknown { background: var(--chart-unknown); }
 .tone-skipped { fill: var(--chart-skipped); background: var(--chart-skipped); }
 .chart-hatch-base { fill: var(--chart-unknown); }
-.chart-hatch-line { fill: none; stroke: var(--ios-secondary); stroke-width: 1; }
+.chart-hatch-line { fill: none; stroke: var(--ios-card); stroke-width: 1; }
 .recovery-chart-legend { display: flex; flex-wrap: wrap; gap: .45rem .85rem; margin-top: .25rem; }
 .recovery-chart-legend span { display: inline-flex; align-items: center; gap: .35rem; font-size: .67rem; color: var(--ios-secondary); }
-.recovery-chart-legend i { width: 9px; height: 9px; border-radius: 2px; border: 1px solid var(--ios-secondary); }
-.recovery-chart-selection { min-height: 2.5em; margin: .7rem 0 .3rem; font-size: .7rem; color: var(--ios-secondary); line-height: 1.4; }
-.recovery-chart-data summary { width: fit-content; min-height: 30px; color: var(--ios-secondary); font-size: .72rem; cursor: pointer; }
+.recovery-chart-legend i { width: 9px; height: 9px; border-radius: 2px; }
 @media (max-width: 1000px) { .recovery-charts-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .recovery-chart-filters { width: 100%; justify-content: space-between; gap: .5rem; } .recovery-chart-panel { padding: 1rem; } }
 @media (prefers-reduced-motion: reduce) { .recovery-chart-bar, .recovery-periods button { transition: none; } }

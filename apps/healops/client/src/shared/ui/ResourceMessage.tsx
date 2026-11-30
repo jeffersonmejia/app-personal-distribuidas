@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '../api/client'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import type { ResourceState } from '../api/useResource'
 
 export function getApiErrorMessage(error: unknown, context: 'resource' | 'login' = 'resource'): string {
@@ -18,12 +19,13 @@ export function getApiErrorMessage(error: unknown, context: 'resource' | 'login'
   return 'No se pudo completar la solicitud. Inténtalo de nuevo.'
 }
 
-export function ResourceMessage<T>({ state, onRetry, children }: {
+export function ResourceMessage<T>({ state, onRetry, children, skeleton }: {
   state: ResourceState<T>
   onRetry: () => void
   children: (data: T) => ReactNode
+  skeleton?: ReactNode
 }) {
-  if (state.status === 'loading') return <p className="notice" role="status">Cargando información del servicio…</p>
+  if (state.status === 'loading') return skeleton ?? <LoadingSkeleton />
   if (state.status === 'error') {
     const message = getApiErrorMessage(state.error)
     return <div className="notice notice-error" role="alert">

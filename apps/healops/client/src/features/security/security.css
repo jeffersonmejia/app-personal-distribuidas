@@ -12,9 +12,9 @@
 .ip-scatter { width: 100%; height: auto; margin-top: 1rem; overflow: visible; }
 .ip-scatter text { fill: var(--ios-secondary); font-size: 13px; }
 .scatter-grid { stroke: var(--ios-line); stroke-width: 1; }
-.scatter-point { fill: var(--ios-secondary); stroke: var(--ios-card); stroke-width: 2; cursor: pointer; transition: fill 140ms ease; }
-.scatter-point.selected, .scatter-point:hover { fill: var(--ios-blue); }
-.scatter-point:focus-visible { outline: 2px solid var(--ios-blue); outline-offset: 4px; }
+.scatter-point { fill: var(--chart-blue); stroke: var(--ios-card); stroke-width: 2; cursor: pointer; transition: fill 140ms ease; }
+.scatter-point.selected, .scatter-point:hover { fill: var(--chart-purple); }
+.scatter-point:focus-visible { outline: 2px solid var(--chart-purple); outline-offset: 4px; }
 .network-table-scroll { overflow-x: auto; }
 .network-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .network-table th, .network-table td { padding: .85rem .5rem; border-bottom: 1px solid var(--ios-line); text-align: right; white-space: nowrap; }

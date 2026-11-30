@@ -1,0 +1,6 @@
+.chart-surface { position: relative; min-width: 0; }
+.chart-tooltip { position: absolute; z-index: 5; display: grid; gap: .35rem; padding: .8rem; border: 1px solid var(--ios-line); border-radius: 12px; background: var(--ios-card); color: var(--ios-blue); font-family: Arial, sans-serif; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none; }
+.chart-tooltip strong { font-size: 13px; }
+.chart-tooltip span { color: var(--ios-secondary); }
+[data-chart-title] { cursor: crosshair; }
+[data-chart-title]:focus-visible { outline: 1px solid var(--chart-blue); outline-offset: 3px; }

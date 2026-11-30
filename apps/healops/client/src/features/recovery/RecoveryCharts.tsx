@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { SystemIcon } from '../../shared/ui/SystemIcon'
+import { ChartSurface } from '../../shared/ui/ChartSurface'
 import type { AttemptState, RecoverySnapshot } from './api'
 import './recovery-charts.css'
 
@@ -30,7 +31,7 @@ function BarChart({ title, badge, rows, series, grouped = false, unit = '' }: { 
   const describe = (row: BarRow) => `${row.label}: ${series.map((item, index) => `${item.label}: ${row.values[index] === null ? 'sin mediciones' : `${number(row.values[index] ?? 0)}${unit ? ` ${unit}` : ''}`}`).join(', ')}`
   return <section className="operation-card recovery-chart-panel" aria-labelledby={`${id}-title`}>
     <header className="recovery-chart-heading"><h3 id={`${id}-title`}><SystemIcon name="bars" size={20} />{title}</h3><span>{badge}</span></header>
-    <svg className="recovery-bar-chart" viewBox="0 0 700 270" role="group" aria-label={title}>
+    <ChartSurface><svg className="recovery-bar-chart" viewBox="0 0 700 270" role="group" aria-label={title}>
       <defs><pattern id={`${id}-unknown`} width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" className="chart-hatch-base" /><path d="M-1 1 1-1M0 6 6 0M5 7 7 5" className="chart-hatch-line" /></pattern></defs>
       {[0, 1, 2, 3, 4].map(tick => {
         const y = plot.bottom - tick / 4 * (plot.bottom - plot.top)
@@ -39,8 +40,7 @@ function BarChart({ title, badge, rows, series, grouped = false, unit = '' }: { 
       {rows.map((row, rowIndex) => {
         let stacked = 0
         const center = plot.left + groupWidth * (rowIndex + 0.5)
-        return <g key={rowIndex} className={`recovery-chart-group${focused === rowIndex ? ' focused' : ''}`} tabIndex={0} role="img" aria-label={describe(row)} onFocus={() => setFocused(rowIndex)} onBlur={() => setFocused(null)} onMouseEnter={() => setFocused(rowIndex)} onMouseLeave={() => setFocused(null)}>
-          <title>{describe(row)}</title>
+        return <g key={rowIndex} className={`recovery-chart-group${focused === rowIndex ? ' focused' : ''}`} tabIndex={0} role="img" aria-label={describe(row)} data-chart-title={row.label} data-chart-details={series.map((item, index) => `${item.label}: ${row.values[index] === null ? 'Sin mediciones' : `${number(row.values[index] ?? 0)}${unit ? ` ${unit}` : ''}`}`).join('\n')} onFocus={() => setFocused(rowIndex)} onBlur={() => setFocused(null)} onMouseEnter={() => setFocused(rowIndex)} onMouseLeave={() => setFocused(null)}>
           <rect x={center - groupWidth * 0.45} y={plot.top} width={groupWidth * 0.9} height={plot.bottom - plot.top} className="recovery-chart-hitarea" />
           {series.map((item, index) => {
             const value = row.values[index] ?? 0
@@ -54,10 +54,8 @@ function BarChart({ title, badge, rows, series, grouped = false, unit = '' }: { 
           {!grouped ? <text x={center} y={plot.bottom - totals[rowIndex] / ceiling * (plot.bottom - plot.top) - 9} textAnchor="middle" className="recovery-chart-value">{row.values.every(v => v === null) ? '—' : number(totals[rowIndex])}</text> : null}
         </g>
       })}
-    </svg>
+    </svg></ChartSurface>
     <div className="recovery-chart-legend" aria-label="Series">{series.map(item => <span key={item.key}><i className={`tone-${item.tone}`} aria-hidden="true" />{item.label}</span>)}</div>
-    <div className="recovery-chart-selection" aria-live="polite">{focused !== null && rows[focused] ? describe(rows[focused]) : '\u00a0'}</div>
-    <details className="recovery-chart-data"><summary>Datos</summary><div className="recovery-table-scroll"><table className="recovery-table"><caption className="sr-only">{title}</caption><thead><tr><th scope="col">Grupo</th>{series.map(item => <th scope="col" key={item.key}>{item.label}{unit ? ` (${unit})` : ''}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}><th scope="row">{row.label}</th>{row.values.map((value, index) => <td key={series[index].key}>{value === null ? '—' : number(value)}</td>)}</tr>)}</tbody></table></div></details>
   </section>
 }
 
