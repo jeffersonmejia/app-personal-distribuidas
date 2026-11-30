@@ -18,7 +18,7 @@ const apiBase = ((import.meta.env.VITE_AIOPS_API_BASE_URL as string | undefined)
 export interface ContainerSnapshot {
   mode: 'containers'
   checkedAt: string | null
-  items: { name: string; label: string; kind: 'service' | 'database'; engine: string; dependsOn: string[]; state: 'RUNNING' | 'STOPPED' | 'MISSING' | 'UNKNOWN'; observedAt: string | null; changedAt: string | null; affectedBy: string[] }[]
+  items: { name: string; label: string; kind: 'service' | 'database'; engine: string; dependsOn: string[]; state: 'RUNNING' | 'STOPPED' | 'MISSING' | 'UNKNOWN'; observedAt: string | null; changedAt: string | null; affectedBy: string[]; metadata?: { containerId: string; image: string; health: string | null; startedAt: string | null; restartCount: number; restartPolicy: string; exitCode: number | null; oomKilled: boolean; observedAt: string | null } | null }[]
 }
 
 export function getContainers(token: string): Promise<ContainerSnapshot> {

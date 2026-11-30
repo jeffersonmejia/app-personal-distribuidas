@@ -79,3 +79,36 @@ components:
         affectedBy:
           type: array
           items: { type: string }
+        metadata:
+          description: Allowlisted Docker inspection fields sampled every 15 seconds; null when unavailable.
+          anyOf:
+            - $ref: '#/components/schemas/ContainerMetadata'
+            - type: 'null'
+    ContainerMetadata:
+      type: object
+      required: [containerId, image, health, startedAt, restartCount, restartPolicy, exitCode, oomKilled, observedAt]
+      properties:
+        containerId:
+          type: string
+        image:
+          type: string
+        health:
+          type: [string, 'null']
+          description: Docker health-check status; null when no health check exists.
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        restartCount:
+          type: integer
+          minimum: 0
+          description: Docker automatic restart count; does not count all manual recovery actions.
+        restartPolicy:
+          type: string
+        exitCode:
+          type: [integer, 'null']
+          description: Null while the container is running.
+        oomKilled:
+          type: boolean
+        observedAt:
+          type: [string, 'null']
+          format: date-time

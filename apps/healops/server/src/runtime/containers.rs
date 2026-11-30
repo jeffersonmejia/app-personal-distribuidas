@@ -26,6 +26,29 @@ struct Observation {
     observed_at: Option<String>,
     changed_at: Option<String>,
     affected_by: Vec<String>,
+    metadata: Option<ContainerMetadata>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContainerMetadata {
+    container_id: String,
+    image: String,
+    health: Option<String>,
+    started_at: Option<String>,
+    restart_count: u64,
+    restart_policy: String,
+    exit_code: Option<i32>,
+    oom_killed: bool,
+    #[serde(default)]
+    observed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ContainerInspection {
+    name: String,
+    #[serde(flatten)]
+    metadata: ContainerMetadata,
 }
 
 #[derive(Clone, Serialize)]
@@ -118,12 +141,16 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
                     observed_at: None,
                     changed_at: None,
                     affected_by: vec![],
+                    metadata: None,
                 })
                 .collect(),
         })),
     };
     let cache = monitor.snapshot.clone();
     tokio::spawn(async move {
+        let mut metadata_tick = 0_u8;
+        let mut local_metadata = None;
+        let mut wsl_metadata = None;
         let mut interval = tokio::time::interval(Duration::from_secs(3));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -135,6 +162,13 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
                     None
                 }
             });
+            if metadata_tick == 0 {
+                (local_metadata, wsl_metadata) = tokio::join!(
+                    inspect_metadata("docker", &targets, local.as_deref()),
+                    inspect_metadata("wsl", &targets, wsl.as_deref())
+                );
+            }
+            metadata_tick = (metadata_tick + 1) % 5;
             let now = Utc::now().to_rfc3339();
             let mut snapshot = cache.write().await;
             for item in &mut snapshot.items {
@@ -156,6 +190,23 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
                 }
                 item.state = state.into();
                 item.observed_at = inventory.as_ref().map(|_| now.clone());
+                let metadata = if item.target.engine == "wsl" {
+                    &wsl_metadata
+                } else {
+                    &local_metadata
+                };
+                item.metadata = inventory.as_ref().and_then(|_| {
+                    metadata
+                        .as_ref()?
+                        .iter()
+                        .find(|row: &&ContainerInspection| {
+                            row.name.trim_start_matches('/') == item.target.name
+                        })
+                        .map(|row| row.metadata.clone())
+                });
+                if matches!(state, "MISSING" | "UNKNOWN") {
+                    item.metadata = None;
+                }
             }
             let down: std::collections::HashSet<_> = snapshot
                 .items
@@ -188,8 +239,8 @@ struct DockerRow {
     state: String,
 }
 
-async fn inventory(engine: &str) -> Option<Vec<DockerRow>> {
-    let mut command = if engine == "wsl" {
+fn engine_command(engine: &str) -> Command {
+    if engine == "wsl" {
         let mut command = Command::new("wsl.exe");
         command.args([
             "-d",
@@ -200,7 +251,11 @@ async fn inventory(engine: &str) -> Option<Vec<DockerRow>> {
         command
     } else {
         Command::new("docker")
-    };
+    }
+}
+
+async fn inventory(engine: &str) -> Option<Vec<DockerRow>> {
+    let mut command = engine_command(engine);
     command
         .args(["container", "ls", "--all", "--format", "{{json .}}"])
         .stdin(Stdio::null())
@@ -220,6 +275,57 @@ async fn inventory(engine: &str) -> Option<Vec<DockerRow>> {
         .map(serde_json::from_str)
         .collect::<Result<Vec<_>, _>>()
         .ok()
+}
+
+async fn inspect_metadata(
+    engine: &str,
+    targets: &[Target],
+    inventory: Option<&[DockerRow]>,
+) -> Option<Vec<ContainerInspection>> {
+    let inventory = inventory?;
+    let names: Vec<_> = targets
+        .iter()
+        .filter(|target| {
+            target.engine == engine && inventory.iter().any(|row| row.names == target.name)
+        })
+        .map(|target| target.name.as_str())
+        .collect();
+    if names.is_empty() {
+        return Some(vec![]);
+    }
+    // Allowlist fields: never collect environment variables, mounts or health-check output.
+    let format = r#"{"name":{{json .Name}},"containerId":{{json .Id}},"image":{{json .Config.Image}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},"startedAt":{{json .State.StartedAt}},"restartCount":{{.RestartCount}},"restartPolicy":{{json .HostConfig.RestartPolicy.Name}},"exitCode":{{if .State.Running}}null{{else}}{{.State.ExitCode}}{{end}},"oomKilled":{{.State.OOMKilled}}}"#;
+    let mut command = engine_command(engine);
+    command
+        .args(["container", "inspect", "--format", format])
+        .args(names)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(10), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() || output.stdout.len() > 1024 * 1024 {
+        return None;
+    }
+    let mut rows: Vec<ContainerInspection> = std::str::from_utf8(&output.stdout)
+        .ok()?
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()
+        .ok()?;
+    let now = Utc::now().to_rfc3339();
+    for row in &mut rows {
+        row.metadata.observed_at = Some(now.clone());
+        if !row.metadata.started_at.as_deref().is_some_and(|value| {
+            chrono::DateTime::parse_from_rfc3339(value).is_ok_and(|date| date.timestamp() > 0)
+        }) {
+            row.metadata.started_at = None;
+        }
+    }
+    Some(rows)
 }
 
 async fn read(State(monitor): State<Monitor>) -> Json<Snapshot> {
