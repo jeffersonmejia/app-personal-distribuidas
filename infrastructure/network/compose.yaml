@@ -115,7 +115,7 @@ services:
       DISABLE_PARSERS: crowdsecurity/whitelists
       CUSTOM_HOSTNAME: healops-local
     volumes:
-      - ./acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ../security/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
       - ../../.secrets/network/logs:/var/log/traefik:ro
       - crowdsec_config:/etc/crowdsec
       - crowdsec_data:/var/lib/crowdsec/data
