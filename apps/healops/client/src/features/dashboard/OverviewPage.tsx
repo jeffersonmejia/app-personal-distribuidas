@@ -37,8 +37,8 @@ export function OverviewPage() {
         <Metric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" />
         <Metric label="Heap JVM" value={overview.jvmHeapUsageRatio === null ? null : overview.jvmHeapUsageRatio * 100} unit="%" />
         <Metric label="Incidentes activos" value={overview.activeIncidentCount} unit="" />
-        <Metric label="Incidentes resueltos · 24 h" value={overview.resolvedIncidentCount24h} unit="" />
-        <Metric label="Recuperaciones · 24 h" value={overview.recoveryCount24h} unit="" unavailableText={overview.recoveryDataStatus === 'NOT_IMPLEMENTED' ? 'No implementado' : undefined} />
+        <Metric label="Incidentes resueltos en 24 h" value={overview.resolvedIncidentCount24h} unit="" />
+        <Metric label="Recuperaciones en 24 h" value={overview.recoveryCount24h} unit="" unavailableText={overview.recoveryDataStatus === 'NOT_IMPLEMENTED' ? 'No implementado' : undefined} />
       </section>
       <section className="chart-grid" aria-label="Historial reciente">
         <MetricChart title="Solicitudes" points={overview.requestHistory} suffix=" req/s" />

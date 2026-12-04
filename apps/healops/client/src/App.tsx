@@ -4,18 +4,22 @@ import { AuthProvider, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
 import { getApiErrorMessage } from './shared/ui/ResourceMessage'
+import { ColorSchemeToggle } from './shared/theme/ColorSchemeToggle'
 
-const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then((module) => ({ default: module.OverviewPage })))
+const OverviewPage = lazy(() => import('./features/dashboard/OverviewDashboard').then((module) => ({ default: module.OverviewDashboard })))
+const ContainersPage = lazy(() => import('./features/dashboard/ContainerDashboard').then((module) => ({ default: module.ContainerDashboard })))
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
 const IntelligencePage = lazy(() => import('./features/intelligence/IntelligencePage').then((module) => ({ default: module.IntelligencePage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const SecurityPage = lazy(() => import('./features/shell/OperationsPages').then((module) => ({ default: module.SecurityPage })))
+const RecoveryOverviewPage = lazy(() => import('./features/shell/OperationsPages').then((module) => ({ default: module.RecoveryOverviewPage })))
 
 const resilienceFeatures = [
-  { title: 'Monitorea', description: 'Consulta el estado de tus servicios, sigue sus métricas y explora las dependencias entre aplicaciones.' },
-  { title: 'Diagnostica', description: 'Relaciona señales con incidentes, revisa qué ocurrió y encuentra evidencia del servicio afectado.' },
-  { title: 'Recupera', description: 'Evalúa políticas y evidencia, pide aprobación cuando haga falta y verifica cada respuesta.' },
+  { title: 'Monitorea', description: 'Consulta la disponibilidad de tus servicios y la base de datos de los microservicios.' },
+  { title: 'Detecta', description: 'Identifica contenedores detenidos y la caída de la base de datos de los microservicios.' },
+  { title: 'Visualiza', description: 'Recibe avisos y revisa qué servicios dependen del contenedor afectado.' },
 ]
 
 const loginSlides = [
@@ -82,9 +86,9 @@ function LoginScreen() {
     }
   }
 
-  return <main className="login-layout"><section className="login-card">
+  return <main className="login-layout"><div className="login-theme"><ColorSchemeToggle /></div><section className="login-card">
     <header className="login-heading"><h2>Iniciar sesión</h2></header>
-    <header className="login-brand"><h1>SRAP</h1><p>Sistema de recuperación de aplicaciones distribuidas</p></header>
+    <header className="login-brand"><h1>HealOps</h1><p>Monitoreo de contenedores</p></header>
     <form className="login-form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="username">Usuario</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg><input className="login-input" id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={64} /></span>
       <label htmlFor="password">Contraseña</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2.5" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg><input className="login-input" id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} /></span>
@@ -99,11 +103,13 @@ function LoginScreen() {
         <p>{visibleDescription}</p>
       </div>}
     </div>
-    <button className="login-carousel-progress" type="button" aria-label="Pasar a la siguiente foto" onClick={() => setActivePhoto((current) => (current + 1) % loginSlides.length)}>
+    <button className="login-photo-control login-photo-previous" type="button" aria-label="Foto anterior" onClick={() => setActivePhoto(current => (current - 1 + loginSlides.length) % loginSlides.length)} />
+    <button className="login-photo-control login-photo-next" type="button" aria-label="Foto siguiente" onClick={() => setActivePhoto(current => (current + 1) % loginSlides.length)} />
+    <div className="login-carousel-progress" aria-hidden="true">
       <span className="login-carousel-progress-track" aria-hidden="true">{loginSlides.map((slide, index) => <span className="login-carousel-progress-segment" key={slide.src}>
           <span key={`${activePhoto}-${index}`} className={index < activePhoto ? 'is-complete' : index === activePhoto ? 'is-current' : ''} />
         </span>)}</span>
-    </button>
+    </div>
   </div></aside></main>
 }
 
@@ -129,18 +135,21 @@ function AuthenticatedRoutes() {
   const { session, restoring } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  const knownPath = ['/', '/services', '/incidents', '/ai', '/settings'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/containers', '/services', '/incidents', '/ai', '/settings', '/security', '/recovery'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring) return <LoadingScreen label="Verificando sesión…" />
   if (!session) return <LoginScreen />
   return <LiveEventsProvider><Suspense fallback={<LoadingScreen label="Cargando sección…" />}><Routes>
     <Route element={<AppShell />}>
       <Route index element={<OverviewPage />} />
+      <Route path="containers" element={<ContainersPage />} />
       <Route path="services" element={<ServicesPage />} />
       <Route path="incidents" element={<IncidentsPage />} />
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
       <Route path="ai" element={<IntelligencePage />} />
       <Route path="settings" element={<SettingsPage />} />
+      <Route path="security" element={<SecurityPage />} />
+      <Route path="recovery" element={<RecoveryOverviewPage />} />
       <Route path="*" element={<NotFoundScreen />} />
     </Route>
   </Routes></Suspense></LiveEventsProvider>

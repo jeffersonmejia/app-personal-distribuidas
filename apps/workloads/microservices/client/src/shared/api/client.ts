@@ -1,9 +1,9 @@
 import type { AccessTokenResponse, ApiProblem, LabOrder, OrderPage, ProductPage } from './contracts'
 
 const origins = {
-  auth: import.meta.env.VITE_LAB_AUTH_API_URL ?? (import.meta.env.DEV ? '/lab-api/auth' : 'http://127.0.0.1:18081'),
-  products: import.meta.env.VITE_LAB_PRODUCTS_API_URL ?? (import.meta.env.DEV ? '/lab-api/products' : 'http://127.0.0.1:18082'),
-  orders: import.meta.env.VITE_LAB_ORDERS_API_URL ?? (import.meta.env.DEV ? '/lab-api/orders' : 'http://127.0.0.1:18083'),
+  auth: import.meta.env.VITE_LAB_AUTH_API_URL ?? '/lab-api/auth',
+  products: import.meta.env.VITE_LAB_PRODUCTS_API_URL ?? '/lab-api/products',
+  orders: import.meta.env.VITE_LAB_ORDERS_API_URL ?? '/lab-api/orders',
 }
 
 export class LabApiError extends Error {

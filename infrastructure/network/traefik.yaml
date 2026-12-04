@@ -1,0 +1,38 @@
+entryPoints:
+  web:
+    address: :8080
+    forwardedHeaders:
+      insecure: false
+    transport:
+      respondingTimeouts:
+        readTimeout: 10s
+        writeTimeout: 30s
+        idleTimeout: 30s
+  health:
+    address: :8081
+providers:
+  file:
+    directory: /etc/traefik/routes
+    watch: true
+ping:
+  entryPoint: health
+api:
+  dashboard: false
+global:
+  sendAnonymousUsage: false
+  aliasHeadersStrategy: reject
+log:
+  level: WARN
+  format: json
+accessLog:
+  filePath: /var/log/traefik/access.log
+  format: json
+  bufferingSize: 0
+  fields:
+    defaultMode: keep
+    names:
+      ClientUsername: drop
+    headers:
+      defaultMode: drop
+    queryParameters:
+      defaultMode: drop

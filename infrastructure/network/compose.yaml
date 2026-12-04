@@ -1,0 +1,166 @@
+name: healops-protection
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  cpus: 0.5
+  mem_limit: 512m
+  pids_limit: 128
+  networks: [backend]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "5m", max-file: "2" }
+  healthcheck: &health
+    test: [CMD, curl, -fsS, http://127.0.0.1:8080/actuator/health/readiness]
+    interval: 15s
+    timeout: 4s
+    retries: 8
+    start_period: 40s
+
+services:
+  auth:
+    <<: *service
+    image: app-personal-distribuidas/microservices-auth:local
+    environment:
+      LAB_AUTH_QUARKUS_SERVER_ADDRESS: 0.0.0.0
+      LAB_AUTH_QUARKUS_SERVER_PORT: 8080
+      LAB_AUTH_DB_URL: jdbc:postgresql://database:5432/auth_db?connectTimeout=3&socketTimeout=5
+      LAB_AUTH_DB_USERNAME: auth_service
+      LAB_AUTH_DB_PASSWORD_FILE: /run/secrets/auth-db-password
+      LAB_AUTH_BOOTSTRAP_SECRET_FILE: /run/secrets/microservices-auth-bootstrap-key
+      LAB_AUTH_JWT_PRIVATE_KEY_FILE: /run/secrets/microservices-auth-private-key.pem
+      LAB_AUTH_JWT_PUBLIC_KEY_FILE: /run/secrets/microservices-auth-public-key.pem
+      LAB_AUTH_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/microservices-auth-public-key.pem
+    volumes:
+      - ../../.secrets/auth-db-password:/run/secrets/auth-db-password:ro
+      - ../../.secrets/microservices-auth-bootstrap-key:/run/secrets/microservices-auth-bootstrap-key:ro
+      - ../../.secrets/microservices-auth-private-key.pem:/run/secrets/microservices-auth-private-key.pem:ro
+      - ../../.secrets/microservices-auth-public-key.pem:/run/secrets/microservices-auth-public-key.pem:ro
+
+  products:
+    <<: *service
+    image: app-personal-distribuidas/microservices-products:local
+    environment:
+      LAB_PRODUCTS_SERVER_ADDRESS: 0.0.0.0
+      LAB_PRODUCTS_SERVER_PORT: 8080
+      LAB_PRODUCTS_DB_URL: jdbc:postgresql://database:5432/products_db?connectTimeout=3&socketTimeout=5
+      LAB_PRODUCTS_DB_USERNAME: products_service
+      LAB_PRODUCTS_JWT_PUBLIC_KEY_FILE: /run/secrets/microservices-auth-public-key.pem
+    volumes:
+      - ../../.secrets/products-db-password:/run/secrets/spring.datasource.password:ro
+      - ../../.secrets/microservices-auth-public-key.pem:/run/secrets/microservices-auth-public-key.pem:ro
+
+  orders:
+    <<: *service
+    image: app-personal-distribuidas/microservices-orders:local
+    environment:
+      LAB_ORDERS_SERVER_ADDRESS: 0.0.0.0
+      LAB_ORDERS_SERVER_PORT: 8080
+      LAB_ORDERS_DB_URL: jdbc:postgresql://database:5432/orders_db?connectTimeout=3&socketTimeout=5
+      LAB_ORDERS_DB_USERNAME: orders_service
+      LAB_ORDERS_JWT_PUBLIC_KEY_FILE: /run/secrets/microservices-auth-public-key.pem
+      LAB_ORDERS_PRODUCTS_BASE_URL: http://products:8080
+    volumes:
+      - ../../.secrets/orders-db-password:/run/secrets/spring.datasource.password:ro
+      - ../../.secrets/microservices-auth-public-key.pem:/run/secrets/microservices-auth-public-key.pem:ro
+    depends_on:
+      products: { condition: service_healthy }
+
+  traefik:
+    image: traefik:v3.8.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 64
+    command: ["--configFile=/etc/traefik/traefik.yaml"]
+    entrypoint: [/bin/sh, /etc/traefik/rotate.sh]
+    ports:
+      - "127.0.0.1:${PROTECTION_HTTP_PORT:-18280}:8080"
+      - "127.0.0.1:18281:8081"
+    volumes:
+      - ./traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ./routes.yaml:/etc/traefik/routes/routes.yaml:ro
+      - ./rotate.sh:/etc/traefik/rotate.sh:ro
+      - ../../.secrets/network/logs:/var/log/traefik
+    networks: [backend, security, edge]
+    healthcheck:
+      test: [CMD, traefik, healthcheck, --ping, --ping.entryPoint=health, --entryPoints.health.address=:8081]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+    logging: *logging
+    depends_on:
+      bouncer: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      products: { condition: service_healthy }
+      orders: { condition: service_healthy }
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.2
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 384m
+    pids_limit: 128
+    security_opt: ["no-new-privileges:true"]
+    env_file: ../../.secrets/network/crowdsec.env
+    environment:
+      COLLECTIONS: crowdsecurity/traefik
+      DISABLE_ONLINE_API: "true"
+      DISABLE_PARSERS: crowdsecurity/whitelists
+      CUSTOM_HOSTNAME: healops-local
+    volumes:
+      - ../security/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ../../.secrets/network/logs:/var/log/traefik:ro
+      - crowdsec_config:/etc/crowdsec
+      - crowdsec_data:/var/lib/crowdsec/data
+    networks: [security, updates]
+    healthcheck:
+      test: [CMD, cscli, lapi, status]
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    logging: *logging
+
+  bouncer:
+    image: samuelba/traefik_crowdsec_bouncer:v0.3.1
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.1
+    mem_limit: 64m
+    pids_limit: 64
+    env_file: ../../.secrets/network/bouncer.env
+    environment:
+      CROWDSEC_HOST: crowdsec:8080
+      CROWDSEC_HTTPS: "false"
+      CROWDSEC_MODE: stream
+      STREAM_UPDATE_INTERVAL: "5"
+      PORT: "8080"
+      LOG_LEVEL: warn
+      ACTIX_WORKERS: "1"
+    ports: ["127.0.0.1:18283:8080"]
+    networks: [security, edge]
+    logging: *logging
+    depends_on:
+      crowdsec: { condition: service_healthy }
+
+networks:
+  backend:
+    external: true
+    name: healops-protection-backend
+  security:
+    internal: true
+  edge: {}
+  updates: {}
+
+volumes:
+  crowdsec_config: {}
+  crowdsec_data: {}

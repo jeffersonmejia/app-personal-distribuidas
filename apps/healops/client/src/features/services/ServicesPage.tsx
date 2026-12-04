@@ -62,7 +62,7 @@ export function ServicesPage() {
             <h3>{selected?.name ?? 'Detalle del servicio'}</h3>
             {selected ? <>
               <StatePill state={selected.state} />
-              <p>{selected.kind} · ID <code>{selected.id}</code></p>
+              <p>{selected.kind}. ID: <code>{selected.id}</code></p>
               <p>CPU: {selected.processCpuUsageRatio === null ? 'Desconocido' : `${(selected.processCpuUsageRatio * 100).toFixed(1)}%`}</p>
               <p>Heap JVM: {selected.jvmHeapUsageRatio === null ? 'Desconocido' : `${(selected.jvmHeapUsageRatio * 100).toFixed(1)}%`}</p>
               <p>Última observación: {selected.observedAt ? new Date(selected.observedAt).toLocaleString() : 'Desconocida'}</p>

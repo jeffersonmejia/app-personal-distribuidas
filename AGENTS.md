@@ -25,8 +25,12 @@ Keep changes within the component that owns them. Before changing a boundary, AP
 | <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Products and Orders | `apps/workloads/microservices/products/`, `apps/workloads/microservices/orders/` | Spring Boot services |
 | <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices client | `apps/workloads/microservices/client/` | React web client |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/ml/` | Model training and evaluation |
-| <img src="https://api.iconify.design/lucide/server.svg?color=%230078D4" width="20" height="20" alt=""> | Local infrastructure | `compose.yaml`, `infrastructure/` | Separate PostgreSQL databases and observability configuration |
-| <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Local CLI and quality checks | `tools/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
+| <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | Databases | `compose.yaml`, `infrastructure/database/` | Separate PostgreSQL instances and initialization scripts for HealOps and Microservices |
+| <img src="https://api.iconify.design/lucide-chart-no-axes-combined.svg?color=%230078D4" width="20" height="20" alt=""> | Metrics observability | `infrastructure/observability/` | Its Compose project runs Prometheus and Grafana; local executable commands remain available. This is separate from the database Compose project. |
+| <img src="https://api.iconify.design/lucide-network.svg?color=%230078D4" width="20" height="20" alt=""> | Network gateway | `infrastructure/network/` | Traefik routes local API traffic; the directory contains the Compose project that integrates the protected workload. |
+| <img src="https://api.iconify.design/lucide-shield.svg?color=%230078D4" width="20" height="20" alt=""> | Security detection | `infrastructure/security/` | CrowdSec acquisition configuration for IOC/security-signal detection from gateway logs; its bouncer applies local decisions. |
+| <img src="https://api.iconify.design/lucide/cloud.svg?color=%230078D4" width="20" height="20" alt=""> | AWS lab infrastructure | `infrastructure/terraform/` | EC2 and network foundation for AWS Academy Learner Lab; reuses `LabInstanceProfile` without managing IAM. Application deployment remains pending. |
+| <img src="https://api.iconify.design/lucide-wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Local CLI and quality checks | `tools/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
 
 ```mermaid
 flowchart LR
@@ -34,12 +38,20 @@ flowchart LR
     HealOps --> Operator[Operator reviews evidence]
     Operator --> Action[Authorized recovery]
     Lab[Microservices: Auth, Products, Orders] --> Databases[(Separate PostgreSQL databases)]
-    Infra[Infrastructure and observability] -. supports .-> HealOps
-    Infra -. supports .-> Lab
+    DB[Database infrastructure<br/>PostgreSQL] -. persists .-> HealOps
+    DB -. persists .-> Lab
+    Metrics[Metrics observability<br/>Prometheus and Grafana] -. observes .-> HealOps
+    Metrics -. observes .-> Lab
+    Gateway[Network gateway<br/>Traefik] -. routes .-> Lab
+    Security[Security detection<br/>CrowdSec] -. analyzes gateway logs .-> Gateway
     Model[Optional ML workload] -. when requested .-> HealOps
 ```
 
-The Compose file provisions the two PostgreSQL databases. Application services and observability tools have their own scripts and configuration; do not assume Compose starts the whole platform.
+Infrastructure is split by responsibility under `infrastructure/`; see its [map](infrastructure/README.md). The root Compose file provisions the two PostgreSQL databases; Prometheus and Grafana provide metrics observability; Traefik handles network routing; and CrowdSec configuration lives under security detection, integrated by the network Compose project. These areas use different technologies and startup workflows. Do not assume one Compose command starts the whole platform. Keep IOC/security detection distinct from metrics dashboards and network routing when changing these components.
+
+### Future work: log observability with Kibana
+
+Evaluate the separate Kibana log pipeline documented in [`infrastructure/observability/kibana/README.md`](infrastructure/observability/kibana/README.md). Prometheus remains in its own metrics directory. Kibana would require a compatible log store such as Elasticsearch or OpenSearch, log collection and retention policies, and resource measurements. Assess storage, memory, and CPU costs before enabling it locally or in CI. Kibana and its log backend are not currently part of the repository infrastructure.
 
 ## <img src="https://api.iconify.design/lucide/layers-3.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Technology map
 

@@ -13,17 +13,25 @@ export function useResource<T>(load: () => Promise<T>, refreshKey?: unknown, int
   useEffect(() => {
     let current = true
     let inFlight = false
+    let firstLoad = true
+    let revealTimer: number | undefined
     const refresh = async () => {
       if (!current || inFlight) return
       inFlight = true
+      const started = performance.now()
+      const publish = (next: ResourceState<T>) => {
+        const delay = firstLoad ? Math.max(0, 450 - (performance.now() - started)) : 0
+        firstLoad = false
+        const reveal = () => { if (current) setState(next); inFlight = false }
+        if (delay > 0) revealTimer = window.setTimeout(reveal, delay)
+        else reveal()
+      }
       if (current) setState((previous) => previous.status === 'ready' ? previous : { status: 'loading', data: null, error: null })
       try {
         const data = await load()
-        if (current) setState({ status: 'ready', data, error: null })
+        if (current) publish({ status: 'ready', data, error: null })
       } catch (error) {
-        if (current) setState({ status: 'error', data: null, error: error instanceof Error ? error : new Error('Error desconocido') })
-      } finally {
-        inFlight = false
+        if (current) publish({ status: 'error', data: null, error: error instanceof Error ? error : new Error('Error desconocido') })
       }
     }
     void refresh()
@@ -31,6 +39,7 @@ export function useResource<T>(load: () => Promise<T>, refreshKey?: unknown, int
     return () => {
       current = false
       if (timer) window.clearInterval(timer)
+      if (revealTimer) window.clearTimeout(revealTimer)
     }
   }, [load, refreshKey, generation, intervalMs])
 

@@ -51,7 +51,7 @@ export function NotificationCenter() {
       {resource.status === 'ready' && resource.data.items.length === 0 && <p className="empty-state">No hay notificaciones.</p>}
       {resource.status === 'ready' && resource.data.items.length > 0 && <>
         <ul className="notification-list">{resource.data.items.map((item) => <li key={item.id} className={item.read ? 'notification-read' : 'notification-unread'}>
-        <Link to={`/incidents/${item.incidentId}`} onClick={() => setOpen(false)}><span className={`severity severity-${item.severity.toLowerCase()}`}>{item.severity}</span><strong>{item.title}</strong><small>{new Date(item.occurredAt).toLocaleString()} · {item.status.replaceAll('_', ' ')}</small></Link>
+        <Link to={`/incidents/${item.incidentId}`} onClick={() => setOpen(false)}><span className={`severity severity-${item.severity.toLowerCase()}`}>{item.severity}</span><strong>{item.title}</strong><small>{new Date(item.occurredAt).toLocaleString()} / {item.status.replaceAll('_', ' ')}</small></Link>
         {!item.read && <button type="button" className="text-button" onClick={() => void markRead(item.id)}>Marcar como leída</button>}
         </li>)}</ul>
         <div className="notification-pagination"><span>Página {resource.data.page + 1} de {Math.max(resource.data.totalPages, 1)}</span><div>

@@ -17,22 +17,15 @@ afterEach(() => {
 })
 
 describe('application shell accessibility', () => {
-  it('announces live connection updates and keeps a single page heading hierarchy', () => {
-    const view = render(<MemoryRouter initialEntries={['/']}>
+  it('shows the observation mode and keeps a single page heading hierarchy', () => {
+    render(<MemoryRouter initialEntries={['/']}>
       <Routes><Route element={<AppShell />}><Route index element={<h2>Inicio</h2>} /></Route></Routes>
     </MemoryRouter>)
 
     expect(screen.getByRole('heading', { level: 1, name: 'HealOps' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 2, name: 'Inicio' })).toBeTruthy()
-    const status = screen.getByRole('status')
-    expect(status.getAttribute('aria-live')).toBe('polite')
-    expect(status.textContent).toContain('Conectando')
-
-    live.connection = 'reconnecting'
-    view.rerender(<MemoryRouter initialEntries={['/']}>
-      <Routes><Route element={<AppShell />}><Route index element={<h2>Inicio</h2>} /></Route></Routes>
-    </MemoryRouter>)
-    expect(screen.getByRole('status').textContent).toContain('Reconectando')
+    expect(screen.getByText('Solo observación')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'IA' })).toBeNull()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   })
 

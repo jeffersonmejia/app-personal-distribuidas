@@ -15,6 +15,38 @@ import type {
 
 const apiBase = ((import.meta.env.VITE_AIOPS_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '')
 
+export interface ContainerSnapshot {
+  mode: 'containers'
+  checkedAt: string | null
+  items: { name: string; label: string; kind: 'service' | 'database'; engine: string; dependsOn: string[]; state: 'RUNNING' | 'STOPPED' | 'MISSING' | 'UNKNOWN'; observedAt: string | null; changedAt: string | null; affectedBy: string[]; metadata?: { containerId: string; image: string; health: string | null; startedAt: string | null; restartCount: number; restartPolicy: string; exitCode: number | null; oomKilled: boolean; observedAt: string | null } | null }[]
+}
+
+export function getContainers(token: string): Promise<ContainerSnapshot> {
+  return request('/api/v1/containers', { token })
+}
+
+export interface NetworkSnapshot {
+  configured: boolean
+  observedAt: string
+  windowSeconds: number
+  logAvailable: boolean
+  proxyAvailable: boolean
+  bouncerAvailable: boolean
+  activeDecisions: number | null
+  sampled: boolean
+  requests: number
+  blocked: number
+  rateLimited: number
+  serverErrors: number
+  uniqueIps: number
+  ips: { ip: string; requests: number; blocked: number; rateLimited: number; serverErrors: number; averageLatencyMs: number; services: string[] }[]
+  timeline: { minute: number; requests: number; blocked: number; serverErrors: number }[]
+}
+
+export function getNetwork(token: string): Promise<NetworkSnapshot> {
+  return request('/api/v1/network', { token })
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -37,17 +69,20 @@ interface RequestOptions {
   token?: string | null
   csrf?: string | null
   method?: 'GET' | 'POST' | 'PUT'
+  body?: unknown
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json', 'X-Correlation-Id': crypto.randomUUID() })
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
   if (options.csrf) headers.set('X-CSRF-TOKEN', options.csrf)
+  if (options.body !== undefined) headers.set('Content-Type', 'application/json')
 
   const response = await fetch(`${apiBase}${path}`, {
     method: options.method ?? 'GET',
     credentials: 'include',
     headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
   })
   if (response.status === 204) return undefined as T
   const body = (await response.json().catch(() => null)) as ApiProblem | T | null

@@ -35,13 +35,16 @@ use crate::features::{
     },
     incidents::{
         application::{
-            ports::SecureTicketTokenGenerator,
+            ports::{IncidentReader, SecureTicketTokenGenerator},
             services::{EventTicketService, IncidentMonitor},
         },
         domain::{ObservationState as IncidentObservationState, ServiceObservation},
         infrastructure::{
             InMemoryEventTicketGrantStore, PostgresIncidentObservationStore,
             PostgresIncidentReader, PostgresNotificationReader,
+            redis_cache::{
+                CacheInvalidatingObservationStore, CachedIncidentReader, RedisIncidentCache,
+            },
         },
         presentation::{
             IncidentHttpState, router as incident_router,
@@ -142,6 +145,16 @@ impl SecureTicketTokenGenerator for RandomTicketTokens {
 }
 
 pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let container_mode = match env::var("AIOPS_MODE").as_deref() {
+        Ok("containers") | Err(env::VarError::NotPresent) => true,
+        Ok("advanced") => false,
+        _ => return Err("AIOPS_MODE must be containers or advanced".into()),
+    };
+    if container_mode
+        && env::var("AIOPS_RECOVERY_ENABLED").is_ok_and(|v| v.eq_ignore_ascii_case("true"))
+    {
+        return Err("container monitoring mode does not permit recovery".into());
+    }
     let bind_ip = env::var("AIOPS_SERVER_ADDRESS")
         .ok()
         .map(|address| address.parse::<IpAddr>())
@@ -160,9 +173,16 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "AIOPS_DATABASE_URL must contain the local PostgreSQL connection URL")?;
     let pool = create_local_pool(&database_url)?;
     crate::runtime::migrations::apply(&pool).await?;
+    if container_mode {
+        super::local_user::provision(pool.clone()).await?;
+    }
 
     #[cfg(feature = "agent-grpc")]
-    let recovery_runtime = super::recovery_runtime::configured(pool.clone()).await?;
+    let recovery_runtime = if container_mode {
+        None
+    } else {
+        super::recovery_runtime::configured(pool.clone()).await?
+    };
     #[cfg(not(feature = "agent-grpc"))]
     match env::var("AIOPS_RECOVERY_ENABLED") {
         Ok(value) if value.eq_ignore_ascii_case("true") => {
@@ -200,6 +220,20 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let auth_state = AuthHttpState::new(auth_api, Arc::new(verifier));
 
     let incident_reader = Arc::new(PostgresIncidentReader::new(pool.clone()));
+    let incident_cache = RedisIncidentCache::from_env(&database_url)?;
+    let http_incident_reader: Arc<dyn IncidentReader> = match &incident_cache {
+        Some(cache) => {
+            tracing::info!(
+                ttl_ms = 2_000,
+                "Redis enabled for HTTP incident list reads only"
+            );
+            Arc::new(CachedIncidentReader::new(
+                incident_reader.clone(),
+                cache.clone(),
+            ))
+        }
+        None => incident_reader.clone(),
+    };
     let collector = PrometheusHttpAdapter::new(
         PrometheusEndpoint::default_local(),
         PrometheusHttpConfig::default(),
@@ -207,7 +241,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     )
     .map_err(|_| "AIOps Prometheus collector configuration is invalid")?;
     let telemetry_source = Arc::new(collector.clone());
-    let _collector_task = collector.start_polling();
+    let _collector_task = (!container_mode).then(|| collector.start_polling());
     let runtime_metrics = Arc::new(
         PrometheusMetrics::new()
             .map_err(|_| "AIOps Prometheus exporter configuration is invalid")?,
@@ -215,7 +249,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     runtime_metrics.start_system_metrics();
     runtime_metrics.start_database_pool_metrics(pool.clone());
     let _development_inference = match std::env::var("AIOPS_DEVELOPMENT_INFERENCE_ENABLED") {
-        Ok(value) if value == "true" => {
+        Ok(value) if value == "true" && !container_mode => {
             match super::development_diagnosis::spawn(collector.clone()).await {
                 Ok(handle) => {
                     super::hybrid_diagnosis::spawn(
@@ -255,7 +289,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        Ok(value) if value == "false" => None,
+        Ok(value) if value == "false" || (value == "true" && container_mode) => None,
         Err(std::env::VarError::NotPresent) => None,
         _ => return Err("AIOPS_DEVELOPMENT_INFERENCE_ENABLED must be true or false".into()),
     };
@@ -268,14 +302,19 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (events, _) = tokio::sync::broadcast::channel(256);
     let publisher = BroadcastIncidentEventPublisher::new(events.clone());
     let monitor = Arc::new(IncidentMonitor::new(
-        PostgresIncidentObservationStore::new(pool.clone()),
+        CacheInvalidatingObservationStore::new(
+            Arc::new(PostgresIncidentObservationStore::new(pool.clone())),
+            incident_cache,
+        ),
         publisher,
     ));
-    spawn_incident_monitor(telemetry_source.clone(), monitor);
+    if !container_mode {
+        spawn_incident_monitor(telemetry_source.clone(), monitor);
+    }
 
     let origins = allowed_origins()?;
     let protected_incidents = incident_router(IncidentHttpState {
-        incidents: incident_reader.clone(),
+        incidents: http_incident_reader,
         notifications: Arc::new(PostgresNotificationReader::new(pool.clone())),
         tickets: tickets.clone(),
     })
@@ -298,8 +337,14 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(feature = "agent-grpc"))]
     let protected_recovery = Router::new();
     let telemetry_for_prediction = collector.clone();
-    let model_registry =
-        tokio::task::spawn_blocking(DevelopmentModelRegistry::load_bundled_artifact).await?;
+    let model_registry = if container_mode {
+        DevelopmentModelRegistry {
+            diagnosis: ModelMetadata::unavailable("diagnosis-rf", ModelTask::Diagnosis),
+            prediction: ModelMetadata::unavailable("prediction", ModelTask::Prediction),
+        }
+    } else {
+        tokio::task::spawn_blocking(DevelopmentModelRegistry::load_bundled_artifact).await?
+    };
     let protected_intelligence = intelligence_router(IntelligenceHttpState::new(
         Arc::new(model_registry),
         Arc::new(InactivePredictionSource),
@@ -315,6 +360,17 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         require_authenticated,
     ));
 
+    let protected_container_recovery = if container_mode {
+        crate::features::container_recovery::router(pool.clone())
+            .await?
+            .route_layer(middleware::from_fn_with_state(
+                auth_state.clone(),
+                require_authenticated,
+            ))
+    } else {
+        Router::new()
+    };
+
     let app =
         Router::new()
             .merge(prometheus_exporter_router(runtime_metrics.clone()))
@@ -323,6 +379,19 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .merge(protected_incidents)
             .merge(protected_recovery)
             .merge(protected_intelligence)
+            .merge(
+                super::containers::router()?.route_layer(middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    require_authenticated,
+                )),
+            )
+            .merge(
+                super::network::router()?.route_layer(middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    require_authenticated,
+                )),
+            )
+            .merge(protected_container_recovery)
             .merge(observability_router(telemetry_source).route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
             ))
@@ -709,7 +778,7 @@ async fn cors(
 fn spawn_incident_monitor(
     telemetry: Arc<dyn crate::features::observability::application::ports::TelemetrySnapshotSource>,
     monitor: Arc<
-        IncidentMonitor<PostgresIncidentObservationStore, BroadcastIncidentEventPublisher>,
+        IncidentMonitor<CacheInvalidatingObservationStore, BroadcastIncidentEventPublisher>,
     >,
 ) {
     tokio::spawn(async move {

@@ -53,6 +53,11 @@ const MIGRATIONS: &[Migration] = &[
         script: "V8__audit_recovery_denials.sql",
         sql: include_str!("../../migrations/V8__audit_recovery_denials.sql"),
     },
+    Migration {
+        version: 9,
+        script: "V9__manual_container_recovery.sql",
+        sql: include_str!("../../migrations/V9__manual_container_recovery.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

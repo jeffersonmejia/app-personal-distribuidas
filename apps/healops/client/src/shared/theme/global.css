@@ -8,6 +8,13 @@ body {
   margin: 0;
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input, textarea, [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 label {
@@ -33,6 +40,6 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid #0870A2;
+  outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
 }
