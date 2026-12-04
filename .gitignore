@@ -24,3 +24,12 @@ AGENTS.md
 # Root-level Markdown is local unless it is the public README
 /*.md
 !/README.md
+
+# Terraform local data, state, plans and inputs
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+# Keep .terraform.lock.hcl and terraform.tfvars.example tracked.
