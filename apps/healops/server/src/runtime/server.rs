@@ -35,13 +35,16 @@ use crate::features::{
     },
     incidents::{
         application::{
-            ports::SecureTicketTokenGenerator,
+            ports::{IncidentReader, SecureTicketTokenGenerator},
             services::{EventTicketService, IncidentMonitor},
         },
         domain::{ObservationState as IncidentObservationState, ServiceObservation},
         infrastructure::{
             InMemoryEventTicketGrantStore, PostgresIncidentObservationStore,
             PostgresIncidentReader, PostgresNotificationReader,
+            redis_cache::{
+                CacheInvalidatingObservationStore, CachedIncidentReader, RedisIncidentCache,
+            },
         },
         presentation::{
             IncidentHttpState, router as incident_router,
@@ -217,6 +220,20 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let auth_state = AuthHttpState::new(auth_api, Arc::new(verifier));
 
     let incident_reader = Arc::new(PostgresIncidentReader::new(pool.clone()));
+    let incident_cache = RedisIncidentCache::from_env(&database_url)?;
+    let http_incident_reader: Arc<dyn IncidentReader> = match &incident_cache {
+        Some(cache) => {
+            tracing::info!(
+                ttl_ms = 2_000,
+                "Redis enabled for HTTP incident list reads only"
+            );
+            Arc::new(CachedIncidentReader::new(
+                incident_reader.clone(),
+                cache.clone(),
+            ))
+        }
+        None => incident_reader.clone(),
+    };
     let collector = PrometheusHttpAdapter::new(
         PrometheusEndpoint::default_local(),
         PrometheusHttpConfig::default(),
@@ -285,7 +302,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (events, _) = tokio::sync::broadcast::channel(256);
     let publisher = BroadcastIncidentEventPublisher::new(events.clone());
     let monitor = Arc::new(IncidentMonitor::new(
-        PostgresIncidentObservationStore::new(pool.clone()),
+        CacheInvalidatingObservationStore::new(
+            Arc::new(PostgresIncidentObservationStore::new(pool.clone())),
+            incident_cache,
+        ),
         publisher,
     ));
     if !container_mode {
@@ -294,7 +314,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let origins = allowed_origins()?;
     let protected_incidents = incident_router(IncidentHttpState {
-        incidents: incident_reader.clone(),
+        incidents: http_incident_reader,
         notifications: Arc::new(PostgresNotificationReader::new(pool.clone())),
         tickets: tickets.clone(),
     })
@@ -758,7 +778,7 @@ async fn cors(
 fn spawn_incident_monitor(
     telemetry: Arc<dyn crate::features::observability::application::ports::TelemetrySnapshotSource>,
     monitor: Arc<
-        IncidentMonitor<PostgresIncidentObservationStore, BroadcastIncidentEventPublisher>,
+        IncidentMonitor<CacheInvalidatingObservationStore, BroadcastIncidentEventPublisher>,
     >,
 ) {
     tokio::spawn(async move {
