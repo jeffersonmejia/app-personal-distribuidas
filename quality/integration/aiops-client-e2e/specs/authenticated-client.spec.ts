@@ -34,7 +34,7 @@ test('authenticates against the Rust AIOps runtime, connects WebSocket, and rend
   for (const [label, heading] of [
     ['Servicios', 'Servicios'],
     ['Incidentes', 'Incidentes'],
-    ['IA', 'IA'],
+    ['Reglas', 'Reglas'],
     ['Ajustes', 'Ajustes'],
   ] as const) {
     await page.getByRole('link', { name: label, exact: true }).click()
@@ -64,8 +64,8 @@ test('authenticates against the Rust AIOps runtime, connects WebSocket, and rend
     '/api/v1/observability/overview',
     '/api/v1/services',
     '/api/v1/incidents',
-    '/api/v1/ai/models',
-    '/api/v1/ai/predictions',
+    '/api/v1/rules',
+    '/api/v1/rules/assessment',
     '/api/v1/notifications',
   ]))
 })

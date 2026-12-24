@@ -20,10 +20,10 @@ use crate::features::incidents::{
         IncidentSummary, IncidentTimelineEntry, ObservationState,
     },
 };
-use crate::features::intelligence::application::{
+use crate::features::observability::domain::default_topology_edges;
+use crate::features::rules::application::{
     hybrid_diagnosis::DiagnosisConclusion, ports::diagnosis_evidence::DiagnosisEvidenceRecord,
 };
-use crate::features::observability::domain::default_topology_edges;
 
 fn status(value: &str) -> Option<IncidentStatus> {
     Some(match value {

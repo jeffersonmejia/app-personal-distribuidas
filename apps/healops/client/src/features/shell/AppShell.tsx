@@ -9,7 +9,7 @@ const destinations = [
   { to: '/', label: 'Inicio', icon: 'home', end: true },
   { to: '/services', label: 'Servicios', icon: 'services' },
   { to: '/incidents', label: 'Incidentes', icon: 'incidents' },
-  { to: '/ai', label: 'IA', icon: 'intelligence' },
+  { to: '/rules', label: 'Reglas', icon: 'rules' },
   { to: '/settings', label: 'Ajustes', icon: 'settings' },
 ]
 
@@ -19,7 +19,7 @@ function NavigationIcon({ name }: { name: string }) {
     case 'home': return <svg viewBox="0 0 24 24" width="20" height="20" {...common}><path d="m3.5 10 8.5-7 8.5 7" /><path d="M5.5 9v11h13V9M9.5 20v-6h5v6" /></svg>
     case 'services': return <svg viewBox="0 0 24 24" width="20" height="20" {...common}><rect x="3.5" y="4" width="17" height="6" rx="2" /><rect x="3.5" y="14" width="17" height="6" rx="2" /><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6" /></svg>
     case 'incidents': return <svg viewBox="0 0 24 24" width="20" height="20" {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></svg>
-    case 'intelligence': return <svg viewBox="0 0 24 24" width="20" height="20" {...common}><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Z" /><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" /></svg>
+    case 'rules': return <svg viewBox="0 0 24 24" width="20" height="20" {...common}><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
     default: return <svg viewBox="0 0 24 24" width="20" height="20" {...common}><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="8" /></svg>
   }
 }

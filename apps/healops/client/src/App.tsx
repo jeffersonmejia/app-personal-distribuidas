@@ -9,7 +9,7 @@ const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
-const IntelligencePage = lazy(() => import('./features/intelligence/IntelligencePage').then((module) => ({ default: module.IntelligencePage })))
+const RulesPage = lazy(() => import('./features/rules/RulesPage').then((module) => ({ default: module.RulesPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 
 const resilienceFeatures = [
@@ -129,7 +129,7 @@ function AuthenticatedRoutes() {
   const { session, restoring } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  const knownPath = ['/', '/services', '/incidents', '/ai', '/settings'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/services', '/incidents', '/rules', '/settings'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring) return <LoadingScreen label="Verificando sesión…" />
   if (!session) return <LoginScreen />
@@ -139,7 +139,7 @@ function AuthenticatedRoutes() {
       <Route path="services" element={<ServicesPage />} />
       <Route path="incidents" element={<IncidentsPage />} />
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
-      <Route path="ai" element={<IntelligencePage />} />
+      <Route path="rules" element={<RulesPage />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="*" element={<NotFoundScreen />} />
     </Route>

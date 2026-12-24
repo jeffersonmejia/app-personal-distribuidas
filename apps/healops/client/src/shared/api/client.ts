@@ -1,16 +1,24 @@
 import type {
   AccessTokenResponse,
   ApiProblem,
+  ApplicationSecretList,
+  ApplicationSecretMetadata,
   CsrfTokenResponse,
   EventTicket,
   IncidentDetail,
   IncidentPage,
   IncidentStatus,
-  ModelList,
   NotificationPage,
   ObservabilityOverview,
-  PredictionResponse,
+  RuleAssessmentResponse,
+  RuleCatalog,
+  RuleEvaluationRequest,
+  RuleEvaluationResult,
   ServiceTopology,
+  SupervisedApplicationDetail,
+  SupervisedApplicationList,
+  UpsertApplicationSecretRequest,
+  UpsertSupervisedApplicationRequest,
 } from './contracts'
 
 const apiBase = ((import.meta.env.VITE_AIOPS_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '')
@@ -36,18 +44,25 @@ export class ApiError extends Error {
 interface RequestOptions {
   token?: string | null
   csrf?: string | null
-  method?: 'GET' | 'POST' | 'PUT'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  body?: unknown
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json', 'X-Correlation-Id': crypto.randomUUID() })
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
   if (options.csrf) headers.set('X-CSRF-TOKEN', options.csrf)
+  let serializedBody: string | undefined
+  if (options.body !== undefined) {
+    headers.set('Content-Type', 'application/json')
+    serializedBody = JSON.stringify(options.body)
+  }
 
   const response = await fetch(`${apiBase}${path}`, {
     method: options.method ?? 'GET',
     credentials: 'include',
     headers,
+    ...(serializedBody !== undefined ? { body: serializedBody } : {}),
   })
   if (response.status === 204) return undefined as T
   const body = (await response.json().catch(() => null)) as ApiProblem | T | null
@@ -109,12 +124,78 @@ export function getIncident(token: string, id: string): Promise<IncidentDetail> 
   return request(`/api/v1/incidents/${encodeURIComponent(id)}`, { token })
 }
 
-export function getModels(token: string): Promise<ModelList> {
-  return request('/api/v1/ai/models', { token })
+export function getRules(token: string): Promise<RuleCatalog> {
+  return request('/api/v1/rules', { token })
 }
 
-export function getPredictions(token: string): Promise<PredictionResponse> {
-  return request('/api/v1/ai/predictions', { token })
+export function getRuleAssessment(token: string): Promise<RuleAssessmentResponse> {
+  return request('/api/v1/rules/assessment', { token })
+}
+
+export function evaluateRules(
+  token: string,
+  csrf: string,
+  payload: RuleEvaluationRequest,
+): Promise<RuleEvaluationResult> {
+  return request('/api/v1/rules/evaluate', { method: 'POST', token, csrf, body: payload })
+}
+
+export function listApplications(token: string): Promise<SupervisedApplicationList> {
+  return request('/api/v1/applications', { token })
+}
+
+export function getApplication(token: string, applicationId: string): Promise<SupervisedApplicationDetail> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { token })
+}
+
+export function createApplication(
+  token: string,
+  csrf: string,
+  payload: UpsertSupervisedApplicationRequest,
+): Promise<SupervisedApplicationDetail> {
+  return request('/api/v1/applications', { method: 'POST', token, csrf, body: payload })
+}
+
+export function updateApplication(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  payload: UpsertSupervisedApplicationRequest,
+): Promise<SupervisedApplicationDetail> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { method: 'PUT', token, csrf, body: payload })
+}
+
+export function deleteApplication(token: string, csrf: string, applicationId: string): Promise<void> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { method: 'DELETE', token, csrf })
+}
+
+export function listApplicationSecrets(token: string, applicationId: string): Promise<ApplicationSecretList> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}/secrets`, { token })
+}
+
+export function upsertApplicationSecret(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  secretKey: string,
+  payload: UpsertApplicationSecretRequest,
+): Promise<ApplicationSecretMetadata> {
+  return request(
+    `/api/v1/applications/${encodeURIComponent(applicationId)}/secrets/${encodeURIComponent(secretKey)}`,
+    { method: 'PUT', token, csrf, body: payload },
+  )
+}
+
+export function deleteApplicationSecret(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  secretKey: string,
+): Promise<void> {
+  return request(
+    `/api/v1/applications/${encodeURIComponent(applicationId)}/secrets/${encodeURIComponent(secretKey)}`,
+    { method: 'DELETE', token, csrf },
+  )
 }
 
 export function getNotifications(token: string, page = 0): Promise<NotificationPage> {

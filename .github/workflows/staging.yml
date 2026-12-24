@@ -20,11 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Java 25
+      - name: Set up Java 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '21'
           cache: maven
 
       - name: Package microservices and run Maven tests
@@ -41,20 +41,13 @@ jobs:
         with:
           node-version: '24'
           cache: pnpm
-          cache-dependency-path: |
-            apps/healops/client/pnpm-lock.yaml
-            apps/workloads/microservices/client/pnpm-lock.yaml
+          cache-dependency-path: apps/healops/client/pnpm-lock.yaml
 
-      - name: Build web clients
-        shell: bash
+      - name: Build HealOps web client
+        working-directory: apps/healops/client
         run: |
-          set -euo pipefail
-          for directory in apps/healops/client apps/workloads/microservices/client; do
-            pushd "$directory"
-            pnpm install --frozen-lockfile
-            pnpm build
-            popd
-          done
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: Build Microservices container images
         shell: bash
@@ -75,7 +68,6 @@ jobs:
           cp -R apps/workloads/microservices/auth/target/quarkus-app dist/release/microservices-auth
           find apps/workloads/microservices -path '*/target/*.jar' -type f -exec cp {} dist/release/ \;
           cp -R apps/healops/client/dist dist/release/healops-client
-          cp -R apps/workloads/microservices/client/dist dist/release/microservices-client
           test -n "$(find dist/release -maxdepth 1 -name '*.jar' -print -quit)"
           (
             cd dist

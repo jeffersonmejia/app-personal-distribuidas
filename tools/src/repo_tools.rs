@@ -184,7 +184,6 @@ fn print_map(root: &Path) {
         "apps/workloads/microservices/auth",
         "apps/workloads/microservices/products",
         "apps/workloads/microservices/orders",
-        "apps/workloads/microservices/client",
         "apps/workloads/ml",
         "tools",
         "quality",

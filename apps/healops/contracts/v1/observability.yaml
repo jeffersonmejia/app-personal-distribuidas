@@ -3,8 +3,9 @@ info:
   title: AIOps Observability and Diagnosis API
   version: 1.0.0
   description: >-
-    Versioned contract for telemetry, topology, incidents, model status,
-    predictions and per-user notifications. Missing data is never healthy.
+    Versioned contract for telemetry, topology, incidents, deterministic rule
+    evaluation, supervised applications, secrets metadata, and per-user
+    notifications. Missing data is never healthy.
 servers:
   - url: http://127.0.0.1:8080
     description: Local loopback development server.
@@ -17,8 +18,10 @@ tags:
     description: Incidentes correlacionados y notificaciones.
   - name: recovery
     description: Aprobación humana y despacho manual con auditoría.
-  - name: intelligence
-    description: Metadatos ML y predicción preventiva.
+  - name: rules
+    description: Catálogo, evaluación determinista y valoración de riesgo basada en reglas.
+  - name: applications
+    description: Configuración multi-aplicación y gestión de secretos cifrados.
 paths:
   /api/v1/observability/overview:
     get:
@@ -184,34 +187,283 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ApiProblem' }
-  /api/v1/ai/models:
+  /api/v1/rules:
     get:
-      operationId: listDiagnosticModels
-      tags: [intelligence]
-      summary: List local model metadata and decision eligibility.
+      operationId: listDiagnosticRules
+      tags: [rules]
+      summary: List deterministic supervision rules and decision eligibility.
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
       responses:
         '200':
-          description: Invalid and development-only models are not decision eligible.
+          description: Active deterministic rule catalog.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ModelList' }
+              schema: { $ref: '#/components/schemas/RuleCatalog' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-  /api/v1/ai/predictions:
+  /api/v1/rules/assessment:
     get:
-      operationId: getIncidentPredictions
-      tags: [intelligence]
-      summary: Read incident risk in the next 60 seconds.
+      operationId: getRuleRiskAssessment
+      tags: [rules]
+      summary: Read current rule-based risk assessment for the next 60 seconds.
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
       responses:
         '200':
-          description: UNKNOWN if recent samples or a validated model are unavailable.
+          description: UNKNOWN if recent telemetry samples are unavailable or stale.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PredictionResponse' }
+              schema: { $ref: '#/components/schemas/RuleAssessmentResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/rules/evaluate:
+    post:
+      operationId: evaluateSupervisionRules
+      tags: [rules]
+      summary: Deterministically evaluate supervision rules against supplied telemetry metrics.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuleEvaluationRequest' }
+      responses:
+        '200':
+          description: Deterministic rule evaluation result with matched rules and recommended action.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleEvaluationResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/applications:
+    get:
+      operationId: listSupervisedApplications
+      tags: [applications]
+      summary: List configured supervised applications ordered by slug.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Supervised application summaries.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisedApplicationList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      operationId: createSupervisedApplication
+      tags: [applications]
+      summary: Create a supervised application configuration and its service targets.
+      description: Requires ADMIN role and valid CSRF token.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpsertSupervisedApplicationRequest' }
+      responses:
+        '201':
+          description: Supervised application created.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+            Location:
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisedApplicationDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/applications/{applicationId}:
+    get:
+      operationId: getSupervisedApplication
+      tags: [applications]
+      summary: Read full configuration, service targets, and masked secret metadata for an application.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Supervised application detail.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisedApplicationDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: updateSupervisedApplication
+      tags: [applications]
+      summary: Atomically replace supervised application configuration, thresholds, and services.
+      description: Requires ADMIN role and valid CSRF token. Existing encrypted secrets are preserved.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpsertSupervisedApplicationRequest' }
+      responses:
+        '200':
+          description: Supervised application updated.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisedApplicationDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      operationId: deleteSupervisedApplication
+      tags: [applications]
+      summary: Delete a supervised application and cascade-delete its services and secrets.
+      description: Requires ADMIN role and valid CSRF token.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Supervised application deleted.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/applications/{applicationId}/secrets:
+    get:
+      operationId: listApplicationSecrets
+      tags: [applications]
+      summary: List masked secret metadata for a supervised application. Plaintext is never returned.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Masked secret metadata list.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationSecretList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/applications/{applicationId}/secrets/{secretKey}:
+    put:
+      operationId: upsertApplicationSecret
+      tags: [applications]
+      summary: Create or rotate an encrypted secret for a supervised application.
+      description: Requires ADMIN role and valid CSRF token. Stores AES-256-GCM ciphertext and returns masked metadata only.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: secretKey
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 128
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpsertApplicationSecretRequest' }
+      responses:
+        '200':
+          description: Secret encrypted and stored; masked metadata returned.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationSecretMetadata' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteApplicationSecret
+      tags: [applications]
+      summary: Delete a secret from a supervised application.
+      description: Requires ADMIN role and valid CSRF token.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/CsrfCookie'
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: secretKey
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 128
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$'
+      responses:
+        '204':
+          description: Secret deleted.
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/notifications:
     get:
       operationId: listNotifications
@@ -290,25 +542,67 @@ components:
       in: cookie
       required: true
       schema: { type: string }
+  headers:
+    CorrelationId:
+      description: UUID associated with this request and its server logs.
+      schema:
+        type: string
+        format: uuid
   responses:
+    BadRequest:
+      description: Request payload or parameters failed validation.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
     Unauthorized:
       description: Access token absent or invalid.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+    Forbidden:
+      description: Authenticated actor lacks required role or CSRF validation failed.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
     NotFound:
       description: Resource not found.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ApiProblem' }
+    Conflict:
+      description: Resource conflict or duplicate unique identifier.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ApiProblem' }
   schemas:
     ApiProblem:
       type: object
+      description: Normalized error compatible with RFC 9457 Problem Details.
       properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
         status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
         code: { type: string }
         correlationId: { type: string, format: uuid }
       required: [status, code, correlationId]
+      additionalProperties: true
     IncidentStatus:
       type: string
       enum: [DETECTADO, EN_DIAGNOSTICO, PENDIENTE_APROBACION, EN_RECUPERACION, RESUELTO, FALLIDO]
@@ -422,32 +716,220 @@ components:
             affectedServices: { type: array, items: { type: string } }
             timeline: { type: array, items: { $ref: '#/components/schemas/IncidentTimelineEntry' } }
           required: [probableCause, confidence, affectedServices, timeline]
-    ModelMetadata:
+    RuleCategory:
+      type: string
+      enum: [HEALTH, DIAGNOSIS, RISK_ASSESSMENT]
+    RuleSeverity:
+      type: string
+      enum: [INFO, WARNING, CRITICAL]
+    RuleRiskLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL, UNKNOWN]
+    RuleThresholds:
+      type: object
+      properties:
+        http5xxRateThreshold: { type: number, minimum: 0, maximum: 1, default: 0.01 }
+        latencyP95MsThreshold: { type: number, exclusiveMinimum: 0, default: 500 }
+        cpuUsageThreshold: { type: number, minimum: 0, maximum: 1, default: 0.85 }
+        memoryUsageThreshold: { type: number, minimum: 0, maximum: 1, default: 0.85 }
+        staleAfterSeconds: { type: integer, minimum: 1, maximum: 300, default: 15 }
+      required: [http5xxRateThreshold, latencyP95MsThreshold, cpuUsageThreshold, memoryUsageThreshold, staleAfterSeconds]
+      additionalProperties: false
+    RuleDefinition:
       type: object
       properties:
         id: { type: string }
-        task: { type: string, enum: [DIAGNOSIS, PREDICTION] }
-        version: { type: [string, 'null'] }
-        status: { type: string, enum: [NOT_CONFIGURED, INVALID, DEVELOPMENT_ONLY, VALIDATED] }
+        name: { type: string }
+        category: { $ref: '#/components/schemas/RuleCategory' }
+        description: { type: string }
+        severity: { $ref: '#/components/schemas/RuleSeverity' }
+        enabled: { type: boolean }
+        conditionSummary: { type: string }
         eligibleForDecision: { type: boolean }
-        checksum: { type: [string, 'null'] }
-      required: [id, task, version, status, eligibleForDecision, checksum]
+      required: [id, name, category, description, severity, enabled, conditionSummary, eligibleForDecision]
       additionalProperties: false
-    ModelList:
+    RuleCatalog:
       type: object
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/ModelMetadata' } }
+        items: { type: array, items: { $ref: '#/components/schemas/RuleDefinition' } }
       required: [items]
       additionalProperties: false
-    PredictionResponse:
+    MatchedRuleResult:
+      type: object
+      properties:
+        ruleId: { type: string }
+        ruleName: { type: string }
+        category: { $ref: '#/components/schemas/RuleCategory' }
+        severity: { $ref: '#/components/schemas/RuleSeverity' }
+        triggered: { type: boolean }
+        reason: { type: string }
+        observedValue: { type: [number, 'null'] }
+        threshold: { type: [number, 'null'] }
+      required: [ruleId, ruleName, category, severity, triggered, reason, observedValue, threshold]
+      additionalProperties: false
+    RuleAssessmentResponse:
       type: object
       properties:
         status: { type: string, enum: [AVAILABLE, UNKNOWN, DEGRADED] }
+        riskLevel: { $ref: '#/components/schemas/RuleRiskLevel' }
+        riskScore: { type: [number, 'null'], minimum: 0, maximum: 1 }
         horizonSeconds: { const: 60 }
-        probability: { type: [number, 'null'], minimum: 0, maximum: 1 }
         eligibleForDecision: { type: boolean }
         observedAt: { type: [string, 'null'], format: date-time }
-      required: [status, horizonSeconds, probability, eligibleForDecision, observedAt]
+        summary: { type: string }
+        matchedRules: { type: array, items: { $ref: '#/components/schemas/MatchedRuleResult' } }
+      required: [status, riskLevel, riskScore, horizonSeconds, eligibleForDecision, observedAt, summary, matchedRules]
+      additionalProperties: false
+    RuleEvaluationRequest:
+      type: object
+      properties:
+        applicationId: { type: [string, 'null'], format: uuid }
+        serviceId: { type: string, minLength: 1, maxLength: 128 }
+        serviceUp: { type: [boolean, 'null'] }
+        requestsPerSecond: { type: [number, 'null'], minimum: 0 }
+        http5xxRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        httpP95Milliseconds: { type: [number, 'null'], minimum: 0 }
+        cpuUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        memoryUsageRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        dependencyFailureRatio: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        upstreamDownServices: { type: array, items: { type: string, minLength: 1, maxLength: 128 } }
+        sampleAgeSeconds: { type: [integer, 'null'], minimum: 0 }
+      required: [serviceId]
+      additionalProperties: false
+    RuleEvaluationResult:
+      type: object
+      properties:
+        serviceId: { type: string }
+        state: { $ref: '#/components/schemas/ObservationState' }
+        severity: { $ref: '#/components/schemas/RuleSeverity' }
+        riskLevel: { $ref: '#/components/schemas/RuleRiskLevel' }
+        riskScore: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        probableCauseCode: { type: string }
+        probableCause: { type: string }
+        recommendedAction: { type: string }
+        evaluatedAt: { type: string, format: date-time }
+        thresholdsUsed: { $ref: '#/components/schemas/RuleThresholds' }
+        matchedRules: { type: array, items: { $ref: '#/components/schemas/MatchedRuleResult' } }
+      required: [serviceId, state, severity, riskLevel, riskScore, probableCauseCode, probableCause, recommendedAction, evaluatedAt, thresholdsUsed, matchedRules]
+      additionalProperties: false
+    ApplicationEnvironment:
+      type: string
+      enum: [LOCAL, DEVELOPMENT, STAGING, PRODUCTION]
+    SupervisedServiceKind:
+      type: string
+      enum: [APPLICATION, SERVICE, DATABASE]
+    SupervisedServiceInput:
+      type: object
+      properties:
+        serviceKey: { type: string, minLength: 2, maxLength: 64, pattern: '^[a-z0-9][a-z0-9._-]{1,63}$' }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        kind: { $ref: '#/components/schemas/SupervisedServiceKind' }
+        baseUrl: { type: string, format: uri, maxLength: 512 }
+        healthPath: { type: string, minLength: 1, maxLength: 256 }
+        metricsPath: { type: string, minLength: 1, maxLength: 256 }
+        dependsOn:
+          type: array
+          items: { type: string, minLength: 2, maxLength: 64, pattern: '^[a-z0-9][a-z0-9._-]{1,63}$' }
+      required: [serviceKey, displayName, kind, baseUrl, healthPath, metricsPath, dependsOn]
+      additionalProperties: false
+    SupervisedServiceConfig:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        serviceKey: { type: string }
+        displayName: { type: string }
+        kind: { $ref: '#/components/schemas/SupervisedServiceKind' }
+        baseUrl: { type: string, format: uri }
+        healthPath: { type: string }
+        metricsPath: { type: string }
+        dependsOn: { type: array, items: { type: string } }
+      required: [id, serviceKey, displayName, kind, baseUrl, healthPath, metricsPath, dependsOn]
+      additionalProperties: false
+    SupervisedApplicationSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        environment: { $ref: '#/components/schemas/ApplicationEnvironment' }
+        enabled: { type: boolean }
+        prometheusBaseUrl: { type: string, format: uri }
+        scrapeIntervalSeconds: { type: integer, minimum: 1, maximum: 300 }
+        serviceCount: { type: integer, minimum: 0 }
+        secretCount: { type: integer, minimum: 0 }
+        updatedAt: { type: string, format: date-time }
+      required: [id, slug, name, description, environment, enabled, prometheusBaseUrl, scrapeIntervalSeconds, serviceCount, secretCount, updatedAt]
+      additionalProperties: false
+    SupervisedApplicationList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/SupervisedApplicationSummary' } }
+      required: [items]
+      additionalProperties: false
+    UpsertSupervisedApplicationRequest:
+      type: object
+      properties:
+        slug: { type: string, minLength: 2, maxLength: 64, pattern: '^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$' }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        environment: { $ref: '#/components/schemas/ApplicationEnvironment' }
+        enabled: { type: boolean }
+        prometheusBaseUrl: { type: string, format: uri, maxLength: 512 }
+        scrapeIntervalSeconds: { type: integer, minimum: 1, maximum: 300 }
+        thresholds: { $ref: '#/components/schemas/RuleThresholds' }
+        services:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: '#/components/schemas/SupervisedServiceInput' }
+      required: [slug, name, environment, enabled, prometheusBaseUrl, scrapeIntervalSeconds, thresholds, services]
+      additionalProperties: false
+    ApplicationSecretMetadata:
+      type: object
+      description: Masked metadata for an encrypted secret. Plaintext is never returned.
+      properties:
+        id: { type: string, format: uuid }
+        secretKey: { type: string }
+        description: { type: [string, 'null'] }
+        maskedPreview: { type: string }
+        keyVersion: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, secretKey, description, maskedPreview, keyVersion, createdAt, updatedAt]
+      additionalProperties: false
+    ApplicationSecretList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ApplicationSecretMetadata' } }
+      required: [items]
+      additionalProperties: false
+    UpsertApplicationSecretRequest:
+      type: object
+      properties:
+        value: { type: string, format: password, minLength: 1, maxLength: 8192 }
+        description: { type: [string, 'null'], maxLength: 500 }
+      required: [value]
+      additionalProperties: false
+    SupervisedApplicationDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        environment: { $ref: '#/components/schemas/ApplicationEnvironment' }
+        enabled: { type: boolean }
+        prometheusBaseUrl: { type: string, format: uri }
+        scrapeIntervalSeconds: { type: integer, minimum: 1, maximum: 300 }
+        serviceCount: { type: integer, minimum: 0 }
+        secretCount: { type: integer, minimum: 0 }
+        thresholds: { $ref: '#/components/schemas/RuleThresholds' }
+        services: { type: array, items: { $ref: '#/components/schemas/SupervisedServiceConfig' } }
+        secrets: { type: array, items: { $ref: '#/components/schemas/ApplicationSecretMetadata' } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, slug, name, description, environment, enabled, prometheusBaseUrl, scrapeIntervalSeconds, serviceCount, secretCount, thresholds, services, secrets, createdAt, updatedAt]
       additionalProperties: false
     Notification:
       type: object

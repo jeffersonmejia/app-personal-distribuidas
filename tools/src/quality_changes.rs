@@ -9,7 +9,6 @@ struct Plan {
     rust_tools: bool,
     java: bool,
     healops_client: bool,
-    microservices_client: bool,
     contracts: bool,
 }
 
@@ -137,7 +136,6 @@ fn make_plan(files: &BTreeSet<String>) -> Plan {
             || file.starts_with("apps/workloads/microservices/products/")
             || file.starts_with("apps/workloads/microservices/orders/");
         plan.healops_client |= file.starts_with("apps/healops/client/");
-        plan.microservices_client |= file.starts_with("apps/workloads/microservices/client/");
         plan.contracts |= file.starts_with("apps/healops/contracts/")
             || file.starts_with("apps/workloads/microservices/") && file.contains("/contracts/");
     }
@@ -230,24 +228,15 @@ fn commands(plan: &Plan) -> Vec<Check> {
             windows_cmd: true,
         });
     }
-    for (enabled, dir, label) in [
-        (plan.healops_client, "apps/healops/client", "HealOps client"),
-        (
-            plan.microservices_client,
-            "apps/workloads/microservices/client",
-            "Microservices client",
-        ),
-    ] {
-        if enabled {
-            for script in ["lint", "test", "build"] {
-                checks.push(Check {
-                    display: format!("pnpm {script} ({label})"),
-                    program: "pnpm",
-                    args: vec!["pnpm", script],
-                    cwd: dir,
-                    windows_cmd: true,
-                });
-            }
+    if plan.healops_client {
+        for script in ["lint", "test", "build"] {
+            checks.push(Check {
+                display: format!("pnpm {script} (HealOps client)"),
+                program: "pnpm",
+                args: vec!["pnpm", script],
+                cwd: "apps/healops/client",
+                windows_cmd: true,
+            });
         }
     }
     if plan.contracts {
