@@ -1,5 +1,6 @@
 import type {
   AccessTokenResponse,
+  ActiveSessionList,
   ApiProblem,
   ApplicationSecretList,
   ApplicationSecretMetadata,
@@ -17,6 +18,7 @@ import type {
   ServiceTopology,
   SupervisedApplicationDetail,
   SupervisedApplicationList,
+  SupervisedApplicationSummary,
   UpsertApplicationSecretRequest,
   UpsertSupervisedApplicationRequest,
 } from './contracts'
@@ -106,6 +108,14 @@ export function logout(csrf: string): Promise<void> {
   return request('/api/v1/auth/logout', { method: 'POST', csrf })
 }
 
+export function listActiveSessions(token: string): Promise<ActiveSessionList> {
+  return request('/api/v1/auth/sessions', { token })
+}
+
+export function revokeActiveSession(token: string, csrf: string, sessionId: string): Promise<void> {
+  return request(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE', token, csrf })
+}
+
 export function getOverview(token: string): Promise<ObservabilityOverview> {
   return request('/api/v1/observability/overview', { token })
 }
@@ -163,6 +173,34 @@ export function updateApplication(
   payload: UpsertSupervisedApplicationRequest,
 ): Promise<SupervisedApplicationDetail> {
   return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { method: 'PUT', token, csrf, body: payload })
+}
+
+export function updateApplicationAccentColor(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  accentColor: string,
+): Promise<SupervisedApplicationSummary> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}/accent-color`, {
+    method: 'PUT',
+    token,
+    csrf,
+    body: { accentColor },
+  })
+}
+
+export function updateApplicationRefreshInterval(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  scrapeIntervalSeconds: number,
+): Promise<SupervisedApplicationSummary> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}/refresh-interval`, {
+    method: 'PUT',
+    token,
+    csrf,
+    body: { scrapeIntervalSeconds },
+  })
 }
 
 export function deleteApplication(token: string, csrf: string, applicationId: string): Promise<void> {

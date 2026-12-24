@@ -89,6 +89,12 @@ pub struct SupervisedServiceConfig {
     pub depends_on: Vec<String>,
 }
 
+pub const DEFAULT_ACCENT_COLOR: &str = "#007AFF";
+
+fn default_accent_color() -> String {
+    DEFAULT_ACCENT_COLOR.to_owned()
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpsertSupervisedApplicationRequest {
@@ -98,10 +104,24 @@ pub struct UpsertSupervisedApplicationRequest {
     pub description: Option<String>,
     pub environment: ApplicationEnvironment,
     pub enabled: bool,
+    #[serde(default = "default_accent_color")]
+    pub accent_color: String,
     pub prometheus_base_url: String,
     pub scrape_interval_seconds: i32,
     pub thresholds: RuleThresholds,
     pub services: Vec<SupervisedServiceInput>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateApplicationAccentColorRequest {
+    pub accent_color: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateApplicationRefreshIntervalRequest {
+    pub scrape_interval_seconds: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -113,6 +133,7 @@ pub struct SupervisedApplicationSummary {
     pub description: Option<String>,
     pub environment: ApplicationEnvironment,
     pub enabled: bool,
+    pub accent_color: String,
     pub prometheus_base_url: String,
     pub scrape_interval_seconds: i32,
     pub service_count: usize,
@@ -135,6 +156,7 @@ pub struct SupervisedApplicationDetail {
     pub description: Option<String>,
     pub environment: ApplicationEnvironment,
     pub enabled: bool,
+    pub accent_color: String,
     pub prometheus_base_url: String,
     pub scrape_interval_seconds: i32,
     pub service_count: usize,
@@ -180,9 +202,11 @@ pub enum ApplicationValidationError {
     InvalidName,
     #[error("descripción excede el límite permitido")]
     InvalidDescription,
+    #[error("color de acento inválido; usa formato hexadecimal #RRGGBB")]
+    InvalidAccentColor,
     #[error("URL inválida o bloqueada por política SSRF")]
     InvalidUrl,
-    #[error("scrapeIntervalSeconds debe estar entre 1 y 300")]
+    #[error("scrapeIntervalSeconds debe estar entre 1 y 3600")]
     InvalidScrapeInterval,
     #[error("umbrales de regla inválidos")]
     InvalidThresholds(#[from] RuleValidationError),
@@ -303,6 +327,15 @@ pub fn validate_endpoint_path(path: &str) -> Result<(), ApplicationValidationErr
     Ok(())
 }
 
+pub fn validate_accent_color(raw: &str) -> Result<String, ApplicationValidationError> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
+        return Err(ApplicationValidationError::InvalidAccentColor);
+    }
+    Ok(trimmed.to_ascii_uppercase())
+}
+
 pub fn validate_upsert_request(
     req: &mut UpsertSupervisedApplicationRequest,
 ) -> Result<(), ApplicationValidationError> {
@@ -312,6 +345,7 @@ pub fn validate_upsert_request(
         return Err(ApplicationValidationError::InvalidName);
     }
     req.name = trimmed_name.to_owned();
+    req.accent_color = validate_accent_color(&req.accent_color)?;
 
     if let Some(desc) = req.description.as_mut() {
         let trimmed = desc.trim();
@@ -326,7 +360,7 @@ pub fn validate_upsert_request(
     }
 
     req.prometheus_base_url = validate_service_url(&req.prometheus_base_url)?;
-    if !(1..=300).contains(&req.scrape_interval_seconds) {
+    if !(1..=3600).contains(&req.scrape_interval_seconds) {
         return Err(ApplicationValidationError::InvalidScrapeInterval);
     }
     req.thresholds.validate()?;
@@ -465,6 +499,7 @@ mod tests {
             description: Some("  ".to_owned()),
             environment: ApplicationEnvironment::Local,
             enabled: true,
+            accent_color: "#007AFF".to_owned(),
             prometheus_base_url: "http://127.0.0.1:9090".to_owned(),
             scrape_interval_seconds: 5,
             thresholds: RuleThresholds::default(),

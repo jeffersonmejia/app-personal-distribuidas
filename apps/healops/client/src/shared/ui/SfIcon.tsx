@@ -12,6 +12,19 @@ export type SfIconName =
   | 'server'
   | 'bolt'
   | 'sliders'
+  | 'house'
+  | 'clock'
+  | 'gear'
+  | 'bell'
+  | 'logout'
+  | 'personCircle'
+  | 'cpu'
+  | 'memory'
+  | 'checkmarkCircle'
+  | 'exclamation'
+  | 'plus'
+  | 'chevronUpDown'
+  | 'checkmark'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -124,6 +137,101 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
           <circle cx="15.5" cy="12" r="2.4" />
           <rect x="3.5" y="16.25" width="17" height="2" rx="1" opacity="0.45" />
           <circle cx="10.5" cy="17.25" r="2.4" />
+        </svg>
+      )
+    // SF Symbol: house.fill
+    case 'house':
+      return (
+        <svg {...shared}>
+          <path d="M11.2 3.1a1.25 1.25 0 0 1 1.6 0l7.6 6.45a1.1 1.1 0 0 1-.71 1.95H18.5v7.25A1.75 1.75 0 0 1 16.75 20.5h-2.5a.75.75 0 0 1-.75-.75V15a1.5 1.5 0 0 0-3 0v4.75a.75.75 0 0 1-.75.75h-2.5A1.75 1.75 0 0 1 5.5 18.75V11.5H4.31a1.1 1.1 0 0 1-.71-1.95l7.6-6.45Z" />
+        </svg>
+      )
+    // SF Symbol: clock.fill
+    case 'clock':
+      return (
+        <svg {...shared}>
+          <path fillRule="evenodd" clipRule="evenodd" d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm.85 4.75a.85.85 0 1 0-1.7 0v5.1c0 .29.15.56.4.72l3.4 2.15a.85.85 0 1 0 .9-1.44l-3-1.9V7.25Z" />
+        </svg>
+      )
+    // SF Symbol: gearshape.fill
+    case 'gear':
+      return (
+        <svg {...shared}>
+          <path fillRule="evenodd" clipRule="evenodd" d="M10.45 2.75a1.55 1.55 0 0 1 3.1 0l.26 1.55a7.3 7.3 0 0 1 1.88.78l1.28-.9a1.55 1.55 0 0 1 2.2 2.2l-.9 1.28c.34.59.6 1.22.78 1.88l1.55.26a1.55 1.55 0 0 1 0 3.1l-1.55.26a7.3 7.3 0 0 1-.78 1.88l.9 1.28a1.55 1.55 0 0 1-2.2 2.2l-1.28-.9a7.3 7.3 0 0 1-1.88.78l-.26 1.55a1.55 1.55 0 0 1-3.1 0l-.26-1.55a7.3 7.3 0 0 1-1.88-.78l-1.28.9a1.55 1.55 0 0 1-2.2-2.2l.9-1.28a7.3 7.3 0 0 1-.78-1.88l-1.55-.26a1.55 1.55 0 0 1 0-3.1l1.55-.26c.18-.66.44-1.29.78-1.88l-.9-1.28a1.55 1.55 0 0 1 2.2-2.2l1.28.9c.59-.34 1.22-.6 1.88-.78l.26-1.55ZM12 8.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5Z" />
+        </svg>
+      )
+    // SF Symbol: bell.fill
+    case 'bell':
+      return (
+        <svg {...shared}>
+          <path d="M12 2.5a1.25 1.25 0 0 1 1.25 1.25v.42A6.5 6.5 0 0 1 18.5 10.5v3.55l1.2 1.6a.9.9 0 0 1-.72 1.45H5.02a.9.9 0 0 1-.72-1.45l1.2-1.6V10.5a6.5 6.5 0 0 1 5.25-6.33v-.42A1.25 1.25 0 0 1 12 2.5Zm-2.6 16h5.2a2.6 2.6 0 0 1-5.2 0Z" />
+        </svg>
+      )
+    // SF Symbol: rectangle.portrait.and.arrow.right
+    case 'logout':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M13.5 16.5v1.75A2.25 2.25 0 0 1 11.25 20.5h-4.5A2.25 2.25 0 0 1 4.5 18.25V5.75A2.25 2.25 0 0 1 6.75 3.5h4.5A2.25 2.25 0 0 1 13.5 5.75V7.5" />
+          <path d="M10.5 12h9" />
+          <path d="m16.75 8.75 3.25 3.25-3.25 3.25" />
+        </svg>
+      )
+    // SF Symbol: person.crop.circle.fill
+    case 'personCircle':
+      return (
+        <svg {...shared}>
+          <path fillRule="evenodd" clipRule="evenodd" d="M12 2.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5Zm0 4.35a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 0 0 0-6.2Zm-5.45 10.6a7.3 7.3 0 0 0 10.9 0c-.82-2.05-2.95-3.3-5.45-3.3s-4.63 1.25-5.45 3.3Z" />
+        </svg>
+      )
+    // SF Symbol: cpu.fill
+    case 'cpu':
+      return (
+        <svg {...shared}>
+          <rect x="6.5" y="6.5" width="11" height="11" rx="2.5" />
+          <path d="M9.5 2.5a.8.8 0 0 1 .8.8v2H8.7v-2a.8.8 0 0 1 .8-.8Zm5 0a.8.8 0 0 1 .8.8v2h-1.6v-2a.8.8 0 0 1 .8-.8Zm-5 16.2h1.6v2a.8.8 0 1 1-1.6 0v-2Zm5 0h1.6v2a.8.8 0 1 1-1.6 0v-2ZM2.5 9.5a.8.8 0 0 1 .8-.8h2v1.6h-2a.8.8 0 0 1-.8-.8Zm0 5a.8.8 0 0 1 .8-.8h2v1.6h-2a.8.8 0 0 1-.8-.8Zm16.2-5.8h2a.8.8 0 1 1 0 1.6h-2V8.7Zm0 5h2a.8.8 0 1 1 0 1.6h-2v-1.6Z" />
+        </svg>
+      )
+    // SF Symbol: memorychip.fill
+    case 'memory':
+      return (
+        <svg {...shared}>
+          <path fillRule="evenodd" clipRule="evenodd" d="M5.5 6.25A2.25 2.25 0 0 1 7.75 4h8.5a2.25 2.25 0 0 1 2.25 2.25v11.5A2.25 2.25 0 0 1 16.25 20h-8.5a2.25 2.25 0 0 1-2.25-2.25V6.25Zm3 2.5a.75.75 0 0 0-.75.75v5c0 .41.34.75.75.75h7a.75.75 0 0 0 .75-.75v-5a.75.75 0 0 0-.75-.75h-7Z" />
+        </svg>
+      )
+    // SF Symbol: checkmark.circle.fill
+    case 'checkmarkCircle':
+      return (
+        <svg {...shared}>
+          <path fillRule="evenodd" clipRule="evenodd" d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm4.18 7.43a.9.9 0 0 0-1.28-1.28l-3.95 3.96-1.85-1.85a.9.9 0 1 0-1.28 1.28l2.5 2.49a.9.9 0 0 0 1.27 0l4.59-4.6Z" />
+        </svg>
+      )
+    // SF Symbol: exclamationmark.triangle.fill
+    case 'exclamation':
+      return (
+        <svg {...shared}>
+          <path fillRule="evenodd" clipRule="evenodd" d="M10.45 3.9a1.8 1.8 0 0 1 3.1 0l7.55 13.1A1.8 1.8 0 0 1 19.55 19.7H4.45a1.8 1.8 0 0 1-1.55-2.7l7.55-13.1ZM12 8.75a.9.9 0 0 0-.9.9v3.6a.9.9 0 1 0 1.8 0v-3.6a.9.9 0 0 0-.9-.9Zm0 7.9a1.05 1.05 0 1 0 0-2.1 1.05 1.05 0 0 0 0 2.1Z" />
+        </svg>
+      )
+    // SF Symbol: plus
+    case 'plus':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      )
+    // SF Symbol: chevron.up.chevron.down
+    case 'chevronUpDown':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m8.25 9.25 3.75-3.75 3.75 3.75" />
+          <path d="m8.25 14.75 3.75 3.75 3.75-3.75" />
+        </svg>
+      )
+    // SF Symbol: checkmark
+    case 'checkmark':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m5.5 12.5 4.25 4.25 8.75-9.5" />
         </svg>
       )
   }

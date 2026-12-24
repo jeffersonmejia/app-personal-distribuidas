@@ -1,11 +1,12 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
+import { ActiveApplicationProvider } from './features/applications/ActiveApplicationContext'
 import { AuthProvider, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
 import { getApiErrorMessage } from './shared/ui/ResourceMessage'
 import { SfIcon } from './shared/ui/SfIcon'
-import { LoginSkeletonOverlay, SectionSkeleton } from './shared/ui/Skeleton'
+import { AppShellSkeleton, LoginSkeletonOverlay, SectionSkeleton } from './shared/ui/Skeleton'
 
 const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then((module) => ({ default: module.OverviewPage })))
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
@@ -13,6 +14,7 @@ const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').th
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
 const RulesPage = lazy(() => import('./features/rules/RulesPage').then((module) => ({ default: module.RulesPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 
 const REMEMBERED_USERNAME_KEY = 'srap.rememberedUsername'
 
@@ -62,15 +64,6 @@ function LoginScreen({ restoring }: { restoring: boolean }) {
   }
 
   return <main className="login-layout">
-    <svg className="liquid-svg-defs" aria-hidden="true" focusable="false">
-      <defs>
-        <filter id="ios-liquid-glass" x="-10%" y="-10%" width="120%" height="120%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.009 0.009" numOctaves="2" seed="7" result="noise" />
-          <feGaussianBlur in="noise" stdDeviation="4" result="smoothNoise" />
-          <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="10" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </defs>
-    </svg>
     <div className="login-bg-image" aria-hidden="true" />
     <section className="login-card">
       <div className="login-crossfade">
@@ -147,13 +140,14 @@ function NotFoundScreen() {
 }
 
 function AuthenticatedRoutes() {
-  const { session, restoring } = useAuth()
+  const { session, restoring, expectingSession } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  const knownPath = ['/', '/services', '/incidents', '/rules', '/settings'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/services', '/incidents', '/rules', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
+  if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
   if (restoring || !session) return <LoginScreen restoring={restoring} />
-  return <LiveEventsProvider><Suspense fallback={<div className="page-stack"><SectionSkeleton label="Cargando sección…" /></div>}><Routes>
+  return <ActiveApplicationProvider><LiveEventsProvider><Suspense fallback={<div className="page-stack"><SectionSkeleton label="Cargando sección…" /></div>}><Routes>
     <Route element={<AppShell />}>
       <Route index element={<OverviewPage />} />
       <Route path="services" element={<ServicesPage />} />
@@ -161,11 +155,32 @@ function AuthenticatedRoutes() {
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
       <Route path="rules" element={<RulesPage />} />
       <Route path="settings" element={<SettingsPage />} />
+      <Route path="profile" element={<ProfilePage />} />
       <Route path="*" element={<NotFoundScreen />} />
     </Route>
-  </Routes></Suspense></LiveEventsProvider>
+  </Routes></Suspense></LiveEventsProvider></ActiveApplicationProvider>
 }
 
 export default function App() {
-  return <AuthProvider><BrowserRouter><AuthenticatedRoutes /></BrowserRouter></AuthProvider>
+  return (
+    <AuthProvider>
+      <svg className="liquid-svg-defs" aria-hidden="true" focusable="false">
+        <defs>
+          <filter id="ios-liquid-glass" x="-10%" y="-10%" width="120%" height="120%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.009 0.009" numOctaves="2" seed="7" result="noise" />
+            <feGaussianBlur in="noise" stdDeviation="4" result="smoothNoise" />
+            <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="10" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+          <filter id="ios-liquid-lens" x="-10%" y="-10%" width="120%" height="120%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.007 0.007" numOctaves="2" seed="3" result="lensNoise" />
+            <feGaussianBlur in="lensNoise" stdDeviation="5" result="smoothLens" />
+            <feDisplacementMap in="SourceGraphic" in2="smoothLens" scale="16" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
+      <BrowserRouter>
+        <AuthenticatedRoutes />
+      </BrowserRouter>
+    </AuthProvider>
+  )
 }

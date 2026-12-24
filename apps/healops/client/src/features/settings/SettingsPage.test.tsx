@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createApplication,
@@ -137,7 +138,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
   })
 
   it('loads Microservices Lab, its services, thresholds, and masked secret preview', async () => {
-    render(<SettingsPage />)
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>)
 
     expect(await screen.findByText('Microservices Lab')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Configurar' }))
@@ -210,7 +211,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     vi.mocked(updateApplication).mockResolvedValueOnce({ ...secondApp, name: 'Billing Suite v2' })
     vi.mocked(deleteApplication).mockResolvedValueOnce(undefined)
 
-    render(<SettingsPage />)
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>)
     await screen.findByText('Microservices Lab')
 
     fireEvent.click(screen.getByRole('button', { name: '+ Nueva aplicación' }))
@@ -267,7 +268,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     })
     vi.mocked(deleteApplicationSecret).mockResolvedValueOnce(undefined)
 
-    const { container } = render(<SettingsPage />)
+    const { container } = render(<MemoryRouter><SettingsPage /></MemoryRouter>)
     await screen.findByText('Microservices Lab')
     fireEvent.click(screen.getByRole('button', { name: /Secretos \(1\)/ }))
     await screen.findByText('LAB_AUTH_BOOTSTRAP_KEY')
@@ -304,7 +305,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
   it('enforces read-only mode for OPERADOR role', async () => {
     auth.session.role = 'OPERADOR'
 
-    render(<SettingsPage />)
+    render(<MemoryRouter><SettingsPage /></MemoryRouter>)
 
     expect(await screen.findByText(/Modo solo lectura \(OPERADOR\)/)).toBeTruthy()
     expect(await screen.findByText('Microservices Lab')).toBeTruthy()

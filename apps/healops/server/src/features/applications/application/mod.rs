@@ -37,6 +37,18 @@ pub trait ApplicationsRepository: Send + Sync {
         request: &UpsertSupervisedApplicationRequest,
     ) -> Result<Option<SupervisedApplicationDetail>, ApplicationStoreError>;
 
+    async fn update_accent_color(
+        &self,
+        id: Uuid,
+        accent_color: &str,
+    ) -> Result<Option<SupervisedApplicationSummary>, ApplicationStoreError>;
+
+    async fn update_refresh_interval(
+        &self,
+        id: Uuid,
+        scrape_interval_seconds: i32,
+    ) -> Result<Option<SupervisedApplicationSummary>, ApplicationStoreError>;
+
     async fn delete(&self, id: Uuid) -> Result<bool, ApplicationStoreError>;
 
     async fn list_secrets(

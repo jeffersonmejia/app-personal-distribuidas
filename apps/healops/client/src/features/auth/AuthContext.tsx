@@ -15,9 +15,32 @@ interface AuthContextValue {
   session: AuthSession | null
   csrfToken: string | null
   restoring: boolean
+  expectingSession: boolean
   restoreError: Error | null
   signIn: (username: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+}
+
+const SESSION_HINT_KEY = 'srap.hasSession'
+
+function readSessionHint(): boolean {
+  try {
+    return window.sessionStorage.getItem(SESSION_HINT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeSessionHint(active: boolean): void {
+  try {
+    if (active) {
+      window.sessionStorage.setItem(SESSION_HINT_KEY, '1')
+    } else {
+      window.sessionStorage.removeItem(SESSION_HINT_KEY)
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -52,6 +75,7 @@ function restoreAuthOnce(): Promise<{ csrf: string; session: AuthSession | null 
 const MIN_SKELETON_MS = import.meta.env.MODE === 'test' ? 0 : 420
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const [expectingSession, setExpectingSession] = useState(() => readSessionHint())
   const [session, setSession] = useState<AuthSession | null>(null)
   const [csrfToken, setCsrfToken] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(true)
@@ -60,23 +84,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true
     const startedAt = Date.now()
+    const shouldHoldLoginSkeleton = !readSessionHint()
     void (async () => {
       try {
         const restored = await restoreAuthOnce()
         if (active) {
           setCsrfToken(restored.csrf)
           setSession(restored.session)
+          const hasSession = Boolean(restored.session)
+          writeSessionHint(hasSession)
+          setExpectingSession(hasSession)
           setRestoreError(null)
         }
       } catch (error) {
         if (active) {
           setSession(null)
+          writeSessionHint(false)
+          setExpectingSession(false)
           setRestoreError(error instanceof Error ? error : new Error('Session restoration failed'))
         }
       } finally {
-        const remaining = MIN_SKELETON_MS - (Date.now() - startedAt)
-        if (remaining > 0) {
-          await new Promise((resolve) => window.setTimeout(resolve, remaining))
+        if (shouldHoldLoginSkeleton) {
+          const remaining = MIN_SKELETON_MS - (Date.now() - startedAt)
+          if (remaining > 0) {
+            await new Promise((resolve) => window.setTimeout(resolve, remaining))
+          }
         }
         if (active) setRestoring(false)
       }
@@ -113,7 +145,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (username: string, password: string) => {
     const csrf = await loadCsrfToken()
     setCsrfToken(csrf)
-    setSession(toSession(await apiLogin(username, password, csrf)))
+    const nextSession = toSession(await apiLogin(username, password, csrf))
+    setSession(nextSession)
+    writeSessionHint(true)
+    setExpectingSession(true)
   }, [])
 
   const signOut = useCallback(async () => {
@@ -121,10 +156,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try { await apiLogout(csrf) } finally {
       setSession(null)
       setCsrfToken(null)
+      writeSessionHint(false)
+      setExpectingSession(false)
     }
   }, [csrfToken])
 
-  const value = useMemo(() => ({ session, csrfToken, restoring, restoreError, signIn, signOut }), [session, csrfToken, restoring, restoreError, signIn, signOut])
+  const value = useMemo(() => ({ session, csrfToken, restoring, expectingSession, restoreError, signIn, signOut }), [session, csrfToken, restoring, expectingSession, restoreError, signIn, signOut])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

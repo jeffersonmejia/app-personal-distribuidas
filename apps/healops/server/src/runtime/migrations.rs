@@ -58,6 +58,21 @@ const MIGRATIONS: &[Migration] = &[
         script: "V9__supervised_applications_and_secrets.sql",
         sql: include_str!("../../migrations/V9__supervised_applications_and_secrets.sql"),
     },
+    Migration {
+        version: 10,
+        script: "V10__application_accent_color.sql",
+        sql: include_str!("../../migrations/V10__application_accent_color.sql"),
+    },
+    Migration {
+        version: 11,
+        script: "V11__session_device_metadata.sql",
+        sql: include_str!("../../migrations/V11__session_device_metadata.sql"),
+    },
+    Migration {
+        version: 12,
+        script: "V12__application_refresh_interval_range.sql",
+        sql: include_str!("../../migrations/V12__application_refresh_interval_range.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

@@ -1,4 +1,8 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
+import { APP_ACCENT_COLORS, DEFAULT_ACCENT_COLOR } from '../../shared/theme/initializeTheme'
+import { SfIcon } from '../../shared/ui/SfIcon'
+import { OverviewSkeleton } from '../../shared/ui/Skeleton'
 import {
   createApplication,
   deleteApplication,
@@ -39,6 +43,7 @@ interface ApplicationFormDraft {
   description: string
   environment: ApplicationEnvironment
   enabled: boolean
+  accentColor: string
   prometheusBaseUrl: string
   scrapeIntervalSeconds: string
   thresholds: {
@@ -79,6 +84,7 @@ function emptyApplicationDraft(): ApplicationFormDraft {
     description: '',
     environment: 'LOCAL',
     enabled: true,
+    accentColor: DEFAULT_ACCENT_COLOR,
     prometheusBaseUrl: 'http://127.0.0.1:9090',
     scrapeIntervalSeconds: '3',
     thresholds: {
@@ -99,6 +105,7 @@ function detailToDraft(detail: SupervisedApplicationDetail): ApplicationFormDraf
     description: detail.description ?? '',
     environment: detail.environment,
     enabled: detail.enabled,
+    accentColor: detail.accentColor || DEFAULT_ACCENT_COLOR,
     prometheusBaseUrl: detail.prometheusBaseUrl,
     scrapeIntervalSeconds: String(detail.scrapeIntervalSeconds),
     thresholds: {
@@ -147,6 +154,7 @@ function draftToRequest(draft: ApplicationFormDraft): UpsertSupervisedApplicatio
     description: draft.description.trim() || null,
     environment: draft.environment,
     enabled: draft.enabled,
+    accentColor: draft.accentColor || DEFAULT_ACCENT_COLOR,
     prometheusBaseUrl: draft.prometheusBaseUrl.trim(),
     scrapeIntervalSeconds: Number(draft.scrapeIntervalSeconds),
     thresholds,
@@ -327,10 +335,6 @@ function ApplicationEditorForm({
 
       {activeSection === 'general' && (
         <div className="settings-section-panel">
-          <p className="settings-helper">
-            Identidad de la aplicación, entorno y origen de métricas en Prometheus.
-          </p>
-
           <div className="form-grid">
             <div className="form-field">
               <label htmlFor="app-slug">Slug</label>
@@ -343,7 +347,7 @@ function ApplicationEditorForm({
                 value={appDraft.slug}
                 onChange={(event) => updateDraft((current) => ({ ...current, slug: event.target.value }))}
               />
-              <small className="field-hint">Identificador único en minúsculas y guiones (ej. <code>billing-suite</code>).</small>
+              <small className="field-hint">Minúsculas y guiones (ej. <code>billing-suite</code>).</small>
             </div>
 
             <div className="form-field">
@@ -357,7 +361,7 @@ function ApplicationEditorForm({
                 value={appDraft.name}
                 onChange={(event) => updateDraft((current) => ({ ...current, name: event.target.value }))}
               />
-              <small className="field-hint">Nombre legible que verás en tablas y paneles de supervisión.</small>
+              <small className="field-hint">Nombre visible en HealOps.</small>
             </div>
 
             <div className="form-field">
@@ -376,7 +380,7 @@ function ApplicationEditorForm({
                 <option value="STAGING">STAGING</option>
                 <option value="PRODUCTION">PRODUCTION</option>
               </select>
-              <small className="field-hint">Clasifica si es un laboratorio local, desarrollo, staging o producción.</small>
+              <small className="field-hint">Ambiente de despliegue.</small>
             </div>
 
             <div className="form-field">
@@ -389,21 +393,22 @@ function ApplicationEditorForm({
                 value={appDraft.prometheusBaseUrl}
                 onChange={(event) => updateDraft((current) => ({ ...current, prometheusBaseUrl: event.target.value }))}
               />
-              <small className="field-hint">Origen de métricas para evaluar salud, latencia y saturación.</small>
+              <small className="field-hint">Origen de métricas.</small>
             </div>
 
             <div className="form-field">
-              <label htmlFor="app-scrape-interval">Intervalo de recolección (s)</label>
+              <label htmlFor="app-scrape-interval">Intervalo (s)</label>
               <input
                 id="app-scrape-interval"
                 type="number"
                 min="1"
+                max="3600"
                 required
                 disabled={!isAdmin}
                 value={appDraft.scrapeIntervalSeconds}
                 onChange={(event) => updateDraft((current) => ({ ...current, scrapeIntervalSeconds: event.target.value }))}
               />
-              <small className="field-hint">Cada cuántos segundos se consultan las señales (por defecto 3 s).</small>
+              <small className="field-hint">Frecuencia global (1–3600 s).</small>
             </div>
 
             <div className="form-field">
@@ -412,11 +417,34 @@ function ApplicationEditorForm({
                 id="app-description"
                 type="text"
                 disabled={!isAdmin}
-                placeholder="Breve propósito de esta aplicación"
+                placeholder="Propósito breve (opcional)"
                 value={appDraft.description}
                 onChange={(event) => updateDraft((current) => ({ ...current, description: event.target.value }))}
               />
-              <small className="field-hint">Opcional. Ayuda al equipo a distinguir rápidamente cada aplicación.</small>
+              <small className="field-hint">Opcional.</small>
+            </div>
+
+            <div className="form-field">
+              <label>Color de la aplicación</label>
+              <div className="app-color-swatches" role="group" aria-label="Color de la aplicación">
+                {APP_ACCENT_COLORS.map((swatch) => {
+                  const active = (appDraft.accentColor || DEFAULT_ACCENT_COLOR).toUpperCase() === swatch.hex
+                  return (
+                    <button
+                      key={swatch.hex}
+                      type="button"
+                      className={`app-color-swatch${active ? ' is-active' : ''}`}
+                      style={{ '--swatch-color': swatch.hex } as CSSProperties}
+                      title={swatch.label}
+                      aria-label={`Color ${swatch.label}`}
+                      aria-pressed={active}
+                      disabled={!isAdmin}
+                      onClick={() => updateDraft((current) => ({ ...current, accentColor: swatch.hex }))}
+                    />
+                  )
+                })}
+              </div>
+              <small className="field-hint">Tema global de esta app.</small>
             </div>
           </div>
 
@@ -428,20 +456,16 @@ function ApplicationEditorForm({
               checked={appDraft.enabled}
               onChange={(event) => updateDraft((current) => ({ ...current, enabled: event.target.checked }))}
             />
-            <span>Supervisión habilitada (si la desmarcas, la app queda pausada sin borrar su configuración)</span>
+            <span>Supervisión habilitada</span>
           </label>
         </div>
       )}
 
       {activeSection === 'thresholds' && (
         <div className="settings-section-panel">
-          <p className="settings-helper">
-            Límites que el motor de reglas usa para clasificar cada servicio como saludable, degradado o caído.
-          </p>
-
           <div className="form-grid">
             <div className="form-field">
-              <label htmlFor="thresh-5xx">Umbral HTTP 5xx (0-1)</label>
+              <label htmlFor="thresh-5xx">HTTP 5xx (0-1)</label>
               <input
                 id="thresh-5xx"
                 type="number"
@@ -456,11 +480,11 @@ function ApplicationEditorForm({
                   thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
                 }))}
               />
-              <small className="field-hint">Alerta cuando los errores 5xx superan <strong>{formatRatioPercent(appDraft.thresholds.http5xxRateThreshold)}</strong>.</small>
+              <small className="field-hint">Alerta &gt; <strong>{formatRatioPercent(appDraft.thresholds.http5xxRateThreshold)}</strong>.</small>
             </div>
 
             <div className="form-field">
-              <label htmlFor="thresh-p95">Umbral latencia p95 (ms)</label>
+              <label htmlFor="thresh-p95">Latencia p95 (ms)</label>
               <input
                 id="thresh-p95"
                 type="number"
@@ -474,11 +498,11 @@ function ApplicationEditorForm({
                   thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
                 }))}
               />
-              <small className="field-hint">Marca degradación si el p95 supera <strong>{appDraft.thresholds.latencyP95MsThreshold || '0'} ms</strong>.</small>
+              <small className="field-hint">Degradado &gt; <strong>{appDraft.thresholds.latencyP95MsThreshold || '0'} ms</strong>.</small>
             </div>
 
             <div className="form-field">
-              <label htmlFor="thresh-cpu">Umbral CPU (0-1)</label>
+              <label htmlFor="thresh-cpu">CPU (0-1)</label>
               <input
                 id="thresh-cpu"
                 type="number"
@@ -493,11 +517,11 @@ function ApplicationEditorForm({
                   thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
                 }))}
               />
-              <small className="field-hint">Saturación cuando el uso de CPU supera <strong>{formatRatioPercent(appDraft.thresholds.cpuUsageThreshold)}</strong>.</small>
+              <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.cpuUsageThreshold)}</strong>.</small>
             </div>
 
             <div className="form-field">
-              <label htmlFor="thresh-memory">Umbral memoria (0-1)</label>
+              <label htmlFor="thresh-memory">Memoria (0-1)</label>
               <input
                 id="thresh-memory"
                 type="number"
@@ -512,7 +536,7 @@ function ApplicationEditorForm({
                   thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
                 }))}
               />
-              <small className="field-hint">Saturación cuando la memoria supera <strong>{formatRatioPercent(appDraft.thresholds.memoryUsageThreshold)}</strong>.</small>
+              <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.memoryUsageThreshold)}</strong>.</small>
             </div>
 
             <div className="form-field">
@@ -838,12 +862,38 @@ function ApplicationEditorForm({
 export function SettingsPage() {
   const { session, csrfToken } = useAuth()
   const isAdmin = session?.role === 'ADMIN'
+  const [initialSkeleton, setInitialSkeleton] = useState(true)
+  const skeletonTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    skeletonTimerRef.current = window.setTimeout(() => {
+      setInitialSkeleton(false)
+      skeletonTimerRef.current = null
+    }, 220)
+    return () => {
+      if (skeletonTimerRef.current !== null) window.clearTimeout(skeletonTimerRef.current)
+    }
+  }, [])
 
   const loadApps = useCallback(() => listApplications(session!.accessToken), [session])
   const appsResource = useResource(loadApps)
 
   // viewMode: 'list' shows only the clean CRUD table; 'create' or 'edit' shows the focused sectioned workspace.
-  const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>('list')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>(() => (
+    isAdmin && searchParams.get('newApp') === '1' ? 'create' : 'list'
+  ))
+
+  useEffect(() => {
+    if (isAdmin && searchParams.get('newApp') === '1') {
+      setViewMode('create')
+      setSelectedAppId(null)
+      setActiveSection('general')
+      const next = new URLSearchParams(searchParams)
+      next.delete('newApp')
+      setSearchParams(next, { replace: true })
+    }
+  }, [isAdmin, searchParams, setSearchParams])
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState<EditorSection>('general')
   const [savingApp, setSavingApp] = useState(false)
@@ -1061,52 +1111,70 @@ export function SettingsPage() {
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <h2>{viewMode === 'list' ? 'Aplicaciones' : creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Aplicación')}</h2>
+          <h2>
+            {viewMode === 'list' ? 'Aplicaciones' : creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Aplicación')}
+          </h2>
           <p>
             {viewMode === 'list'
               ? 'Supervisa tus aplicaciones, servicios y secretos cifrados.'
               : creatingApp
                 ? 'Completa los datos generales, umbrales y al menos un servicio.'
                 : loadedDetail
-                  ? `${loadedDetail.slug} · ${loadedDetail.environment}`
+                  ? `${loadedDetail.slug} (${loadedDetail.environment})`
                   : 'Configuración por secciones.'}
           </p>
         </div>
-        {viewMode === 'list' ? (
-          isAdmin && (
-            <button type="button" className="button button-primary" onClick={startCreateApp}>
+        <div className="inline-actions">
+          {viewMode === 'list' && isAdmin && (
+            <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
               + Nueva aplicación
             </button>
-          )
-        ) : (
-          <button type="button" className="button button-secondary" onClick={openList}>
-            ← Volver
-          </button>
-        )}
+          )}
+          {viewMode !== 'list' && (
+            <button type="button" className="button button-secondary" onClick={openList}>
+              ← Volver
+            </button>
+          )}
+        </div>
       </div>
 
-      {!isAdmin && (
-        <p className="data-limit" role="note">
-          Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
-        </p>
-      )}
+      {initialSkeleton ? (
+        <OverviewSkeleton label="Cargando aplicaciones…" />
+      ) : (
+        <div className="section-fade-in">
+          {!isAdmin && (
+            <p className="data-limit" role="note">
+              Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
+            </p>
+          )}
 
-      {viewMode === 'list' && (
-        <>
-          <div className="settings-kpi-strip" aria-label="Resumen">
-            <div className="settings-kpi">
-              <span>Activas</span>
-              <strong>{totals.activeApps} / {totals.apps}</strong>
-            </div>
-            <div className="settings-kpi">
-              <span>Servicios</span>
-              <strong>{totals.services}</strong>
-            </div>
-            <div className="settings-kpi">
-              <span>Secretos</span>
-              <strong>{totals.secrets}</strong>
-            </div>
-          </div>
+          {viewMode === 'list' && (
+            <>
+              <section className="health-section" aria-label="Resumen de aplicaciones">
+                <div className="metric-grid">
+                  <article className="metric-card health-card health-tone-blue">
+                    <div className="health-card-top">
+                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="server" size={15} /></span>
+                      <p>Aplicaciones activas</p>
+                    </div>
+                    <strong className="health-value"><span>{totals.activeApps} / {totals.apps}</span></strong>
+                  </article>
+                  <article className="metric-card health-card health-tone-indigo">
+                    <div className="health-card-top">
+                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
+                      <p>Servicios registrados</p>
+                    </div>
+                    <strong className="health-value"><span>{totals.services}</span></strong>
+                  </article>
+                  <article className="metric-card health-card health-tone-green">
+                    <div className="health-card-top">
+                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="lock" size={15} /></span>
+                      <p>Secretos cifrados</p>
+                    </div>
+                    <strong className="health-value"><span>{totals.secrets}</span></strong>
+                  </article>
+                </div>
+              </section>
 
           <section className="detail-card">
             {listFeedback && (
@@ -1285,43 +1353,43 @@ export function SettingsPage() {
 
       {viewMode !== 'list' && (
         <section className="detail-card">
-          <div className="settings-tabs" role="tablist" aria-label="Secciones de configuración">
+          <div className="ios-segmented-control" role="tablist" aria-label="Secciones de configuración">
             <button
               type="button"
               role="tab"
               aria-selected={effectiveEditorSection === 'general'}
-              className={`settings-tab ${effectiveEditorSection === 'general' ? 'is-active' : ''}`}
+              className={`ios-segment ${effectiveEditorSection === 'general' ? 'is-active' : ''}`}
               onClick={() => setActiveSection('general')}
             >
-              1. Datos generales
+              Datos generales
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={effectiveEditorSection === 'thresholds'}
-              className={`settings-tab ${effectiveEditorSection === 'thresholds' ? 'is-active' : ''}`}
+              className={`ios-segment ${effectiveEditorSection === 'thresholds' ? 'is-active' : ''}`}
               onClick={() => setActiveSection('thresholds')}
             >
-              2. Umbrales
+              Umbrales
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={effectiveEditorSection === 'services'}
-              className={`settings-tab ${effectiveEditorSection === 'services' ? 'is-active' : ''}`}
+              className={`ios-segment ${effectiveEditorSection === 'services' ? 'is-active' : ''}`}
               onClick={() => setActiveSection('services')}
             >
-              3. Servicios {!creatingApp && loadedDetail ? `(${loadedDetail.services.length})` : ''}
+              Servicios {!creatingApp && loadedDetail ? `(${loadedDetail.services.length})` : ''}
             </button>
             {!creatingApp && (
               <button
                 type="button"
                 role="tab"
                 aria-selected={effectiveEditorSection === 'secrets'}
-                className={`settings-tab ${effectiveEditorSection === 'secrets' ? 'is-active' : ''}`}
+                className={`ios-segment ${effectiveEditorSection === 'secrets' ? 'is-active' : ''}`}
                 onClick={() => setActiveSection('secrets')}
               >
-                4. Secretos {loadedDetail ? `(${loadedDetail.secrets.length})` : ''}
+                Secretos {loadedDetail ? `(${loadedDetail.secrets.length})` : ''}
               </button>
             )}
           </div>
@@ -1534,6 +1602,8 @@ export function SettingsPage() {
             </div>
           )}
         </section>
+      )}
+        </div>
       )}
     </div>
   )

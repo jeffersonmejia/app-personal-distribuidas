@@ -17,8 +17,10 @@ use crate::features::{
     applications::{
         application::{ApplicationStoreError, ApplicationsRepository},
         domain::{
-            ApplicationSecretList, SupervisedApplicationList, UpsertApplicationSecretRequest,
-            UpsertSupervisedApplicationRequest, validate_secret_request, validate_upsert_request,
+            ApplicationSecretList, SupervisedApplicationList, UpdateApplicationAccentColorRequest,
+            UpdateApplicationRefreshIntervalRequest, UpsertApplicationSecretRequest,
+            UpsertSupervisedApplicationRequest, validate_accent_color, validate_secret_request,
+            validate_upsert_request,
         },
     },
     auth::domain::{AioPsRole, AuthenticatedUser},
@@ -48,6 +50,14 @@ pub fn router(state: ApplicationsHttpState) -> Router {
             get(get_application)
                 .put(update_application)
                 .delete(delete_application),
+        )
+        .route(
+            "/api/v1/applications/{application_id}/accent-color",
+            put(update_application_accent_color),
+        )
+        .route(
+            "/api/v1/applications/{application_id}/refresh-interval",
+            put(update_application_refresh_interval),
         )
         .route(
             "/api/v1/applications/{application_id}/secrets",
@@ -141,6 +151,55 @@ async fn update_application(
     let updated = state
         .repository
         .update(application_id, &request)
+        .await
+        .map_err(|err| map_store_error(err, correlation_id))?
+        .ok_or_else(|| ApiError::not_found("APPLICATION_NOT_FOUND", correlation_id))?;
+    Ok(json_response(StatusCode::OK, updated, correlation_id, None))
+}
+
+async fn update_application_accent_color(
+    State(state): State<ApplicationsHttpState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    headers: HeaderMap,
+    application_id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<UpdateApplicationAccentColorRequest>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let correlation_id = correlation_id(&headers);
+    require_admin(&user, correlation_id)?;
+    let Path(application_id) = application_id
+        .map_err(|_| ApiError::bad_request("INVALID_APPLICATION_ID", correlation_id))?;
+    let Json(request) =
+        body.map_err(|_| ApiError::bad_request("INVALID_REQUEST", correlation_id))?;
+    let accent_color = validate_accent_color(&request.accent_color)
+        .map_err(|_| ApiError::bad_request("INVALID_ACCENT_COLOR", correlation_id))?;
+    let updated = state
+        .repository
+        .update_accent_color(application_id, &accent_color)
+        .await
+        .map_err(|err| map_store_error(err, correlation_id))?
+        .ok_or_else(|| ApiError::not_found("APPLICATION_NOT_FOUND", correlation_id))?;
+    Ok(json_response(StatusCode::OK, updated, correlation_id, None))
+}
+
+async fn update_application_refresh_interval(
+    State(state): State<ApplicationsHttpState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    headers: HeaderMap,
+    application_id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<UpdateApplicationRefreshIntervalRequest>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let correlation_id = correlation_id(&headers);
+    require_admin(&user, correlation_id)?;
+    let Path(application_id) = application_id
+        .map_err(|_| ApiError::bad_request("INVALID_APPLICATION_ID", correlation_id))?;
+    let Json(request) =
+        body.map_err(|_| ApiError::bad_request("INVALID_REQUEST", correlation_id))?;
+    if !(1..=3600).contains(&request.scrape_interval_seconds) {
+        return Err(ApiError::bad_request("INVALID_SCRAPE_INTERVAL", correlation_id));
+    }
+    let updated = state
+        .repository
+        .update_refresh_interval(application_id, request.scrape_interval_seconds)
         .await
         .map_err(|err| map_store_error(err, correlation_id))?
         .ok_or_else(|| ApiError::not_found("APPLICATION_NOT_FOUND", correlation_id))?;
@@ -460,6 +519,7 @@ mod tests {
                 description: req.description.clone(),
                 environment: req.environment,
                 enabled: req.enabled,
+                accent_color: req.accent_color.clone(),
                 prometheus_base_url: req.prometheus_base_url.clone(),
                 scrape_interval_seconds: req.scrape_interval_seconds,
                 service_count: req.services.len(),
@@ -476,6 +536,20 @@ mod tests {
             _id: Uuid,
             _req: &UpsertSupervisedApplicationRequest,
         ) -> Result<Option<SupervisedApplicationDetail>, ApplicationStoreError> {
+            Ok(None)
+        }
+        async fn update_accent_color(
+            &self,
+            _id: Uuid,
+            _accent_color: &str,
+        ) -> Result<Option<SupervisedApplicationSummary>, ApplicationStoreError> {
+            Ok(None)
+        }
+        async fn update_refresh_interval(
+            &self,
+            _id: Uuid,
+            _scrape_interval_seconds: i32,
+        ) -> Result<Option<SupervisedApplicationSummary>, ApplicationStoreError> {
             Ok(None)
         }
         async fn delete(&self, _id: Uuid) -> Result<bool, ApplicationStoreError> {
@@ -527,6 +601,7 @@ mod tests {
             description: None,
             environment: ApplicationEnvironment::Local,
             enabled: true,
+            accent_color: "#007AFF".to_owned(),
             prometheus_base_url: "http://127.0.0.1:9090".to_owned(),
             scrape_interval_seconds: 5,
             thresholds: RuleThresholds::default(),

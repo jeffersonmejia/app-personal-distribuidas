@@ -221,6 +221,7 @@ export interface SupervisedApplicationSummary {
   description: string | null
   environment: ApplicationEnvironment
   enabled: boolean
+  accentColor: string
   prometheusBaseUrl: string
   scrapeIntervalSeconds: number
   serviceCount: number
@@ -239,6 +240,7 @@ export interface SupervisedApplicationDetail {
   description: string | null
   environment: ApplicationEnvironment
   enabled: boolean
+  accentColor: string
   prometheusBaseUrl: string
   scrapeIntervalSeconds: number
   thresholds: RuleThresholds
@@ -254,6 +256,7 @@ export interface UpsertSupervisedApplicationRequest {
   description?: string | null
   environment: ApplicationEnvironment
   enabled: boolean
+  accentColor?: string
   prometheusBaseUrl: string
   scrapeIntervalSeconds: number
   thresholds: RuleThresholds
@@ -297,6 +300,20 @@ export interface AccessTokenResponse {
   userId: string
   username: string
   role: 'ADMIN' | 'OPERADOR'
+}
+
+export interface ActiveSession {
+  id: string
+  startedAt: string
+  lastActiveAt: string
+  expiresAt: string
+  userAgent: string | null
+  clientIp: string | null
+  current: boolean
+}
+
+export interface ActiveSessionList {
+  items: ActiveSession[]
 }
 
 export interface CsrfTokenResponse {

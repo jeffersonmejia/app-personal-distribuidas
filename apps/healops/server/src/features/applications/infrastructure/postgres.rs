@@ -189,7 +189,7 @@ impl ApplicationsRepository for PostgresApplicationsRepository {
             .map_err(|_| ApplicationStoreError::Unavailable)?;
         let rows = client
             .query(
-                "SELECT a.id, a.slug, a.name, a.description, a.environment, a.enabled,
+                "SELECT a.id, a.slug, a.name, a.description, a.environment, a.enabled, a.accent_color,
                         a.prometheus_base_url, a.scrape_interval_seconds, a.updated_at,
                         (SELECT count(*) FROM aiops.supervised_application_services s WHERE s.application_id = a.id) AS service_count,
                         (SELECT count(*) FROM aiops.supervised_application_secrets k WHERE k.application_id = a.id) AS secret_count
@@ -232,6 +232,9 @@ impl ApplicationsRepository for PostgresApplicationsRepository {
                     environment,
                     enabled: row
                         .try_get("enabled")
+                        .map_err(|_| ApplicationStoreError::Unavailable)?,
+                    accent_color: row
+                        .try_get("accent_color")
                         .map_err(|_| ApplicationStoreError::Unavailable)?,
                     prometheus_base_url: row
                         .try_get("prometheus_base_url")
@@ -289,10 +292,10 @@ impl ApplicationsRepository for PostgresApplicationsRepository {
         let insert_res = tx
             .execute(
                 "INSERT INTO aiops.supervised_applications (
-                    id, slug, name, description, environment, enabled, prometheus_base_url,
+                    id, slug, name, description, environment, enabled, accent_color, prometheus_base_url,
                     scrape_interval_seconds, http5xx_rate_threshold, latency_p95_ms_threshold,
                     cpu_usage_threshold, memory_usage_threshold, stale_after_seconds
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
                 &[
                     &app_id,
                     &request.slug,
@@ -300,6 +303,7 @@ impl ApplicationsRepository for PostgresApplicationsRepository {
                     &request.description,
                     &request.environment.as_db_str(),
                     &request.enabled,
+                    &request.accent_color,
                     &request.prometheus_base_url,
                     &request.scrape_interval_seconds,
                     &request.thresholds.http5xx_rate_threshold,
@@ -365,13 +369,14 @@ impl ApplicationsRepository for PostgresApplicationsRepository {
                      description = $4,
                      environment = $5,
                      enabled = $6,
-                     prometheus_base_url = $7,
-                     scrape_interval_seconds = $8,
-                     http5xx_rate_threshold = $9,
-                     latency_p95_ms_threshold = $10,
-                     cpu_usage_threshold = $11,
-                     memory_usage_threshold = $12,
-                     stale_after_seconds = $13,
+                     accent_color = $7,
+                     prometheus_base_url = $8,
+                     scrape_interval_seconds = $9,
+                     http5xx_rate_threshold = $10,
+                     latency_p95_ms_threshold = $11,
+                     cpu_usage_threshold = $12,
+                     memory_usage_threshold = $13,
+                     stale_after_seconds = $14,
                      updated_at = statement_timestamp()
                  WHERE id = $1",
                 &[
@@ -381,6 +386,7 @@ impl ApplicationsRepository for PostgresApplicationsRepository {
                     &request.description,
                     &request.environment.as_db_str(),
                     &request.enabled,
+                    &request.accent_color,
                     &request.prometheus_base_url,
                     &request.scrape_interval_seconds,
                     &request.thresholds.http5xx_rate_threshold,
@@ -414,6 +420,152 @@ impl ApplicationsRepository for PostgresApplicationsRepository {
             .await
             .map_err(|_| ApplicationStoreError::Unavailable)?;
         Ok(Some(detail))
+    }
+
+    async fn update_accent_color(
+        &self,
+        id: Uuid,
+        accent_color: &str,
+    ) -> Result<Option<SupervisedApplicationSummary>, ApplicationStoreError> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let Some(row) = client
+            .query_opt(
+                "UPDATE aiops.supervised_applications a
+                 SET accent_color = $2,
+                     updated_at = statement_timestamp()
+                 WHERE a.id = $1
+                 RETURNING a.id, a.slug, a.name, a.description, a.environment, a.enabled, a.accent_color,
+                           a.prometheus_base_url, a.scrape_interval_seconds, a.updated_at,
+                           (SELECT count(*) FROM aiops.supervised_application_services s WHERE s.application_id = a.id) AS service_count,
+                           (SELECT count(*) FROM aiops.supervised_application_secrets k WHERE k.application_id = a.id) AS secret_count",
+                &[&id, &accent_color],
+            )
+            .await
+            .map_err(|_| ApplicationStoreError::Unavailable)?
+        else {
+            return Ok(None);
+        };
+        let env_str: String = row
+            .try_get("environment")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let environment = ApplicationEnvironment::from_db_str(&env_str)
+            .ok_or(ApplicationStoreError::Unavailable)?;
+        let service_count: i64 = row
+            .try_get("service_count")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let secret_count: i64 = row
+            .try_get("secret_count")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let updated_at: DateTime<Utc> = row
+            .try_get("updated_at")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        Ok(Some(SupervisedApplicationSummary {
+            id: row
+                .try_get("id")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            slug: row
+                .try_get("slug")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            name: row
+                .try_get("name")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            description: row
+                .try_get("description")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            environment,
+            enabled: row
+                .try_get("enabled")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            accent_color: row
+                .try_get("accent_color")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            prometheus_base_url: row
+                .try_get("prometheus_base_url")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            scrape_interval_seconds: row
+                .try_get("scrape_interval_seconds")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            service_count: usize::try_from(service_count.max(0)).unwrap_or(usize::MAX),
+            secret_count: usize::try_from(secret_count.max(0)).unwrap_or(usize::MAX),
+            updated_at: format_utc(updated_at),
+        }))
+    }
+
+    async fn update_refresh_interval(
+        &self,
+        id: Uuid,
+        scrape_interval_seconds: i32,
+    ) -> Result<Option<SupervisedApplicationSummary>, ApplicationStoreError> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let Some(row) = client
+            .query_opt(
+                "UPDATE aiops.supervised_applications a
+                 SET scrape_interval_seconds = $2,
+                     updated_at = statement_timestamp()
+                 WHERE a.id = $1
+                 RETURNING a.id, a.slug, a.name, a.description, a.environment, a.enabled, a.accent_color,
+                           a.prometheus_base_url, a.scrape_interval_seconds, a.updated_at,
+                           (SELECT count(*) FROM aiops.supervised_application_services s WHERE s.application_id = a.id) AS service_count,
+                           (SELECT count(*) FROM aiops.supervised_application_secrets k WHERE k.application_id = a.id) AS secret_count",
+                &[&id, &scrape_interval_seconds],
+            )
+            .await
+            .map_err(|_| ApplicationStoreError::Unavailable)?
+        else {
+            return Ok(None);
+        };
+        let env_str: String = row
+            .try_get("environment")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let environment = ApplicationEnvironment::from_db_str(&env_str)
+            .ok_or(ApplicationStoreError::Unavailable)?;
+        let service_count: i64 = row
+            .try_get("service_count")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let secret_count: i64 = row
+            .try_get("secret_count")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        let updated_at: DateTime<Utc> = row
+            .try_get("updated_at")
+            .map_err(|_| ApplicationStoreError::Unavailable)?;
+        Ok(Some(SupervisedApplicationSummary {
+            id: row
+                .try_get("id")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            slug: row
+                .try_get("slug")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            name: row
+                .try_get("name")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            description: row
+                .try_get("description")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            environment,
+            enabled: row
+                .try_get("enabled")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            accent_color: row
+                .try_get("accent_color")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            prometheus_base_url: row
+                .try_get("prometheus_base_url")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            scrape_interval_seconds: row
+                .try_get("scrape_interval_seconds")
+                .map_err(|_| ApplicationStoreError::Unavailable)?,
+            service_count: usize::try_from(service_count.max(0)).unwrap_or(usize::MAX),
+            secret_count: usize::try_from(secret_count.max(0)).unwrap_or(usize::MAX),
+            updated_at: format_utc(updated_at),
+        }))
     }
 
     async fn delete(&self, id: Uuid) -> Result<bool, ApplicationStoreError> {
@@ -646,7 +798,7 @@ async fn load_detail_in_tx(
 ) -> Result<Option<SupervisedApplicationDetail>, ApplicationStoreError> {
     let Some(app_row) = tx
         .query_opt(
-            "SELECT id, slug, name, description, environment, enabled, prometheus_base_url,
+            "SELECT id, slug, name, description, environment, enabled, accent_color, prometheus_base_url,
                     scrape_interval_seconds, http5xx_rate_threshold, latency_p95_ms_threshold,
                     cpu_usage_threshold, memory_usage_threshold, stale_after_seconds,
                     created_at, updated_at
@@ -739,6 +891,9 @@ async fn load_detail_in_tx(
         environment,
         enabled: app_row
             .try_get("enabled")
+            .map_err(|_| ApplicationStoreError::Unavailable)?,
+        accent_color: app_row
+            .try_get("accent_color")
             .map_err(|_| ApplicationStoreError::Unavailable)?,
         prometheus_base_url: app_row
             .try_get("prometheus_base_url")
