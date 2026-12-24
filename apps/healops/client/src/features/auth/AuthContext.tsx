@@ -49,6 +49,8 @@ function restoreAuthOnce(): Promise<{ csrf: string; session: AuthSession | null 
   return restorePromise
 }
 
+const MIN_SKELETON_MS = import.meta.env.MODE === 'test' ? 0 : 420
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null)
   const [csrfToken, setCsrfToken] = useState<string | null>(null)
@@ -57,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
+    const startedAt = Date.now()
     void (async () => {
       try {
         const restored = await restoreAuthOnce()
@@ -71,6 +74,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setRestoreError(error instanceof Error ? error : new Error('Session restoration failed'))
         }
       } finally {
+        const remaining = MIN_SKELETON_MS - (Date.now() - startedAt)
+        if (remaining > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, remaining))
+        }
         if (active) setRestoring(false)
       }
     })()

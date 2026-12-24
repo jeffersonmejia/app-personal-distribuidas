@@ -146,11 +146,9 @@ function MatchedRuleList({ rules }: { rules: MatchedRuleResult[] }) {
       {rules.map((rule) => (
         <li key={rule.ruleId} className={`matched-rule-item ${rule.triggered ? 'is-triggered' : ''}`}>
           <div className="matched-rule-header">
-            <div>
-              <p className="eyebrow">{formatCategory(rule.category)}</p>
-              <strong>{rule.ruleName}</strong>
-            </div>
+            <strong>{rule.ruleName}</strong>
             <div className="inline-pills">
+              <span className="pill-tag">{formatCategory(rule.category)}</span>
               <span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span>
               <span className={`state-pill ${rule.triggered ? 'state-down' : 'state-up'}`}>
                 {rule.triggered ? 'Activada' : 'Sin disparo'}
@@ -173,11 +171,11 @@ function RuleCard({ rule }: { rule: RuleDefinition }) {
   return (
     <article className="model-card">
       <div className="matched-rule-header">
-        <div>
-          <p className="eyebrow">{formatCategory(rule.category)}</p>
-          <h3>{rule.name}</h3>
+        <h3>{rule.name}</h3>
+        <div className="inline-pills">
+          <span className="pill-tag">{formatCategory(rule.category)}</span>
+          <span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span>
         </div>
-        <span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span>
       </div>
       <p>{rule.description}</p>
       <dl>
@@ -259,7 +257,6 @@ export function RulesPage() {
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Motor de reglas deterministas</p>
           <h2>Reglas</h2>
           <p>Evaluación determinista de salud, diagnóstico y riesgo operativo sin inferencia ML.</p>
         </div>
@@ -462,10 +459,7 @@ export function RulesPage() {
         {evaluationResult && (
           <div className="evaluation-outcome" aria-live="polite">
             <div className="matched-rule-header">
-              <div>
-                <p className="eyebrow">Resultado determinista · {evaluationResult.serviceId}</p>
-                <h4>{evaluationResult.probableCauseCode}</h4>
-              </div>
+              <h4>{evaluationResult.probableCauseCode} · <code>{evaluationResult.serviceId}</code></h4>
               <div className="inline-pills">
                 <StatePill state={evaluationResult.state} />
                 <StatePill state={evaluationResult.riskLevel} />

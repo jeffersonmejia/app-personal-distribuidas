@@ -19,7 +19,7 @@ export function IncidentsPage() {
   const resource = useResource(load, refreshKey)
 
   return <div className="page-stack">
-    <div className="page-heading"><div><p className="eyebrow">Registro operacional</p><h2>Incidentes</h2><p>Incidentes deduplicados con su cronología y causa probable.</p></div></div>
+    <div className="page-heading"><div><h2>Incidentes</h2><p>Incidentes deduplicados con su cronología y causa probable.</p></div></div>
     <div className="filter-row"><label htmlFor="incident-status">Filtrar por estado</label><select id="incident-status" value={status} onChange={(event) => { setStatus(event.target.value as IncidentStatus | ''); setPage(0) }}>
       <option value="">Todos</option>{statuses.map((value) => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}
     </select></div>

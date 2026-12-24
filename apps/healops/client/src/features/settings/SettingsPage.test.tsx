@@ -140,10 +140,13 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     render(<SettingsPage />)
 
     expect(await screen.findByText('Microservices Lab')).toBeTruthy()
-    expect(await screen.findByDisplayValue('microservices-auth')).toBeTruthy()
-    expect(screen.getAllByDisplayValue('microservices-products')).toHaveLength(2)
-    expect(screen.getByDisplayValue('microservices-orders')).toBeTruthy()
-    expect(screen.getByText('LAB_AUTH_BOOTSTRAP_KEY')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar' }))
+    fireEvent.click(await screen.findByRole('tab', { name: /3\. Servicios/ }))
+    expect(await screen.findByText('microservices-auth')).toBeTruthy()
+    expect(screen.getAllByText('microservices-products')).toHaveLength(2)
+    expect(screen.getByText('microservices-orders')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Secretos/ }))
+    expect(await screen.findByText('LAB_AUTH_BOOTSTRAP_KEY')).toBeTruthy()
     expect(screen.getByText('••••wxyz')).toBeTruthy()
   })
 
@@ -208,15 +211,17 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     vi.mocked(deleteApplication).mockResolvedValueOnce(undefined)
 
     render(<SettingsPage />)
-    await screen.findByDisplayValue('microservices-auth')
+    await screen.findByText('Microservices Lab')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nueva aplicación' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Nueva aplicación' }))
     fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'billing-suite' } })
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Billing Suite' } })
     fireEvent.change(screen.getByLabelText('Entorno'), { target: { value: 'DEVELOPMENT' } })
+    fireEvent.click(screen.getByRole('tab', { name: /3\. Servicios/ }))
     fireEvent.change(screen.getByLabelText('Clave de servicio'), { target: { value: 'billing-api' } })
     fireEvent.change(screen.getByLabelText('Nombre visible'), { target: { value: 'Billing API' } })
     fireEvent.change(screen.getByLabelText('URL base'), { target: { value: 'http://127.0.0.1:18090' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir a la lista' }))
     fireEvent.click(screen.getByRole('button', { name: 'Crear aplicación' }))
 
     await waitFor(() => expect(createApplication).toHaveBeenCalledTimes(1))
@@ -237,7 +242,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     )
     const sentPayload = vi.mocked(createApplication).mock.calls[0][2]
     expect('id' in sentPayload.services[0]).toBe(false)
-    expect(await screen.findByText('Aplicación "Billing Suite" creada correctamente.')).toBeTruthy()
+    expect(await screen.findByText(/Aplicación "Billing Suite" creada correctamente/)).toBeTruthy()
 
     vi.mocked(getApplication).mockResolvedValue(secondApp)
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Billing Suite v2' } })
@@ -263,6 +268,8 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     vi.mocked(deleteApplicationSecret).mockResolvedValueOnce(undefined)
 
     const { container } = render(<SettingsPage />)
+    await screen.findByText('Microservices Lab')
+    fireEvent.click(screen.getByRole('button', { name: /Secretos \(1\)/ }))
     await screen.findByText('LAB_AUTH_BOOTSTRAP_KEY')
 
     const secretInput = screen.getByLabelText('Valor secreto') as HTMLInputElement
@@ -300,10 +307,12 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     render(<SettingsPage />)
 
     expect(await screen.findByText(/Modo solo lectura \(OPERADOR\)/)).toBeTruthy()
-    expect(await screen.findByDisplayValue('microservices-auth')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Nueva aplicación' })).toBeNull()
+    expect(await screen.findByText('Microservices Lab')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '+ Nueva aplicación' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull()
+    expect((await screen.findByLabelText('Slug') as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('tab', { name: /4\. Secretos/ }))
     expect(screen.queryByRole('button', { name: 'Guardar secreto' })).toBeNull()
-    expect((screen.getByLabelText('Slug') as HTMLInputElement).disabled).toBe(true)
   })
 })

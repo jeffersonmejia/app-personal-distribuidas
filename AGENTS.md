@@ -90,6 +90,12 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - For Rust work in `apps/healops/server/`, start with `rust-router`; follow its routing guidance to any more specific Rust skill needed for ownership, async, errors, performance, or domain design.
 - For Java services, use `quarkus-update` for `apps/workloads/microservices/auth/` and `java-springboot` for `apps/workloads/microservices/products/` and `apps/workloads/microservices/orders/`.
 - For web client work, use `vercel-react-best-practices` for React performance and component patterns, `typescript-advanced-types` for complex type design, and `vite` for Vite configuration or behavior.
+- HealOps web client UI design rules (`apps/healops/client/`):
+  - Primary accent color: Apple iOS System Blue (`#007AFF` in light mode, `#0A84FF` in dark mode) with vivid cyan/sky accents — avoid muted/dull blues or flat gray inputs.
+  - Visual language: iOS 26/27 **Liquid Glass** (translucent blurred glass surfaces with `backdrop-filter: blur() saturate()`, specular top highlights, hairline `0.5px` rims, and soft focus halos — no harsh/thick borders).
+  - Concentric iOS 27 rounding: large rounded cards (`2.35rem` / `1.75rem`), full pill/capsule inputs and buttons (`9999px`), and circular iOS-style checkboxes (`9999px`).
+  - Typography, icons, and copy: `SF Pro Display` / `SF Pro Text` / `SF Mono` stack (with `Inter` fallback on Windows), filled SF Symbols-style SVG icons (`src/shared/ui/SfIcon.tsx`), no stacked eyebrow titles above headings, no middle-dot (`·`) separators, and no icon inside the `Entrar` login button.
+  - Loading states: visible per-section Liquid Glass shimmer skeletons (`src/shared/ui/Skeleton.tsx`) with smooth in-place opacity fades — never bouncy vertical entrance animations.
 - For infrastructure and delivery work, use `docker-compose-patterns` for Compose changes, `prometheus-configuration` or `grafana-dashboards` for observability, and `github-actions-templates` for workflow changes.
 - For the optional model workload, use `ml-pipeline-workflow` for end-to-end ML pipelines and `python-testing-patterns` for Python tests. Do not run the workload unless the user requests it.
 - For edits to `README.md`, `docs/`, or agent guides including this file, use `professional-documentation`: inspect authoritative repository sources first, write concise and verifiable GitHub Markdown, and check changed links, headings, commands, and diagrams where applicable. Do not add unsupported claims or duplicate existing guidance.

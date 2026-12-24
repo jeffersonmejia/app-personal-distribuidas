@@ -10,8 +10,17 @@ export function applyColorScheme(scheme: ColorScheme): void {
   document.documentElement.dataset.colorScheme = scheme
   applyTheme(theme, { target: document.documentElement, dark: scheme === 'dark' })
   if (scheme === 'light') {
-    document.documentElement.style.setProperty('--md-sys-color-primary', '#0870A2')
+    document.documentElement.style.setProperty('--md-sys-color-primary', '#007AFF')
     document.documentElement.style.setProperty('--md-sys-color-on-primary', '#FFFFFF')
+    document.documentElement.style.setProperty('--md-sys-color-surface-container-low', '#F8F9FB')
+    document.documentElement.style.setProperty('--md-sys-color-surface-container', '#F1F3F6')
+    document.documentElement.style.setProperty('--md-sys-color-surface-container-high', '#E8ECF1')
+  } else {
+    document.documentElement.style.setProperty('--md-sys-color-primary', '#0A84FF')
+    document.documentElement.style.setProperty('--md-sys-color-on-primary', '#FFFFFF')
+    document.documentElement.style.setProperty('--md-sys-color-surface-container-low', '#1B1F24')
+    document.documentElement.style.setProperty('--md-sys-color-surface-container', '#22272E')
+    document.documentElement.style.setProperty('--md-sys-color-surface-container-high', '#2B313A')
   }
 }
 

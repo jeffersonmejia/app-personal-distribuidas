@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import {
   createApplication,
   deleteApplication,
@@ -20,6 +20,8 @@ import type {
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, getApiErrorMessage, ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { useAuth } from '../auth/AuthContext'
+
+type EditorSection = 'general' | 'thresholds' | 'services' | 'secrets'
 
 interface ServiceRowDraft {
   serviceKey: string
@@ -55,6 +57,9 @@ interface SecretFormDraft {
   description: string
 }
 
+const SERVICES_PER_PAGE = 5
+const SECRETS_PER_PAGE = 5
+
 function emptyServiceRow(): ServiceRowDraft {
   return {
     serviceKey: '',
@@ -83,7 +88,7 @@ function emptyApplicationDraft(): ApplicationFormDraft {
       memoryUsageThreshold: '0.85',
       staleAfterSeconds: '15',
     },
-    services: [emptyServiceRow()],
+    services: [],
   }
 }
 
@@ -149,369 +154,167 @@ function draftToRequest(draft: ApplicationFormDraft): UpsertSupervisedApplicatio
   }
 }
 
+function formatRatioPercent(raw: string): string {
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return 'valor inválido'
+  return `${(value * 100).toFixed(value < 0.1 ? 1 : 0)}%`
+}
+
 interface ApplicationEditorProps {
   initialDraft: ApplicationFormDraft
   creatingApp: boolean
+  activeSection: Exclude<EditorSection, 'secrets'>
   isAdmin: boolean
   savingApp: boolean
   appFeedback: { kind: 'success' | 'error'; text: string } | null
+  onSectionChange: (section: Exclude<EditorSection, 'secrets'>) => void
   onSave: (draft: ApplicationFormDraft) => Promise<void>
-  onCancelCreate: () => void
+  onCancel: () => void
   onDelete: () => Promise<void>
 }
 
 function ApplicationEditorForm({
   initialDraft,
   creatingApp,
+  activeSection,
   isAdmin,
   savingApp,
   appFeedback,
+  onSectionChange,
   onSave,
-  onCancelCreate,
+  onCancel,
   onDelete,
 }: ApplicationEditorProps) {
   const [appDraft, setAppDraft] = useState<ApplicationFormDraft>(initialDraft)
+  const [dirty, setDirty] = useState(false)
+  const [validationNote, setValidationNote] = useState<string | null>(null)
   const [confirmingDeleteApp, setConfirmingDeleteApp] = useState(false)
 
-  const updateServiceRow = (index: number, patch: Partial<ServiceRowDraft>) => {
-    setAppDraft((current) => ({
-      ...current,
-      services: current.services.map((row, idx) => (idx === index ? { ...row, ...patch } : row)),
-    }))
+  const [servicesPage, setServicesPage] = useState(1)
+  const [editingServiceIndex, setEditingServiceIndex] = useState<number | null>(null)
+  const [serviceForm, setServiceForm] = useState<ServiceRowDraft>(emptyServiceRow)
+  const [serviceFormOpen, setServiceFormOpen] = useState(() => initialDraft.services.length === 0)
+  const [serviceFormError, setServiceFormError] = useState<string | null>(null)
+
+  const updateDraft = (updater: (current: ApplicationFormDraft) => ApplicationFormDraft) => {
+    setAppDraft(updater)
+    setDirty(true)
+    setValidationNote(null)
   }
 
-  const addServiceRow = () => {
-    setAppDraft((current) => ({
-      ...current,
-      services: [...current.services, emptyServiceRow()],
-    }))
+  const totalServicePages = Math.max(1, Math.ceil(appDraft.services.length / SERVICES_PER_PAGE))
+  const safeServicesPage = Math.min(servicesPage, totalServicePages)
+  const serviceStart = (safeServicesPage - 1) * SERVICES_PER_PAGE
+  const pagedServices = appDraft.services
+    .map((service, index) => ({ service, index }))
+    .slice(serviceStart, serviceStart + SERVICES_PER_PAGE)
+
+  const openNewServiceForm = () => {
+    setEditingServiceIndex(null)
+    setServiceForm(emptyServiceRow())
+    setServiceFormError(null)
+    setServiceFormOpen(true)
+  }
+
+  const openEditServiceForm = (index: number) => {
+    const target = appDraft.services[index]
+    if (!target) return
+    setEditingServiceIndex(index)
+    setServiceForm({ ...target })
+    setServiceFormError(null)
+    setServiceFormOpen(true)
+  }
+
+  const commitServiceForm = () => {
+    const key = serviceForm.serviceKey.trim()
+    const displayName = serviceForm.displayName.trim()
+    const baseUrl = serviceForm.baseUrl.trim()
+    const healthPath = serviceForm.healthPath.trim()
+    const metricsPath = serviceForm.metricsPath.trim()
+
+    if (!key || !displayName || !baseUrl || !healthPath || !metricsPath) {
+      setServiceFormError('Completa clave, nombre visible, URL base, ruta de salud y ruta de métricas.')
+      return
+    }
+
+    const duplicate = appDraft.services.some(
+      (item, idx) => idx !== editingServiceIndex && item.serviceKey.trim().toLowerCase() === key.toLowerCase(),
+    )
+    if (duplicate) {
+      setServiceFormError(`Ya existe un servicio con la clave "${key}".`)
+      return
+    }
+
+    const normalized: ServiceRowDraft = {
+      ...serviceForm,
+      serviceKey: key,
+      displayName,
+      baseUrl,
+      healthPath,
+      metricsPath,
+    }
+
+    if (editingServiceIndex === null) {
+      const nextCount = appDraft.services.length + 1
+      updateDraft((current) => ({
+        ...current,
+        services: [...current.services, normalized],
+      }))
+      setServicesPage(Math.ceil(nextCount / SERVICES_PER_PAGE))
+    } else {
+      updateDraft((current) => ({
+        ...current,
+        services: current.services.map((item, idx) => (idx === editingServiceIndex ? normalized : item)),
+      }))
+    }
+
+    setServiceForm(emptyServiceRow())
+    setEditingServiceIndex(null)
+    setServiceFormError(null)
+    setServiceFormOpen(false)
   }
 
   const removeServiceRow = (index: number) => {
-    setAppDraft((current) => ({
+    updateDraft((current) => ({
       ...current,
-      services: current.services.length > 1
-        ? current.services.filter((_, idx) => idx !== index)
-        : current.services,
+      services: current.services.filter((_, idx) => idx !== index),
     }))
+    if (editingServiceIndex === index) {
+      setEditingServiceIndex(null)
+      setServiceForm(emptyServiceRow())
+      setServiceFormOpen(false)
+    }
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!appDraft.slug.trim() || !appDraft.name.trim()) {
+      setValidationNote('Completa el Slug y el Nombre en la sección "1. Datos generales".')
+      onSectionChange('general')
+      return
+    }
+    if (appDraft.services.length === 0) {
+      setValidationNote('Agrega al menos un servicio en la sección "3. Servicios" antes de guardar la aplicación.')
+      onSectionChange('services')
+      setServiceFormOpen(true)
+      return
+    }
+    setValidationNote(null)
     void onSave(appDraft)
   }
 
   return (
-    <form className="evaluator-form" onSubmit={handleSubmit}>
-      <div className="form-grid">
-        <div className="form-field">
-          <label htmlFor="app-slug">Slug</label>
-          <input
-            id="app-slug"
-            type="text"
-            required
-            disabled={!isAdmin}
-            placeholder="mi-aplicacion"
-            value={appDraft.slug}
-            onChange={(event) => setAppDraft((current) => ({ ...current, slug: event.target.value }))}
-          />
+    <form className="evaluator-form" onSubmit={handleSubmit} noValidate>
+      {dirty && isAdmin && (
+        <div className="settings-status-banner is-warning" role="status">
+          <strong>Cambios pendientes:</strong> revisa las secciones que editaste y pulsa{' '}
+          <em>{creatingApp ? 'Crear aplicación' : 'Guardar cambios'}</em> para aplicarlos en el servidor.
         </div>
+      )}
 
-        <div className="form-field">
-          <label htmlFor="app-name">Nombre</label>
-          <input
-            id="app-name"
-            type="text"
-            required
-            disabled={!isAdmin}
-            value={appDraft.name}
-            onChange={(event) => setAppDraft((current) => ({ ...current, name: event.target.value }))}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="app-environment">Entorno</label>
-          <select
-            id="app-environment"
-            disabled={!isAdmin}
-            value={appDraft.environment}
-            onChange={(event) => setAppDraft((current) => ({
-              ...current,
-              environment: event.target.value as ApplicationEnvironment,
-            }))}
-          >
-            <option value="LOCAL">LOCAL</option>
-            <option value="DEVELOPMENT">DEVELOPMENT</option>
-            <option value="STAGING">STAGING</option>
-            <option value="PRODUCTION">PRODUCTION</option>
-          </select>
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="app-prometheus">URL de Prometheus</label>
-          <input
-            id="app-prometheus"
-            type="url"
-            required
-            disabled={!isAdmin}
-            value={appDraft.prometheusBaseUrl}
-            onChange={(event) => setAppDraft((current) => ({ ...current, prometheusBaseUrl: event.target.value }))}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="app-scrape-interval">Intervalo de recolección (s)</label>
-          <input
-            id="app-scrape-interval"
-            type="number"
-            min="1"
-            required
-            disabled={!isAdmin}
-            value={appDraft.scrapeIntervalSeconds}
-            onChange={(event) => setAppDraft((current) => ({ ...current, scrapeIntervalSeconds: event.target.value }))}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="app-description">Descripción</label>
-          <input
-            id="app-description"
-            type="text"
-            disabled={!isAdmin}
-            value={appDraft.description}
-            onChange={(event) => setAppDraft((current) => ({ ...current, description: event.target.value }))}
-          />
-        </div>
-      </div>
-
-      <label className="checkbox-field" htmlFor="app-enabled">
-        <input
-          id="app-enabled"
-          type="checkbox"
-          disabled={!isAdmin}
-          checked={appDraft.enabled}
-          onChange={(event) => setAppDraft((current) => ({ ...current, enabled: event.target.checked }))}
-        />
-        <span>Supervisión habilitada</span>
-      </label>
-
-      <h4>Umbrales de reglas</h4>
-      <div className="form-grid">
-        <div className="form-field">
-          <label htmlFor="thresh-5xx">Umbral HTTP 5xx (0-1)</label>
-          <input
-            id="thresh-5xx"
-            type="number"
-            step="0.001"
-            min="0"
-            max="1"
-            required
-            disabled={!isAdmin}
-            value={appDraft.thresholds.http5xxRateThreshold}
-            onChange={(event) => setAppDraft((current) => ({
-              ...current,
-              thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
-            }))}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="thresh-p95">Umbral latencia p95 (ms)</label>
-          <input
-            id="thresh-p95"
-            type="number"
-            step="1"
-            min="1"
-            required
-            disabled={!isAdmin}
-            value={appDraft.thresholds.latencyP95MsThreshold}
-            onChange={(event) => setAppDraft((current) => ({
-              ...current,
-              thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
-            }))}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="thresh-cpu">Umbral CPU (0-1)</label>
-          <input
-            id="thresh-cpu"
-            type="number"
-            step="0.01"
-            min="0"
-            max="1"
-            required
-            disabled={!isAdmin}
-            value={appDraft.thresholds.cpuUsageThreshold}
-            onChange={(event) => setAppDraft((current) => ({
-              ...current,
-              thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
-            }))}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="thresh-memory">Umbral memoria (0-1)</label>
-          <input
-            id="thresh-memory"
-            type="number"
-            step="0.01"
-            min="0"
-            max="1"
-            required
-            disabled={!isAdmin}
-            value={appDraft.thresholds.memoryUsageThreshold}
-            onChange={(event) => setAppDraft((current) => ({
-              ...current,
-              thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
-            }))}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="thresh-stale">Obsolescencia (s)</label>
-          <input
-            id="thresh-stale"
-            type="number"
-            step="1"
-            min="1"
-            max="300"
-            required
-            disabled={!isAdmin}
-            value={appDraft.thresholds.staleAfterSeconds}
-            onChange={(event) => setAppDraft((current) => ({
-              ...current,
-              thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
-            }))}
-          />
-        </div>
-      </div>
-
-      <div className="matched-rule-header">
-        <h4>Servicios configurados ({appDraft.services.length})</h4>
-        {isAdmin && (
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={appDraft.services.length >= 20}
-            onClick={addServiceRow}
-          >
-            Agregar servicio
-          </button>
-        )}
-      </div>
-
-      <div className="page-stack">
-        {appDraft.services.map((service, index) => (
-          <article key={`${index}-${service.serviceKey || 'new'}`} className="service-row-card">
-            <div className="matched-rule-header">
-              <strong>Servicio #{index + 1}</strong>
-              {isAdmin && (
-                <button
-                  type="button"
-                  className="button button-quiet"
-                  disabled={appDraft.services.length <= 1}
-                  onClick={() => removeServiceRow(index)}
-                >
-                  Quitar servicio
-                </button>
-              )}
-            </div>
-
-            <div className="form-grid">
-              <div className="form-field">
-                <label htmlFor={`svc-key-${index}`}>Clave de servicio</label>
-                <input
-                  id={`svc-key-${index}`}
-                  type="text"
-                  required
-                  disabled={!isAdmin}
-                  placeholder="microservices-auth"
-                  value={service.serviceKey}
-                  onChange={(event) => updateServiceRow(index, { serviceKey: event.target.value })}
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor={`svc-name-${index}`}>Nombre visible</label>
-                <input
-                  id={`svc-name-${index}`}
-                  type="text"
-                  required
-                  disabled={!isAdmin}
-                  placeholder="Auth"
-                  value={service.displayName}
-                  onChange={(event) => updateServiceRow(index, { displayName: event.target.value })}
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor={`svc-kind-${index}`}>Tipo</label>
-                <select
-                  id={`svc-kind-${index}`}
-                  disabled={!isAdmin}
-                  value={service.kind}
-                  onChange={(event) => updateServiceRow(index, {
-                    kind: event.target.value as SupervisedServiceKind,
-                  })}
-                >
-                  <option value="SERVICE">SERVICE</option>
-                  <option value="APPLICATION">APPLICATION</option>
-                  <option value="DATABASE">DATABASE</option>
-                </select>
-              </div>
-
-              <div className="form-field">
-                <label htmlFor={`svc-url-${index}`}>URL base</label>
-                <input
-                  id={`svc-url-${index}`}
-                  type="url"
-                  required
-                  disabled={!isAdmin}
-                  value={service.baseUrl}
-                  onChange={(event) => updateServiceRow(index, { baseUrl: event.target.value })}
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor={`svc-health-${index}`}>Ruta de salud</label>
-                <input
-                  id={`svc-health-${index}`}
-                  type="text"
-                  required
-                  disabled={!isAdmin}
-                  value={service.healthPath}
-                  onChange={(event) => updateServiceRow(index, { healthPath: event.target.value })}
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor={`svc-metrics-${index}`}>Ruta de métricas</label>
-                <input
-                  id={`svc-metrics-${index}`}
-                  type="text"
-                  required
-                  disabled={!isAdmin}
-                  value={service.metricsPath}
-                  onChange={(event) => updateServiceRow(index, { metricsPath: event.target.value })}
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor={`svc-deps-${index}`}>Depende de (claves por coma)</label>
-                <input
-                  id={`svc-deps-${index}`}
-                  type="text"
-                  disabled={!isAdmin}
-                  placeholder="microservices-products"
-                  value={service.dependsOnText}
-                  onChange={(event) => updateServiceRow(index, { dependsOnText: event.target.value })}
-                />
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
+      {validationNote && (
+        <p className="field-error" role="alert">{validationNote}</p>
+      )}
 
       {appFeedback && (
         <p
@@ -522,53 +325,512 @@ function ApplicationEditorForm({
         </p>
       )}
 
-      {isAdmin && (
-        <div className="inline-actions">
-          <button type="submit" className="button button-primary" disabled={savingApp}>
-            {savingApp
-              ? 'Guardando…'
-              : creatingApp ? 'Crear aplicación' : 'Guardar cambios'}
-          </button>
+      {activeSection === 'general' && (
+        <div className="settings-section-panel">
+          <p className="settings-helper">
+            Identidad de la aplicación, entorno y origen de métricas en Prometheus.
+          </p>
 
-          {creatingApp ? (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={onCancelCreate}
-            >
-              Cancelar
-            </button>
-          ) : !confirmingDeleteApp ? (
-            <button
-              type="button"
-              className="button button-secondary button-danger"
-              disabled={savingApp}
-              onClick={() => setConfirmingDeleteApp(true)}
-            >
-              Eliminar aplicación
-            </button>
+          <div className="form-grid">
+            <div className="form-field">
+              <label htmlFor="app-slug">Slug</label>
+              <input
+                id="app-slug"
+                type="text"
+                required
+                disabled={!isAdmin}
+                placeholder="mi-aplicacion"
+                value={appDraft.slug}
+                onChange={(event) => updateDraft((current) => ({ ...current, slug: event.target.value }))}
+              />
+              <small className="field-hint">Identificador único en minúsculas y guiones (ej. <code>billing-suite</code>).</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="app-name">Nombre</label>
+              <input
+                id="app-name"
+                type="text"
+                required
+                disabled={!isAdmin}
+                placeholder="Billing Suite"
+                value={appDraft.name}
+                onChange={(event) => updateDraft((current) => ({ ...current, name: event.target.value }))}
+              />
+              <small className="field-hint">Nombre legible que verás en tablas y paneles de supervisión.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="app-environment">Entorno</label>
+              <select
+                id="app-environment"
+                disabled={!isAdmin}
+                value={appDraft.environment}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  environment: event.target.value as ApplicationEnvironment,
+                }))}
+              >
+                <option value="LOCAL">LOCAL</option>
+                <option value="DEVELOPMENT">DEVELOPMENT</option>
+                <option value="STAGING">STAGING</option>
+                <option value="PRODUCTION">PRODUCTION</option>
+              </select>
+              <small className="field-hint">Clasifica si es un laboratorio local, desarrollo, staging o producción.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="app-prometheus">URL de Prometheus</label>
+              <input
+                id="app-prometheus"
+                type="url"
+                required
+                disabled={!isAdmin}
+                value={appDraft.prometheusBaseUrl}
+                onChange={(event) => updateDraft((current) => ({ ...current, prometheusBaseUrl: event.target.value }))}
+              />
+              <small className="field-hint">Origen de métricas para evaluar salud, latencia y saturación.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="app-scrape-interval">Intervalo de recolección (s)</label>
+              <input
+                id="app-scrape-interval"
+                type="number"
+                min="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.scrapeIntervalSeconds}
+                onChange={(event) => updateDraft((current) => ({ ...current, scrapeIntervalSeconds: event.target.value }))}
+              />
+              <small className="field-hint">Cada cuántos segundos se consultan las señales (por defecto 3 s).</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="app-description">Descripción</label>
+              <input
+                id="app-description"
+                type="text"
+                disabled={!isAdmin}
+                placeholder="Breve propósito de esta aplicación"
+                value={appDraft.description}
+                onChange={(event) => updateDraft((current) => ({ ...current, description: event.target.value }))}
+              />
+              <small className="field-hint">Opcional. Ayuda al equipo a distinguir rápidamente cada aplicación.</small>
+            </div>
+          </div>
+
+          <label className="checkbox-field" htmlFor="app-enabled">
+            <input
+              id="app-enabled"
+              type="checkbox"
+              disabled={!isAdmin}
+              checked={appDraft.enabled}
+              onChange={(event) => updateDraft((current) => ({ ...current, enabled: event.target.checked }))}
+            />
+            <span>Supervisión habilitada (si la desmarcas, la app queda pausada sin borrar su configuración)</span>
+          </label>
+        </div>
+      )}
+
+      {activeSection === 'thresholds' && (
+        <div className="settings-section-panel">
+          <p className="settings-helper">
+            Límites que el motor de reglas usa para clasificar cada servicio como saludable, degradado o caído.
+          </p>
+
+          <div className="form-grid">
+            <div className="form-field">
+              <label htmlFor="thresh-5xx">Umbral HTTP 5xx (0-1)</label>
+              <input
+                id="thresh-5xx"
+                type="number"
+                step="0.001"
+                min="0"
+                max="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.http5xxRateThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
+                }))}
+              />
+              <small className="field-hint">Alerta cuando los errores 5xx superan <strong>{formatRatioPercent(appDraft.thresholds.http5xxRateThreshold)}</strong>.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="thresh-p95">Umbral latencia p95 (ms)</label>
+              <input
+                id="thresh-p95"
+                type="number"
+                step="1"
+                min="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.latencyP95MsThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
+                }))}
+              />
+              <small className="field-hint">Marca degradación si el p95 supera <strong>{appDraft.thresholds.latencyP95MsThreshold || '0'} ms</strong>.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="thresh-cpu">Umbral CPU (0-1)</label>
+              <input
+                id="thresh-cpu"
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.cpuUsageThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
+                }))}
+              />
+              <small className="field-hint">Saturación cuando el uso de CPU supera <strong>{formatRatioPercent(appDraft.thresholds.cpuUsageThreshold)}</strong>.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="thresh-memory">Umbral memoria (0-1)</label>
+              <input
+                id="thresh-memory"
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.memoryUsageThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
+                }))}
+              />
+              <small className="field-hint">Saturación cuando la memoria supera <strong>{formatRatioPercent(appDraft.thresholds.memoryUsageThreshold)}</strong>.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="thresh-stale">Obsolescencia (s)</label>
+              <input
+                id="thresh-stale"
+                type="number"
+                step="1"
+                min="1"
+                max="300"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.staleAfterSeconds}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
+                }))}
+              />
+              <small className="field-hint">Sin muestras nuevas durante más de <strong>{appDraft.thresholds.staleAfterSeconds || '0'} s</strong> se marca telemetría obsoleta.</small>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeSection === 'services' && (
+        <div className="settings-section-panel">
+          <div className="matched-rule-header">
+            <p className="settings-helper">
+              Endpoints de salud, métricas y dependencias entre servicios de esta aplicación.
+            </p>
+            {isAdmin && (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={appDraft.services.length >= 20}
+                onClick={openNewServiceForm}
+              >
+                + Agregar servicio
+              </button>
+            )}
+          </div>
+
+          {appDraft.services.length === 0 ? (
+            <EmptyState>
+              Aún no hay servicios agregados. Agrega al menos uno para poder guardar la aplicación.
+            </EmptyState>
           ) : (
             <>
+              <div className="crud-table-wrap">
+                <table className="crud-table" aria-label="Servicios de la aplicación">
+                  <thead>
+                    <tr>
+                      <th>Servicio</th>
+                      <th>Tipo</th>
+                      <th>URL base</th>
+                      <th>Salud y métricas</th>
+                      <th>Depende de</th>
+                      {isAdmin && <th>Acciones</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedServices.map(({ service, index }) => (
+                      <tr key={`${service.serviceKey}-${index}`} className={editingServiceIndex === index ? 'is-selected' : ''}>
+                        <td>
+                          <strong>{service.displayName}</strong>
+                          <div className="crud-subtext"><code>{service.serviceKey}</code></div>
+                        </td>
+                        <td><span className="pill-tag">{service.kind}</span></td>
+                        <td><code>{service.baseUrl}</code></td>
+                        <td>
+                          <div className="crud-subtext">Salud: <code>{service.healthPath}</code></div>
+                          <div className="crud-subtext">Métricas: <code>{service.metricsPath}</code></div>
+                        </td>
+                        <td>{service.dependsOnText.trim() ? <code>{service.dependsOnText}</code> : 'Ninguna'}</td>
+                        {isAdmin && (
+                          <td className="crud-table-actions">
+                            <div className="inline-actions">
+                              <button
+                                type="button"
+                                className="button button-secondary"
+                                onClick={() => openEditServiceForm(index)}
+                              >
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="button button-quiet button-danger"
+                                onClick={() => removeServiceRow(index)}
+                              >
+                                Quitar
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {totalServicePages > 1 && (
+                <div className="pagination">
+                  <span>
+                    Mostrando {serviceStart + 1}–{Math.min(serviceStart + SERVICES_PER_PAGE, appDraft.services.length)} de {appDraft.services.length} servicios · Página {safeServicesPage} de {totalServicePages}
+                  </span>
+                  <div>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={safeServicesPage <= 1}
+                      onClick={() => setServicesPage((page) => Math.max(1, page - 1))}
+                    >
+                      Anterior
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={safeServicesPage >= totalServicePages}
+                      onClick={() => setServicesPage((page) => Math.min(totalServicePages, page + 1))}
+                    >
+                      Siguiente
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {isAdmin && serviceFormOpen && (
+            <div className="settings-subcard">
+              <div className="matched-rule-header">
+                <h4>{editingServiceIndex === null ? 'Nuevo servicio' : `Editando servicio: ${serviceForm.displayName || serviceForm.serviceKey}`}</h4>
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  onClick={() => {
+                    setServiceFormOpen(false)
+                    setEditingServiceIndex(null)
+                    setServiceFormError(null)
+                  }}
+                >
+                  Cerrar formulario
+                </button>
+              </div>
+
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="svc-key">Clave de servicio</label>
+                  <input
+                    id="svc-key"
+                    type="text"
+                    placeholder="microservices-auth"
+                    value={serviceForm.serviceKey}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, serviceKey: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-name">Nombre visible</label>
+                  <input
+                    id="svc-name"
+                    type="text"
+                    placeholder="Auth"
+                    value={serviceForm.displayName}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, displayName: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-kind">Tipo</label>
+                  <select
+                    id="svc-kind"
+                    value={serviceForm.kind}
+                    onChange={(event) => setServiceForm((current) => ({
+                      ...current,
+                      kind: event.target.value as SupervisedServiceKind,
+                    }))}
+                  >
+                    <option value="SERVICE">SERVICE</option>
+                    <option value="APPLICATION">APPLICATION</option>
+                    <option value="DATABASE">DATABASE</option>
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-url">URL base</label>
+                  <input
+                    id="svc-url"
+                    type="url"
+                    placeholder="http://127.0.0.1:18084"
+                    value={serviceForm.baseUrl}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, baseUrl: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-health">Ruta de salud</label>
+                  <input
+                    id="svc-health"
+                    type="text"
+                    value={serviceForm.healthPath}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, healthPath: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-metrics">Ruta de métricas</label>
+                  <input
+                    id="svc-metrics"
+                    type="text"
+                    value={serviceForm.metricsPath}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, metricsPath: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-deps">Depende de (claves por coma)</label>
+                  <input
+                    id="svc-deps"
+                    type="text"
+                    placeholder="microservices-products"
+                    value={serviceForm.dependsOnText}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, dependsOnText: event.target.value }))}
+                  />
+                </div>
+              </div>
+
+              {serviceFormError && <p className="field-error" role="alert">{serviceFormError}</p>}
+
+              <div className="inline-actions">
+                <button type="button" className="button button-primary" onClick={commitServiceForm}>
+                  {editingServiceIndex === null ? 'Añadir a la lista' : 'Aplicar cambios al servicio'}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => {
+                    setServiceFormOpen(false)
+                    setEditingServiceIndex(null)
+                    setServiceFormError(null)
+                  }}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="settings-form-footer">
+        <div className="inline-actions">
+          {activeSection === 'general' && (
+            <button type="button" className="button button-quiet" onClick={() => onSectionChange('thresholds')}>
+              Siguiente: 2. Umbrales →
+            </button>
+          )}
+          {activeSection === 'thresholds' && (
+            <>
+              <button type="button" className="button button-quiet" onClick={() => onSectionChange('general')}>
+                ← 1. General
+              </button>
+              <button type="button" className="button button-quiet" onClick={() => onSectionChange('services')}>
+                Siguiente: 3. Servicios ({appDraft.services.length}) →
+              </button>
+            </>
+          )}
+          {activeSection === 'services' && (
+            <button type="button" className="button button-quiet" onClick={() => onSectionChange('thresholds')}>
+              ← 2. Umbrales
+            </button>
+          )}
+        </div>
+
+        {isAdmin && (
+          <div className="inline-actions">
+            <button type="submit" className="button button-primary" disabled={savingApp}>
+              {savingApp
+                ? 'Guardando…'
+                : creatingApp ? 'Crear aplicación' : 'Guardar cambios'}
+            </button>
+
+            {creatingApp ? (
+              <button type="button" className="button button-secondary" onClick={onCancel}>
+                Cancelar
+              </button>
+            ) : !confirmingDeleteApp ? (
               <button
                 type="button"
                 className="button button-secondary button-danger"
                 disabled={savingApp}
-                onClick={() => void onDelete()}
+                onClick={() => setConfirmingDeleteApp(true)}
               >
-                Confirmar eliminación
+                Eliminar aplicación
               </button>
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={savingApp}
-                onClick={() => setConfirmingDeleteApp(false)}
-              >
-                Cancelar
-              </button>
-            </>
-          )}
-        </div>
-      )}
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="button button-secondary button-danger"
+                  disabled={savingApp}
+                  onClick={() => void onDelete()}
+                >
+                  Confirmar eliminación
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={savingApp}
+                  onClick={() => setConfirmingDeleteApp(false)}
+                >
+                  Cancelar
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
     </form>
   )
 }
@@ -580,22 +842,58 @@ export function SettingsPage() {
   const loadApps = useCallback(() => listApplications(session!.accessToken), [session])
   const appsResource = useResource(loadApps)
 
+  // viewMode: 'list' shows only the clean CRUD table; 'create' or 'edit' shows the focused sectioned workspace.
+  const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>('list')
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null)
-  const [creatingApp, setCreatingApp] = useState(false)
+  const [activeSection, setActiveSection] = useState<EditorSection>('general')
   const [savingApp, setSavingApp] = useState(false)
   const [appFeedback, setAppFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [listFeedback, setListFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [confirmDeleteRowId, setConfirmDeleteRowId] = useState<string | null>(null)
 
+  const [appQuery, setAppQuery] = useState('')
+  const [envFilter, setEnvFilter] = useState<'ALL' | ApplicationEnvironment>('ALL')
+  const [appsPage, setAppsPage] = useState(1)
+  const [appsPageSize, setAppsPageSize] = useState(5)
+
+  const [secretsPage, setSecretsPage] = useState(1)
   const [secretForm, setSecretForm] = useState<SecretFormDraft>({ secretKey: '', value: '', description: '' })
+  const [showSecretValue, setShowSecretValue] = useState(false)
   const [savingSecret, setSavingSecret] = useState(false)
   const [deletingSecretKey, setDeletingSecretKey] = useState<string | null>(null)
   const [secretFeedback, setSecretFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
 
-  const appItems = appsResource.status === 'ready' ? appsResource.data.items : []
-  const effectiveSelectedAppId = creatingApp
-    ? null
-    : (selectedAppId && appItems.some((item) => item.id === selectedAppId))
-      ? selectedAppId
-      : (appItems.find((item) => item.slug === 'microservices-lab')?.id ?? appItems[0]?.id ?? null)
+  const appItems = useMemo(
+    () => (appsResource.status === 'ready' ? appsResource.data.items : []),
+    [appsResource],
+  )
+
+  const totals = useMemo(() => ({
+    apps: appItems.length,
+    activeApps: appItems.filter((item) => item.enabled).length,
+    services: appItems.reduce((sum, item) => sum + item.serviceCount, 0),
+    secrets: appItems.reduce((sum, item) => sum + item.secretCount, 0),
+  }), [appItems])
+
+  const filteredApps = useMemo(() => {
+    const query = appQuery.trim().toLowerCase()
+    return appItems.filter((app) => {
+      if (envFilter !== 'ALL' && app.environment !== envFilter) return false
+      if (!query) return true
+      return (
+        app.name.toLowerCase().includes(query)
+        || app.slug.toLowerCase().includes(query)
+        || app.environment.toLowerCase().includes(query)
+      )
+    })
+  }, [appItems, appQuery, envFilter])
+
+  const totalAppPages = Math.max(1, Math.ceil(filteredApps.length / appsPageSize))
+  const safeAppsPage = Math.min(appsPage, totalAppPages)
+  const appsStart = (safeAppsPage - 1) * appsPageSize
+  const pagedApps = filteredApps.slice(appsStart, appsStart + appsPageSize)
+
+  const effectiveSelectedAppId = viewMode === 'edit' ? selectedAppId : null
 
   const loadDetail = useCallback(() => {
     if (!effectiveSelectedAppId) return Promise.resolve(null)
@@ -606,17 +904,34 @@ export function SettingsPage() {
 
   const resolveCsrf = async () => csrfToken ?? await loadCsrfToken()
 
-  const startCreateApp = () => {
-    setCreatingApp(true)
+  const openList = () => {
+    setViewMode('list')
+    setSelectedAppId(null)
+    setActiveSection('general')
     setAppFeedback(null)
     setSecretFeedback(null)
+    setConfirmDeleteRowId(null)
   }
 
-  const selectApp = (id: string) => {
-    setCreatingApp(false)
-    setSelectedAppId(id)
+  const startCreateApp = () => {
+    setViewMode('create')
+    setSelectedAppId(null)
+    setActiveSection('general')
     setAppFeedback(null)
+    setListFeedback(null)
     setSecretFeedback(null)
+    setConfirmDeleteRowId(null)
+  }
+
+  const openAppWorkspace = (id: string, section: EditorSection = 'general') => {
+    setViewMode('edit')
+    setSelectedAppId(id)
+    setActiveSection(section)
+    setSecretsPage(1)
+    setAppFeedback(null)
+    setListFeedback(null)
+    setSecretFeedback(null)
+    setConfirmDeleteRowId(null)
   }
 
   const handleSaveApplication = async (draft: ApplicationFormDraft) => {
@@ -627,11 +942,15 @@ export function SettingsPage() {
     try {
       const csrf = await resolveCsrf()
       const payload = draftToRequest(draft)
-      if (creatingApp) {
+      if (viewMode === 'create') {
         const created = await createApplication(session.accessToken, csrf, payload)
-        setCreatingApp(false)
+        setViewMode('edit')
         setSelectedAppId(created.id)
-        setAppFeedback({ kind: 'success', text: `Aplicación "${created.name}" creada correctamente.` })
+        setActiveSection('general')
+        setAppFeedback({
+          kind: 'success',
+          text: `Aplicación "${created.name}" creada correctamente. Ahora puedes agregar secretos en la pestaña "4. Secretos".`,
+        })
       } else if (effectiveSelectedAppId) {
         const updated = await updateApplication(session.accessToken, csrf, effectiveSelectedAppId, payload)
         setAppFeedback({ kind: 'success', text: `Configuración de "${updated.name}" actualizada.` })
@@ -645,19 +964,29 @@ export function SettingsPage() {
     }
   }
 
-  const handleDeleteApplication = async () => {
-    if (!session || !isAdmin || !effectiveSelectedAppId) return
+  const handleDeleteApplicationById = async (targetId: string) => {
+    if (!session || !isAdmin) return
 
     setSavingApp(true)
     setAppFeedback(null)
+    setListFeedback(null)
     try {
       const csrf = await resolveCsrf()
-      await deleteApplication(session.accessToken, csrf, effectiveSelectedAppId)
-      setSelectedAppId(null)
-      setAppFeedback({ kind: 'success', text: 'Aplicación eliminada correctamente.' })
+      await deleteApplication(session.accessToken, csrf, targetId)
+      setConfirmDeleteRowId(null)
+      if (effectiveSelectedAppId === targetId) {
+        setViewMode('list')
+        setSelectedAppId(null)
+      }
+      setListFeedback({ kind: 'success', text: 'Aplicación eliminada correctamente.' })
       appsResource.reload()
     } catch (error) {
-      setAppFeedback({ kind: 'error', text: getApiErrorMessage(error) })
+      const message = getApiErrorMessage(error)
+      if (viewMode === 'list') {
+        setListFeedback({ kind: 'error', text: message })
+      } else {
+        setAppFeedback({ kind: 'error', text: message })
+      }
     } finally {
       setSavingApp(false)
     }
@@ -683,9 +1012,10 @@ export function SettingsPage() {
         description: secretForm.description.trim() || null,
       })
       setSecretForm({ secretKey: '', value: '', description: '' })
+      setShowSecretValue(false)
       setSecretFeedback({
         kind: 'success',
-        text: `Secreto "${saved.secretKey}" guardado (versión ${saved.keyVersion}, vista ${saved.maskedPreview}).`,
+        text: `Secreto "${saved.secretKey}" cifrado y guardado (versión ${saved.keyVersion}, vista ${saved.maskedPreview}).`,
       })
       appsResource.reload()
       detailResource.reload()
@@ -716,77 +1046,285 @@ export function SettingsPage() {
   }
 
   const loadedDetail = detailResource.status === 'ready' ? detailResource.data : null
+  const secretsList = loadedDetail?.secrets ?? []
+  const totalSecretPages = Math.max(1, Math.ceil(secretsList.length / SECRETS_PER_PAGE))
+  const safeSecretsPage = Math.min(secretsPage, totalSecretPages)
+  const secretsStart = (safeSecretsPage - 1) * SECRETS_PER_PAGE
+  const pagedSecrets = secretsList.slice(secretsStart, secretsStart + SECRETS_PER_PAGE)
+
+  const creatingApp = viewMode === 'create'
+  const effectiveEditorSection: EditorSection = creatingApp && activeSection === 'secrets'
+    ? 'general'
+    : activeSection
 
   return (
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Cuenta, aplicaciones y secretos</p>
-          <h2>Ajustes</h2>
-          <p>Configuración de aplicaciones supervisadas, umbrales de reglas y secretos cifrados.</p>
+          <h2>{viewMode === 'list' ? 'Aplicaciones' : creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Aplicación')}</h2>
+          <p>
+            {viewMode === 'list'
+              ? 'Supervisa tus aplicaciones, servicios y secretos cifrados.'
+              : creatingApp
+                ? 'Completa los datos generales, umbrales y al menos un servicio.'
+                : loadedDetail
+                  ? `${loadedDetail.slug} · ${loadedDetail.environment}`
+                  : 'Configuración por secciones.'}
+          </p>
         </div>
+        {viewMode === 'list' ? (
+          isAdmin && (
+            <button type="button" className="button button-primary" onClick={startCreateApp}>
+              + Nueva aplicación
+            </button>
+          )
+        ) : (
+          <button type="button" className="button button-secondary" onClick={openList}>
+            ← Volver
+          </button>
+        )}
       </div>
-
-      <section className="detail-card">
-        <h3>Cuenta actual</h3>
-        <dl className="account-facts">
-          <div><dt>Usuario</dt><dd>{session?.username}</dd></div>
-          <div><dt>Rol</dt><dd>{session?.role}</dd></div>
-          <div><dt>Identificador</dt><dd><code>{session?.userId}</code></dd></div>
-        </dl>
-      </section>
 
       {!isAdmin && (
         <p className="data-limit" role="note">
-          Modo solo lectura (OPERADOR): puedes consultar aplicaciones y vistas enmascaradas de secretos, pero solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
+          Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
         </p>
       )}
 
-      <section className="detail-card">
-        <div className="matched-rule-header">
-          <div>
-            <h3>Aplicaciones supervisadas</h3>
-            <p>Selecciona una aplicación para consultar o editar sus servicios, umbrales y secretos.</p>
-          </div>
-          {isAdmin && (
-            <button type="button" className="button button-primary" onClick={startCreateApp}>
-              Nueva aplicación
-            </button>
-          )}
-        </div>
-
-        <ResourceMessage state={appsResource} onRetry={appsResource.reload}>
-          {(result) => result.items.length === 0 && !creatingApp ? (
-            <EmptyState>No hay aplicaciones supervisadas configuradas.</EmptyState>
-          ) : (
-            <div className="app-list" role="list" aria-label="Aplicaciones configuradas">
-              {result.items.map((app) => (
-                <button
-                  key={app.id}
-                  type="button"
-                  className={`app-item ${!creatingApp && effectiveSelectedAppId === app.id ? 'is-selected' : ''}`}
-                  aria-pressed={!creatingApp && effectiveSelectedAppId === app.id}
-                  onClick={() => selectApp(app.id)}
-                >
-                  <div className="matched-rule-header">
-                    <strong>{app.name}</strong>
-                    <span className={`state-pill ${app.enabled ? 'state-up' : 'state-unknown'}`}>
-                      {app.enabled ? 'Activa' : 'Pausada'}
-                    </span>
-                  </div>
-                  <small>
-                    <code>{app.slug}</code> · {app.environment} · {app.serviceCount} servicios · {app.secretCount} secretos
-                  </small>
-                </button>
-              ))}
+      {viewMode === 'list' && (
+        <>
+          <div className="settings-kpi-strip" aria-label="Resumen">
+            <div className="settings-kpi">
+              <span>Activas</span>
+              <strong>{totals.activeApps} / {totals.apps}</strong>
             </div>
-          )}
-        </ResourceMessage>
-      </section>
+            <div className="settings-kpi">
+              <span>Servicios</span>
+              <strong>{totals.services}</strong>
+            </div>
+            <div className="settings-kpi">
+              <span>Secretos</span>
+              <strong>{totals.secrets}</strong>
+            </div>
+          </div>
 
-      {(creatingApp || effectiveSelectedAppId) && (
+          <section className="detail-card">
+            {listFeedback && (
+              <p
+                className={listFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}
+                role={listFeedback.kind === 'error' ? 'alert' : 'status'}
+              >
+                {listFeedback.text}
+              </p>
+            )}
+
+            <div className="crud-toolbar">
+              <input
+                type="search"
+                aria-label="Buscar aplicación"
+                placeholder="Buscar por nombre, slug o entorno…"
+                value={appQuery}
+                onChange={(event) => {
+                  setAppQuery(event.target.value)
+                  setAppsPage(1)
+                }}
+              />
+              <select
+                aria-label="Filtrar por entorno"
+                value={envFilter}
+                onChange={(event) => {
+                  setEnvFilter(event.target.value as 'ALL' | ApplicationEnvironment)
+                  setAppsPage(1)
+                }}
+              >
+                <option value="ALL">Todos los entornos</option>
+                <option value="LOCAL">LOCAL</option>
+                <option value="DEVELOPMENT">DEVELOPMENT</option>
+                <option value="STAGING">STAGING</option>
+                <option value="PRODUCTION">PRODUCTION</option>
+              </select>
+              <select
+                aria-label="Filas por página"
+                value={appsPageSize}
+                onChange={(event) => {
+                  setAppsPageSize(Number(event.target.value))
+                  setAppsPage(1)
+                }}
+              >
+                <option value={5}>5 por página</option>
+                <option value={10}>10 por página</option>
+                <option value={20}>20 por página</option>
+              </select>
+            </div>
+
+            <ResourceMessage state={appsResource} onRetry={appsResource.reload}>
+              {(result) => result.items.length === 0 ? (
+                <EmptyState>
+                  No hay aplicaciones supervisadas configuradas. Usa «+ Nueva aplicación» para registrar la primera.
+                </EmptyState>
+              ) : filteredApps.length === 0 ? (
+                <EmptyState>No se encontraron aplicaciones que coincidan con tu búsqueda.</EmptyState>
+              ) : (
+                <>
+                  <div className="crud-table-wrap">
+                    <table className="crud-table" aria-label="Aplicaciones configuradas">
+                      <thead>
+                        <tr>
+                          <th>Aplicación</th>
+                          <th>Entorno</th>
+                          <th>Estado</th>
+                          <th>Servicios</th>
+                          <th>Secretos</th>
+                          <th>Actualizada</th>
+                          <th>Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedApps.map((app) => (
+                          <tr key={app.id}>
+                            <td>
+                              <strong>{app.name}</strong>
+                              <div className="crud-subtext">
+                                <code>{app.slug}</code>
+                                {app.description ? ` · ${app.description}` : ''}
+                              </div>
+                            </td>
+                            <td><span className="pill-tag">{app.environment}</span></td>
+                            <td>
+                              <span className={`state-pill ${app.enabled ? 'state-up' : 'state-unknown'}`}>
+                                {app.enabled ? 'Activa' : 'Pausada'}
+                              </span>
+                            </td>
+                            <td>{app.serviceCount}</td>
+                            <td>{app.secretCount}</td>
+                            <td className="crud-date">{new Date(app.updatedAt).toLocaleString()}</td>
+                            <td className="crud-table-actions">
+                              <div className="inline-actions">
+                                <button
+                                  type="button"
+                                  className="button button-primary"
+                                  onClick={() => openAppWorkspace(app.id, 'general')}
+                                >
+                                  {isAdmin ? 'Configurar' : 'Ver'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button button-secondary"
+                                  onClick={() => openAppWorkspace(app.id, 'secrets')}
+                                >
+                                  Secretos ({app.secretCount})
+                                </button>
+                                {isAdmin && (
+                                  confirmDeleteRowId === app.id ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="button button-secondary button-danger"
+                                        disabled={savingApp}
+                                        onClick={() => void handleDeleteApplicationById(app.id)}
+                                      >
+                                        Confirmar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="button button-quiet"
+                                        disabled={savingApp}
+                                        onClick={() => setConfirmDeleteRowId(null)}
+                                      >
+                                        Cancelar
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="button button-quiet button-danger"
+                                      disabled={savingApp}
+                                      onClick={() => setConfirmDeleteRowId(app.id)}
+                                    >
+                                      Eliminar
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="pagination">
+                    <span>
+                      Mostrando {appsStart + 1}–{Math.min(appsStart + appsPageSize, filteredApps.length)} de {filteredApps.length} aplicaciones · Página {safeAppsPage} de {totalAppPages}
+                    </span>
+                    <div>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={safeAppsPage <= 1}
+                        onClick={() => setAppsPage((page) => Math.max(1, page - 1))}
+                      >
+                        Anterior
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={safeAppsPage >= totalAppPages}
+                        onClick={() => setAppsPage((page) => Math.min(totalAppPages, page + 1))}
+                      >
+                        Siguiente
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </ResourceMessage>
+          </section>
+        </>
+      )}
+
+      {viewMode !== 'list' && (
         <section className="detail-card">
-          <h3>{creatingApp ? 'Crear aplicación supervisada' : 'Configuración de la aplicación'}</h3>
+          <div className="settings-tabs" role="tablist" aria-label="Secciones de configuración">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveEditorSection === 'general'}
+              className={`settings-tab ${effectiveEditorSection === 'general' ? 'is-active' : ''}`}
+              onClick={() => setActiveSection('general')}
+            >
+              1. Datos generales
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveEditorSection === 'thresholds'}
+              className={`settings-tab ${effectiveEditorSection === 'thresholds' ? 'is-active' : ''}`}
+              onClick={() => setActiveSection('thresholds')}
+            >
+              2. Umbrales
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveEditorSection === 'services'}
+              className={`settings-tab ${effectiveEditorSection === 'services' ? 'is-active' : ''}`}
+              onClick={() => setActiveSection('services')}
+            >
+              3. Servicios {!creatingApp && loadedDetail ? `(${loadedDetail.services.length})` : ''}
+            </button>
+            {!creatingApp && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveEditorSection === 'secrets'}
+                className={`settings-tab ${effectiveEditorSection === 'secrets' ? 'is-active' : ''}`}
+                onClick={() => setActiveSection('secrets')}
+              >
+                4. Secretos {loadedDetail ? `(${loadedDetail.secrets.length})` : ''}
+              </button>
+            )}
+          </div>
 
           {!creatingApp && detailResource.status === 'loading' && (
             <p className="notice" role="status">Cargando detalle de la aplicación…</p>
@@ -800,129 +1338,43 @@ export function SettingsPage() {
             </div>
           )}
 
-          {creatingApp ? (
-            <ApplicationEditorForm
-              key="create-new-app"
-              initialDraft={emptyApplicationDraft()}
-              creatingApp={true}
-              isAdmin={isAdmin}
-              savingApp={savingApp}
-              appFeedback={appFeedback}
-              onSave={handleSaveApplication}
-              onCancelCreate={() => {
-                setCreatingApp(false)
-                setAppFeedback(null)
-              }}
-              onDelete={handleDeleteApplication}
-            />
-          ) : loadedDetail ? (
-            <ApplicationEditorForm
-              key={`${loadedDetail.id}-${loadedDetail.updatedAt}`}
-              initialDraft={detailToDraft(loadedDetail)}
-              creatingApp={false}
-              isAdmin={isAdmin}
-              savingApp={savingApp}
-              appFeedback={appFeedback}
-              onSave={handleSaveApplication}
-              onCancelCreate={() => {
-                setCreatingApp(false)
-                setAppFeedback(null)
-              }}
-              onDelete={handleDeleteApplication}
-            />
-          ) : null}
-        </section>
-      )}
-
-      {!creatingApp && effectiveSelectedAppId && loadedDetail && (
-        <section className="detail-card">
-          <div>
-            <h3>Secretos de la aplicación</h3>
-            <p>Los valores se cifran en servidor y solo se muestran vistas enmascaradas; nunca se exponen en texto plano.</p>
-          </div>
-
-          {loadedDetail.secrets.length === 0 ? (
-            <EmptyState>Esta aplicación no tiene secretos registrados.</EmptyState>
-          ) : (
-            <ul className="secret-list">
-              {loadedDetail.secrets.map((secret) => (
-                <li key={secret.id} className="secret-row">
-                  <div>
-                    <strong><code>{secret.secretKey}</code></strong>
-                    {secret.description && <p>{secret.description}</p>}
-                    <small>
-                      Vista: <code>{secret.maskedPreview}</code> · Versión {secret.keyVersion} · Actualizado {new Date(secret.updatedAt).toLocaleString()}
-                    </small>
-                  </div>
-                  {isAdmin && (
-                    <div className="inline-actions">
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => {
-                          setSecretForm({
-                            secretKey: secret.secretKey,
-                            value: '',
-                            description: secret.description ?? '',
-                          })
-                          setSecretFeedback(null)
-                        }}
-                      >
-                        Rotar
-                      </button>
-                      <button
-                        type="button"
-                        className="button button-secondary button-danger"
-                        disabled={deletingSecretKey === secret.secretKey}
-                        onClick={() => void handleDeleteSecret(secret.secretKey)}
-                      >
-                        {deletingSecretKey === secret.secretKey ? 'Eliminando…' : 'Eliminar secreto'}
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+          {effectiveEditorSection !== 'secrets' && (
+            creatingApp ? (
+              <ApplicationEditorForm
+                key="create-new-app"
+                initialDraft={emptyApplicationDraft()}
+                creatingApp={true}
+                activeSection={effectiveEditorSection}
+                isAdmin={isAdmin}
+                savingApp={savingApp}
+                appFeedback={appFeedback}
+                onSectionChange={setActiveSection}
+                onSave={handleSaveApplication}
+                onCancel={openList}
+                onDelete={() => Promise.resolve()}
+              />
+            ) : loadedDetail ? (
+              <ApplicationEditorForm
+                key={`${loadedDetail.id}-${loadedDetail.updatedAt}`}
+                initialDraft={detailToDraft(loadedDetail)}
+                creatingApp={false}
+                activeSection={effectiveEditorSection}
+                isAdmin={isAdmin}
+                savingApp={savingApp}
+                appFeedback={appFeedback}
+                onSectionChange={setActiveSection}
+                onSave={handleSaveApplication}
+                onCancel={openList}
+                onDelete={() => handleDeleteApplicationById(loadedDetail.id)}
+              />
+            ) : null
           )}
 
-          {isAdmin && (
-            <form className="evaluator-form" onSubmit={(event) => void handleSaveSecret(event)}>
-              <h4>Agregar o rotar secreto</h4>
-              <div className="form-grid">
-                <div className="form-field">
-                  <label htmlFor="secret-key">Clave del secreto</label>
-                  <input
-                    id="secret-key"
-                    type="text"
-                    required
-                    placeholder="LAB_AUTH_BOOTSTRAP_KEY"
-                    value={secretForm.secretKey}
-                    onChange={(event) => setSecretForm((current) => ({ ...current, secretKey: event.target.value }))}
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="secret-value">Valor secreto</label>
-                  <input
-                    id="secret-value"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    value={secretForm.value}
-                    onChange={(event) => setSecretForm((current) => ({ ...current, value: event.target.value }))}
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="secret-description">Descripción (opcional)</label>
-                  <input
-                    id="secret-description"
-                    type="text"
-                    value={secretForm.description}
-                    onChange={(event) => setSecretForm((current) => ({ ...current, description: event.target.value }))}
-                  />
-                </div>
-              </div>
+          {!creatingApp && effectiveEditorSection === 'secrets' && loadedDetail && (
+            <div className="settings-section-panel">
+              <p className="settings-helper">
+                Los secretos se cifran con AES-256-GCM en el servidor; aquí solo se muestra su vista enmascarada.
+              </p>
 
               {secretFeedback && (
                 <p
@@ -933,12 +1385,153 @@ export function SettingsPage() {
                 </p>
               )}
 
-              <div className="inline-actions">
-                <button type="submit" className="button button-primary" disabled={savingSecret}>
-                  {savingSecret ? 'Guardando secreto…' : 'Guardar secreto'}
-                </button>
-              </div>
-            </form>
+              {secretsList.length === 0 ? (
+                <EmptyState>Esta aplicación no tiene secretos registrados todavía.</EmptyState>
+              ) : (
+                <>
+                  <div className="crud-table-wrap">
+                    <table className="crud-table" aria-label="Secretos de la aplicación">
+                      <thead>
+                        <tr>
+                          <th>Clave</th>
+                          <th>Descripción</th>
+                          <th>Vista enmascarada</th>
+                          <th>Versión</th>
+                          <th>Actualizado</th>
+                          {isAdmin && <th>Acciones</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedSecrets.map((secret) => (
+                          <tr key={secret.id}>
+                            <td><strong><code>{secret.secretKey}</code></strong></td>
+                            <td>{secret.description ?? '—'}</td>
+                            <td><code>{secret.maskedPreview}</code></td>
+                            <td>v{secret.keyVersion}</td>
+                            <td className="crud-date">{new Date(secret.updatedAt).toLocaleString()}</td>
+                            {isAdmin && (
+                              <td className="crud-table-actions">
+                                <div className="inline-actions">
+                                  <button
+                                    type="button"
+                                    className="button button-secondary"
+                                    onClick={() => {
+                                      setSecretForm({
+                                        secretKey: secret.secretKey,
+                                        value: '',
+                                        description: secret.description ?? '',
+                                      })
+                                      setSecretFeedback(null)
+                                    }}
+                                  >
+                                    Rotar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button button-quiet button-danger"
+                                    disabled={deletingSecretKey === secret.secretKey}
+                                    onClick={() => void handleDeleteSecret(secret.secretKey)}
+                                  >
+                                    {deletingSecretKey === secret.secretKey ? 'Eliminando…' : 'Eliminar secreto'}
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {totalSecretPages > 1 && (
+                    <div className="pagination">
+                      <span>
+                        Mostrando {secretsStart + 1}–{Math.min(secretsStart + SECRETS_PER_PAGE, secretsList.length)} de {secretsList.length} secretos · Página {safeSecretsPage} de {totalSecretPages}
+                      </span>
+                      <div>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safeSecretsPage <= 1}
+                          onClick={() => setSecretsPage((page) => Math.max(1, page - 1))}
+                        >
+                          Anterior
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safeSecretsPage >= totalSecretPages}
+                          onClick={() => setSecretsPage((page) => Math.min(totalSecretPages, page + 1))}
+                        >
+                          Siguiente
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {isAdmin && (
+                <form className="evaluator-form settings-subcard" onSubmit={(event) => void handleSaveSecret(event)}>
+                  <h4>Agregar o rotar secreto</h4>
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <label htmlFor="secret-key">Clave del secreto</label>
+                      <input
+                        id="secret-key"
+                        type="text"
+                        required
+                        placeholder="LAB_AUTH_BOOTSTRAP_KEY"
+                        value={secretForm.secretKey}
+                        onChange={(event) => setSecretForm((current) => ({ ...current, secretKey: event.target.value }))}
+                      />
+                      <small className="field-hint">Si ya existe esa clave, se rotará a una nueva versión.</small>
+                    </div>
+
+                    <div className="form-field">
+                      <label htmlFor="secret-value">Valor secreto</label>
+                      <div className="secret-input-wrap">
+                        <input
+                          id="secret-value"
+                          type={showSecretValue ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          required
+                          value={secretForm.value}
+                          onChange={(event) => setSecretForm((current) => ({ ...current, value: event.target.value }))}
+                        />
+                        <button
+                          type="button"
+                          className="button button-quiet"
+                          aria-label={showSecretValue ? 'Ocultar valor secreto' : 'Mostrar valor secreto'}
+                          aria-pressed={showSecretValue}
+                          onClick={() => setShowSecretValue((current) => !current)}
+                        >
+                          {showSecretValue ? 'Ocultar' : 'Ver'}
+                        </button>
+                      </div>
+                      <small className="field-hint">El campo se limpia automáticamente al guardarlo.</small>
+                    </div>
+
+                    <div className="form-field">
+                      <label htmlFor="secret-description">Descripción (opcional)</label>
+                      <input
+                        id="secret-description"
+                        type="text"
+                        placeholder="Para qué usa este secreto la aplicación"
+                        value={secretForm.description}
+                        onChange={(event) => setSecretForm((current) => ({ ...current, description: event.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="inline-actions">
+                    <button type="submit" className="button button-primary" disabled={savingSecret}>
+                      {savingSecret ? 'Guardando secreto…' : 'Guardar secreto'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
         </section>
       )}

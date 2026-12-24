@@ -14,7 +14,7 @@ export function IncidentDetailPage() {
   const refreshKey = useMemo(() => ({ lastEvent, connection }), [lastEvent, connection])
   const resource = useResource(load, refreshKey, 3_000)
   return <div className="page-stack">
-    <div className="page-heading"><div><p className="eyebrow">Detalle</p><h2>Incidente</h2><p>La causa probable resume evidencia; no demuestra causalidad.</p></div><Link className="button button-secondary" to="/incidents">Volver a incidentes</Link></div>
+    <div className="page-heading"><div><h2>Incidente</h2><p>La causa probable resume evidencia; no demuestra causalidad.</p></div><Link className="button button-secondary" to="/incidents">Volver a incidentes</Link></div>
     <ResourceMessage state={resource} onRetry={resource.reload}>{(incident) => <>
       <section className="detail-card">
         <div className="incident-topline"><span className={`severity severity-${incident.severity.toLowerCase()}`}>{incident.severity}</span><StatePill state={incident.status} /></div>

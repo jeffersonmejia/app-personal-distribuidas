@@ -21,6 +21,33 @@ textarea {
   font: inherit;
 }
 
+input,
+textarea {
+  caret-color: #007AFF;
+  caret-shape: bar;
+  caret-animation: manual;
+}
+
+input:focus,
+textarea:focus {
+  animation: ios-caret-pulse 1.05s ease-in-out infinite;
+}
+
+html[data-color-scheme='dark'] input,
+html[data-color-scheme='dark'] textarea {
+  caret-color: #0A84FF;
+}
+
+@keyframes ios-caret-pulse {
+  0%, 100% { caret-color: #007AFF; }
+  50% { caret-color: transparent; }
+}
+
+::selection {
+  background: rgb(0 122 255 / 22%);
+  color: inherit;
+}
+
 input:not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not(.login-input),
 select,
 textarea {
@@ -33,6 +60,6 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid #0870A2;
+  outline: 1.5px solid rgb(0 122 255 / 42%);
   outline-offset: 2px;
 }

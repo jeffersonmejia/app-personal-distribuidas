@@ -46,7 +46,7 @@ export function ServicesPage() {
   const edges = useMemo(() => resource.status !== 'ready' ? [] : toFlowEdges(resource.data.edges), [resource])
 
   return <div className="page-stack">
-    <div className="page-heading"><div><p className="eyebrow">Mapa de dependencias</p><h2>Servicios</h2><p>Relaciones observadas; este grafo es de solo lectura.</p></div><button className="button button-secondary" type="button" onClick={resource.reload}>Actualizar</button></div>
+    <div className="page-heading"><div><h2>Servicios</h2><p>Relaciones observadas; este grafo es de solo lectura.</p></div><button className="button button-secondary" type="button" onClick={resource.reload}>Actualizar</button></div>
     <ResourceMessage state={resource} onRetry={resource.reload}>{(topology) => topology.nodes.length === 0
       ? <EmptyState>No hay servicios observados. La ausencia de datos no significa que estén saludables.</EmptyState>
       : <>
