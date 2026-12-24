@@ -159,8 +159,12 @@
 .login-input-wrap:focus-within { outline: 2px solid var(--md-sys-color-primary); outline-offset: 0; border-color: var(--md-sys-color-primary); }
 .login-input-icon { width: 1.15rem; height: 1.15rem; flex: none; fill: none; stroke: #3A3A3C; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .login-input-wrap input { width: 100%; min-width: 0; min-height: 2.75rem; padding: 0; border: 0; outline: 0; background: transparent; font-size: 16px; }
-.login-form button { min-height: 2.75rem; margin-top: 0.35rem; }
-.login-form .button { border-radius: 0.75rem; }
+.login-password-toggle { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2.25rem; min-height: 2.25rem; margin-top: 0; padding: 0; border: 0; border-radius: 0.5rem; background: transparent; cursor: pointer; }
+.login-password-toggle:hover { background: color-mix(in srgb, #3A3A3C 10%, transparent); }
+.login-password-toggle:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
+.login-remember { display: inline-flex; align-items: center; gap: 0.5rem; width: fit-content; margin-top: 0.2rem; color: #3A3A3C; font-size: 0.85rem; font-weight: 500; cursor: pointer; }
+.login-remember input[type="checkbox"] { width: 1rem; height: 1rem; min-height: 0; margin: 0; padding: 0; accent-color: #0870A2; cursor: pointer; }
+.login-form .button { min-height: 2.75rem; margin-top: 0.35rem; border-radius: 0.75rem; }
 .field-error { color: var(--md-sys-color-error) !important; font-size: 0.85rem; }
 .feedback-success { margin: 0; color: var(--md-sys-color-on-tertiary-container); font-size: 0.85rem; font-weight: 600; }
 .button-danger { border-color: color-mix(in srgb, var(--md-sys-color-error) 55%, var(--md-sys-color-outline)); color: var(--md-sys-color-error); }

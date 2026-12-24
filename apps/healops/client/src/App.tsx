@@ -25,10 +25,34 @@ const loginSlides = [
   { src: '/images/data-center-servers.jpg', alt: 'Detalle de servidores que mantienen la continuidad operativa', feature: 2 },
 ]
 
+const REMEMBERED_USERNAME_KEY = 'srap.rememberedUsername'
+
+function readRememberedUsername(): string {
+  try {
+    return window.localStorage.getItem(REMEMBERED_USERNAME_KEY)?.trim() ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeRememberedUsername(username: string | null) {
+  try {
+    if (username) {
+      window.localStorage.setItem(REMEMBERED_USERNAME_KEY, username)
+    } else {
+      window.localStorage.removeItem(REMEMBERED_USERNAME_KEY)
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
 function LoginScreen() {
   const { signIn, restoreError } = useAuth()
-  const [username, setUsername] = useState('')
+  const [username, setUsername] = useState(() => readRememberedUsername())
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [rememberMe, setRememberMe] = useState(() => Boolean(readRememberedUsername()))
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [activePhoto, setActivePhoto] = useState(0)
@@ -72,8 +96,10 @@ function LoginScreen() {
     event.preventDefault()
     setSubmitting(true)
     setError('')
+    const trimmedUsername = username.trim()
     try {
-      await signIn(username.trim(), password)
+      await signIn(trimmedUsername, password)
+      writeRememberedUsername(rememberMe ? trimmedUsername : null)
       setPassword('')
     } catch (error) {
       setError(getApiErrorMessage(error, 'login'))
@@ -87,7 +113,8 @@ function LoginScreen() {
     <header className="login-brand"><h1>SRAP</h1><p>Sistema de recuperación de aplicaciones distribuidas</p></header>
     <form className="login-form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="username">Usuario</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg><input className="login-input" id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={64} /></span>
-      <label htmlFor="password">Contraseña</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2.5" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg><input className="login-input" id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} /></span>
+      <label htmlFor="password">Contraseña</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2.5" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg><input className="login-input" id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} /><button className="login-password-toggle" type="button" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={showPassword} onClick={() => setShowPassword((current) => !current)}>{showPassword ? <svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.1A10.7 10.7 0 0 1 12 4.9c5.2 0 9.1 4.2 10 7.1a14.4 14.4 0 0 1-3.3 4.8" /><path d="M6.6 6.6A14.5 14.5 0 0 0 2 12c.9 2.9 4.8 7.1 10 7.1 1.6 0 3.1-.4 4.4-1" /></svg> : <svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c.9-2.9 4.8-7.1 10-7.1s9.1 4.2 10 7.1c-.9 2.9-4.8 7.1-10 7.1S2.9 14.9 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>}</button></span>
+      <label className="login-remember" htmlFor="remember-username"><input id="remember-username" type="checkbox" checked={rememberMe} onChange={(event) => { const checked = event.target.checked; setRememberMe(checked); if (!checked) writeRememberedUsername(null) }} /><span>Recordar usuario</span></label>
       {(error || restoreError) && <p className="field-error" role="alert">{error || getApiErrorMessage(restoreError)}</p>}
       <button className="button button-primary" disabled={submitting}>{submitting ? 'Validando…' : 'Entrar'}</button>
     </form>
