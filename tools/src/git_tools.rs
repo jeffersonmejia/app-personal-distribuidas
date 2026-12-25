@@ -155,17 +155,27 @@ pub fn commit_metrics(root: &Path, message: &str) -> Result<(), Box<dyn std::err
     if !staged.is_empty() {
         return Err("metrics commit requires an empty index".into());
     }
-    let status = util::checked_output(
-        util::command("git", ["status", "--short", "--untracked-files=all"], root)?,
-        "working tree status",
+    let status_output = util::command(
+        "git",
+        ["status", "--porcelain", "--untracked-files=all"],
+        root,
     )?;
-    if status
-        .lines()
+    if !status_output.status.success() {
+        return Err(format!(
+            "working tree status failed: {}",
+            String::from_utf8_lossy(&status_output.stderr).trim()
+        )
+        .into());
+    }
+    let status = String::from_utf8_lossy(&status_output.stdout);
+    let status_lines: Vec<&str> = status.lines().filter(|line| !line.is_empty()).collect();
+    if status_lines
+        .iter()
         .any(|line| line.get(3..) != Some("README.md"))
     {
         return Err("metrics commit only accepts changes to README.md".into());
     }
-    if status.is_empty() {
+    if status_lines.is_empty() {
         return Err("README.md has no metrics update to commit".into());
     }
 

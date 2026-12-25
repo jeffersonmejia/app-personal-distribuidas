@@ -50,7 +50,7 @@ jobs:
 
       - name: Build dev-tools
         if: steps.changes.outputs.changed == 'true'
-        run: cargo build --release --manifest-path tools/Cargo.toml
+        run: cargo build --release --locked --manifest-path tools/Cargo.toml
 
       - name: Commit and push badge update to dev with dev-tools
         if: steps.changes.outputs.changed == 'true'
