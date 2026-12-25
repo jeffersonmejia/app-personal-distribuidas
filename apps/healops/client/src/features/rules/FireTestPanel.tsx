@@ -502,6 +502,16 @@ export function FireTestPanel({
     setHighLoadAck(false)
     setRunning(true)
     setError(null)
+    window.dispatchEvent(new CustomEvent('healops:island', {
+      detail: {
+        id: 'fire-test-running',
+        tone: 'accent',
+        icon: 'bolt',
+        title: `Ejecutando ${activeScenario.label}`,
+        detail: `${serviceLabel(serviceId)}, ${effectiveVus.toLocaleString('es-ES')} VUs`,
+        sticky: true,
+      },
+    }))
     try {
       const csrf = csrfToken ?? await loadCsrfToken()
       const res = await runFireTest(session.accessToken, csrf, {
@@ -514,8 +524,19 @@ export function FireTestPanel({
       setResult(res)
       setResultTab('charts')
       setAdviceTab('summary')
+      const hasFail = res.errors5xx + res.networkErrors > 0 || res.testType === 'chaos_service_down'
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `fire-test-done-${Date.now()}`,
+          tone: hasFail ? 'red' : 'green',
+          icon: hasFail ? 'exclamation' : 'checkmarkCircle',
+          title: `Prueba finalizada en ${serviceLabel(res.serviceId)}`,
+          detail: `${res.requestsPerSecond} req/s, p95 ${res.p95LatencyMs} ms`,
+        },
+      }))
       onCompleted?.()
     } catch (err) {
+      window.dispatchEvent(new CustomEvent('healops:island', { detail: null }))
       setError(getApiErrorMessage(err))
     } finally {
       setRunning(false)

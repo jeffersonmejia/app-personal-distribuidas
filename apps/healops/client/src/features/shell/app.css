@@ -1988,3 +1988,463 @@ html[data-color-scheme='dark'] .crud-count-pill { background: rgb(255 255 255 / 
   .service-detail { grid-template-columns: 1fr; }
   .secret-row { grid-template-columns: 1fr; }
 }
+
+/* === EXPERIMENTAL: APP-WIDE LIQUID GLASS WALLPAPER + APPLE HEALTH VIBRANT CARDS (easy 1-block revert) === */
+.app-bg-image {
+  z-index: 0;
+  filter: hue-rotate(var(--app-bg-hue, 0deg)) blur(10px) saturate(1.22);
+  opacity: 0.88;
+  transform: scale(1.05);
+  transition: filter 420ms ease;
+}
+
+html[data-color-scheme='dark'] .app-bg-image {
+  filter: hue-rotate(var(--app-bg-hue, 0deg)) blur(12px) saturate(1.26) brightness(0.58);
+  opacity: 0.92;
+}
+
+.app-frame {
+  background:
+    radial-gradient(circle at 14% 10%, rgb(var(--app-accent-rgb, 0 122 255) / 18%), transparent 46%),
+    radial-gradient(circle at 86% 18%, rgb(var(--app-accent-rgb, 0 122 255) / 12%), transparent 44%),
+    rgb(244 247 254 / 42%);
+}
+
+html[data-color-scheme='dark'] .app-frame {
+  background:
+    radial-gradient(circle at 14% 10%, rgb(var(--app-accent-rgb, 10 132 255) / 14%), transparent 48%),
+    radial-gradient(circle at 86% 18%, rgb(var(--app-accent-rgb, 10 132 255) / 10%), transparent 44%),
+    rgb(10 13 20 / 42%);
+}
+
+.app-frame > .app-header,
+html[data-color-scheme='dark'] .app-frame > .app-header {
+  position: sticky;
+  z-index: 20;
+  width: fit-content;
+  max-width: calc(100vw - 2rem);
+  margin: 0 auto;
+  padding: 0.48rem 0.92rem;
+  gap: 1.05rem;
+  border: 0;
+  border-radius: 9999px;
+  background: #000000;
+  color: #FFFFFF;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 48%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition:
+    padding 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    gap 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 420ms ease,
+    transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.app-frame > .app-header::after,
+html[data-color-scheme='dark'] .app-frame > .app-header::after {
+  display: none;
+}
+
+.app-frame > .app-header .brand-title,
+.app-frame > .app-header .notification-trigger {
+  color: #FFFFFF;
+}
+
+.app-frame > .app-header .notification-trigger {
+  background: rgb(255 255 255 / 11%);
+  border: 0;
+}
+
+.app-frame > .app-header .notification-trigger:hover {
+  background: rgb(255 255 255 / 20%);
+}
+
+.app-header.dynamic-island:hover {
+  transform: scale(1.02);
+}
+
+.app-header.dynamic-island.is-expanded {
+  padding: 0.54rem 1.05rem;
+  gap: 1.15rem;
+  animation: island-jelly-pop 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  box-shadow:
+    0 18px 46px rgb(0 0 0 / 60%),
+    0 0 28px -6px color-mix(in srgb, var(--app-accent, #007AFF) 46%, transparent);
+}
+
+.app-header.dynamic-island.island-tone-red.is-expanded {
+  box-shadow: 0 18px 46px rgb(0 0 0 / 60%), 0 0 28px -4px rgb(255 59 48 / 55%);
+}
+
+.app-header.dynamic-island.island-tone-amber.is-expanded {
+  box-shadow: 0 18px 46px rgb(0 0 0 / 60%), 0 0 28px -4px rgb(255 149 0 / 50%);
+}
+
+.app-header.dynamic-island.island-tone-green.is-expanded {
+  box-shadow: 0 18px 46px rgb(0 0 0 / 60%), 0 0 28px -4px rgb(40 205 65 / 50%);
+}
+
+@keyframes island-jelly-pop {
+  0% { transform: scale(0.94, 1.04); }
+  38% { transform: scale(1.035, 0.97); }
+  68% { transform: scale(0.992, 1.012); }
+  100% { transform: scale(1, 1); }
+}
+
+.island-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: transparent;
+  animation: island-expand-in 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes island-expand-in {
+  from { opacity: 0; transform: scale(0.72); filter: blur(6px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+
+.island-activity-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #FFFFFF;
+  cursor: pointer;
+  text-align: left;
+}
+
+.island-pulse-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 9999px;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  animation: island-badge-breathe 1.9s ease-in-out infinite;
+}
+
+@keyframes island-badge-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.09); }
+}
+
+.island-badge-red { background: #FF3B30; box-shadow: 0 0 14px rgb(255 59 48 / 65%); }
+.island-badge-amber { background: #FF9500; box-shadow: 0 0 14px rgb(255 149 0 / 60%); }
+.island-badge-green { background: #28CD41; box-shadow: 0 0 14px rgb(40 205 65 / 60%); }
+.island-badge-accent { background: var(--app-accent, #007AFF); box-shadow: 0 0 14px rgb(var(--app-accent-rgb, 0 122 255) / 60%); }
+
+.island-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  margin-left: 0.15rem;
+}
+
+.island-wave i {
+  display: block;
+  width: 2.5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--app-accent, #007AFF);
+  animation: island-wave-bar 0.95s ease-in-out infinite;
+}
+
+.island-wave-red i { background: #FF453A; }
+.island-wave-amber i { background: #FF9F0A; }
+.island-wave-green i { background: #30D158; }
+
+.island-wave i:nth-child(2) { animation-delay: 0.16s; }
+.island-wave i:nth-child(3) { animation-delay: 0.34s; }
+.island-wave i:nth-child(4) { animation-delay: 0.52s; }
+
+@keyframes island-wave-bar {
+  0%, 100% { height: 4px; opacity: 0.55; }
+  50% { height: 14px; opacity: 1; }
+}
+
+.island-activity-copy {
+  display: grid;
+  line-height: 1.15;
+}
+
+.island-activity-copy strong {
+  font-size: 0.78rem;
+  font-weight: 660;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+
+.island-activity-copy small {
+  font-size: 0.69rem;
+  color: rgb(255 255 255 / 74%);
+  white-space: nowrap;
+}
+
+.island-dismiss-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 0;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 14%);
+  color: #FFFFFF;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.island-dismiss-btn:hover {
+  background: rgb(255 255 255 / 26%);
+}
+
+.app-frame > .workspace {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-color-scheme='dark'] .app-header {
+  background: rgb(20 24 34 / 54%);
+  backdrop-filter: blur(26px) saturate(200%);
+  -webkit-backdrop-filter: blur(26px) saturate(200%);
+}
+
+html[data-color-scheme='dark'] .primary-nav {
+  background: rgb(18 22 32 / 52%);
+  backdrop-filter: blur(26px) saturate(195%);
+  -webkit-backdrop-filter: blur(26px) saturate(195%);
+}
+
+.detail-card,
+.incident-card,
+.service-card,
+.service-health-card,
+.rule-catalog-card,
+.fire-chart-card,
+.fire-diagnosis-card,
+.app-overview-card,
+.profile-stack,
+.profile-device-card,
+.chart-card {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--app-accent, #007AFF) 7%, rgb(255 255 255 / 66%)),
+    rgb(255 255 255 / 54%)
+  );
+  border: 0.5px solid rgb(255 255 255 / 65%);
+  backdrop-filter: blur(24px) saturate(195%);
+  -webkit-backdrop-filter: blur(24px) saturate(195%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 80%),
+    0 14px 32px -16px color-mix(in srgb, var(--app-accent, #007AFF) 20%, rgb(15 23 42 / 14%));
+}
+
+html[data-color-scheme='dark'] .detail-card,
+html[data-color-scheme='dark'] .incident-card,
+html[data-color-scheme='dark'] .service-card,
+html[data-color-scheme='dark'] .service-health-card,
+html[data-color-scheme='dark'] .rule-catalog-card,
+html[data-color-scheme='dark'] .fire-chart-card,
+html[data-color-scheme='dark'] .fire-diagnosis-card,
+html[data-color-scheme='dark'] .app-overview-card,
+html[data-color-scheme='dark'] .profile-stack,
+html[data-color-scheme='dark'] .profile-device-card,
+html[data-color-scheme='dark'] .chart-card {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--app-accent, #0A84FF) 9%, rgb(22 26 36 / 58%)),
+    rgb(14 18 26 / 48%)
+  );
+  border: 0.5px solid color-mix(in srgb, #ffffff 16%, rgb(255 255 255 / 8%));
+  backdrop-filter: blur(24px) saturate(195%);
+  -webkit-backdrop-filter: blur(24px) saturate(195%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 18%),
+    0 16px 34px -16px rgb(0 0 0 / 56%);
+}
+
+/* Vibrant Apple Health mini-tiles inside sub-cards (light & dark) */
+.service-metric-tile,
+.fire-resource-cell,
+.profile-meta-tile {
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--app-accent, #007AFF) 10%, rgb(255 255 255 / 62%)),
+    rgb(255 255 255 / 46%)
+  );
+  border: 0.5px solid rgb(255 255 255 / 60%);
+  backdrop-filter: blur(18px) saturate(185%);
+  -webkit-backdrop-filter: blur(18px) saturate(185%);
+}
+
+html[data-color-scheme='dark'] .service-metric-tile,
+html[data-color-scheme='dark'] .fire-resource-cell,
+html[data-color-scheme='dark'] .profile-meta-tile {
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--app-accent, #0A84FF) 12%, rgb(26 31 44 / 58%)),
+    rgb(16 20 30 / 48%)
+  );
+  border: 0.5px solid rgb(255 255 255 / 14%);
+}
+
+/* Non-traffic-light tones follow the active app theme color; green/orange/amber/red stay semantic */
+.health-tone-blue,
+.health-tone-indigo,
+.health-tone-cyan,
+.health-tone-purple,
+.health-tone-teal,
+.health-tone-pink {
+  --health-accent: var(--app-accent, #007AFF);
+}
+
+.health-tone-amber { --health-accent: #FF9500; }
+
+.health-card,
+.incident-card,
+.app-overview-card {
+  border: 0.5px solid rgb(255 255 255 / 30%);
+  border-radius: 1.55rem;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 84%, #FFFFFF) 0%,
+    var(--health-accent, var(--app-accent, #007AFF)) 52%,
+    color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 82%, #000000) 100%
+  );
+  color: #FFFFFF;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 36%),
+    0 14px 30px -12px color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 48%, transparent);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+
+.health-card:hover,
+.incident-card:hover,
+.app-overview-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 44%),
+    0 18px 36px -10px color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 60%, transparent);
+}
+
+html[data-color-scheme='dark'] .health-card,
+html[data-color-scheme='dark'] .incident-card,
+html[data-color-scheme='dark'] .app-overview-card {
+  border-color: rgb(255 255 255 / 22%);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 76%, #1C2230) 0%,
+    color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 66%, #0E121A) 58%,
+    color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 52%, #07090E) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 28%),
+    0 14px 30px -12px color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 44%, rgb(0 0 0 / 55%));
+}
+
+.health-card .health-card-top p,
+html[data-color-scheme='dark'] .health-card .health-card-top p,
+.incident-card h3 a,
+.app-overview-card h3 {
+  color: #FFFFFF;
+  font-weight: 680;
+}
+
+.incident-card p,
+.incident-card .incident-meta-row,
+.app-overview-card p,
+.service-health-card .service-kind-caption {
+  color: rgb(255 255 255 / 86%);
+}
+
+.health-card .health-icon-badge,
+html[data-color-scheme='dark'] .health-card .health-icon-badge {
+  background: rgb(255 255 255 / 22%);
+  color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 38%);
+}
+
+.health-card .health-value,
+html[data-color-scheme='dark'] .health-card .health-value {
+  color: #FFFFFF;
+}
+
+.health-card .health-unit,
+.health-card .health-unavailable {
+  color: rgb(255 255 255 / 84%);
+  opacity: 1;
+}
+
+.service-health-card.health-tone-indigo {
+  --health-accent: #5C6475;
+}
+
+.service-health-card .service-metric-tile,
+html[data-color-scheme='dark'] .service-health-card .service-metric-tile {
+  background: rgb(8 12 20 / 34%);
+  border: 0.5px solid rgb(255 255 255 / 22%);
+  color: #FFFFFF;
+}
+
+.service-health-card .service-metric-tile span {
+  color: rgb(255 255 255 / 80%);
+}
+
+.service-health-card .service-metric-tile strong {
+  color: #FFFFFF;
+}
+
+.service-health-card .service-card-tabs {
+  background: rgb(8 12 20 / 30%);
+  border: 0.5px solid rgb(255 255 255 / 18%);
+}
+
+.service-health-card .service-card-tab {
+  color: rgb(255 255 255 / 84%);
+}
+
+.service-health-card .service-card-tab.is-active {
+  background: rgb(255 255 255 / 92%);
+  color: #0F172A;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 22%);
+}
+
+.health-card .status-traffic-pill,
+.incident-card .status-traffic-pill,
+.incident-card .pill-badge,
+html[data-color-scheme='dark'] .health-card .status-traffic-pill,
+html[data-color-scheme='dark'] .incident-card .status-traffic-pill,
+html[data-color-scheme='dark'] .incident-card .pill-badge {
+  background: rgb(10 14 22 / 54%) !important;
+  border: 0.5px solid rgb(255 255 255 / 26%) !important;
+  color: #FFFFFF !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.incident-card .service-metric-icon {
+  color: rgb(255 255 255 / 88%);
+}
+
+.service-health-card .service-action-icon-btn {
+  background: rgb(10 14 22 / 44%);
+  border: 0.5px solid rgb(255 255 255 / 24%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.service-health-card .service-action-icon-btn:hover {
+  background: rgb(10 14 22 / 64%);
+}
+
+.service-health-card .service-action-start { color: #4ADE80; }
+.service-health-card .service-action-restart { color: #FBBF24; }
+.service-health-card .service-action-stop { color: #F87171; }
+/* === END EXPERIMENTAL === */

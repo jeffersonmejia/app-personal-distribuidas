@@ -720,6 +720,12 @@ fn spawn_incident_monitor(
                 .topology
                 .nodes
                 .into_iter()
+                .filter(|node| {
+                    !matches!(
+                        node.id.as_str(),
+                        "aiops-app" | "aiops-postgres" | "aiops_db" | "prometheus"
+                    )
+                })
                 .map(|node| ServiceObservation {
                     service_id: node.id,
                     service_name: node.name,

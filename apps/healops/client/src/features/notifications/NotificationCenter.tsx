@@ -88,20 +88,22 @@ export function NotificationCenter() {
     }
   }
 
+  const isInternalControlPlane = (item: NotificationItem): boolean => {
+    const text = `${item.title} ${item.message}`.toLowerCase()
+    return text.includes('aiops-app') || text.includes('aiops_db') || text.includes('aiops-postgres') || text.includes('aiops presenta') || text.includes('aiops no responde')
+  }
+
   const effectiveItems = useMemo(() => {
     if (resource.status !== 'ready') return []
-    return resource.data.items.map((item) => (
-      localReadIds.has(item.id) ? { ...item, read: true } : item
-    ))
+    return resource.data.items
+      .filter((item) => !isInternalControlPlane(item))
+      .map((item) => (localReadIds.has(item.id) ? { ...item, read: true } : item))
   }, [resource, localReadIds])
 
   const effectiveUnreadCount = useMemo(() => {
     if (resource.status !== 'ready') return 0
-    const optimisticallyReadOnPage = resource.data.items.filter(
-      (item) => !item.read && localReadIds.has(item.id),
-    ).length
-    return Math.max(0, resource.data.unreadCount - optimisticallyReadOnPage)
-  }, [resource, localReadIds])
+    return effectiveItems.filter((item) => !item.read).length
+  }, [resource, effectiveItems])
 
   const markAllVisibleRead = async () => {
     if (!session || resource.status !== 'ready') return

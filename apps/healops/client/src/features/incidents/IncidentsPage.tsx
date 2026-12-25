@@ -17,6 +17,7 @@ type SeverityFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'INFO'
 
 const SECTION_SKELETON_MS = 220
 const INCIDENTS_PER_PAGE = 6
+const INTERNAL_CONTROL_PLANE_IDS = new Set(['aiops-app', 'aiops-postgres', 'aiops_db', 'prometheus'])
 
 const ACTIVE_STATUSES: IncidentStatus[] = [
   'DETECTADO',
@@ -70,7 +71,6 @@ function formatServiceShort(serviceId: string): string {
     case 'microservices-auth': return 'Auth'
     case 'microservices-products': return 'Productos'
     case 'microservices-orders': return 'Pedidos'
-    case 'aiops-app': return 'HealOps'
     default: return serviceId
   }
 }
@@ -154,13 +154,14 @@ export function IncidentsPage() {
       ) : (
         <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<OverviewSectionSkeleton cards={3} charts={0} label="Cargando incidentes…" />}>
           {(result) => {
+            const supervisedItems = result.items.filter((i) => !INTERNAL_CONTROL_PLANE_IDS.has(i.serviceId))
             const groupFiltered = subStatus
-              ? result.items
+              ? supervisedItems
               : group === 'active'
-                ? result.items.filter((i) => ACTIVE_STATUSES.includes(i.status))
+                ? supervisedItems.filter((i) => ACTIVE_STATUSES.includes(i.status))
                 : group === 'closed'
-                  ? result.items.filter((i) => CLOSED_STATUSES.includes(i.status))
-                  : result.items
+                  ? supervisedItems.filter((i) => CLOSED_STATUSES.includes(i.status))
+                  : supervisedItems
 
             const criticalCount = groupFiltered.filter((i) => i.severity === 'CRITICAL').length
             const warningCount = groupFiltered.filter((i) => i.severity === 'WARNING').length
@@ -231,21 +232,19 @@ export function IncidentsPage() {
                   </div>
 
                   <div className="overview-inline-status">
-                    <div className="services-traffic-filter" role="tablist" aria-label="Clasificación por severidad">
+                    <div className="services-traffic-legend" role="group" aria-label="Clasificación por severidad">
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={severityFilter === 'ALL'}
-                        className={`services-traffic-chip${severityFilter === 'ALL' ? ' is-active is-all' : ''}`}
+                        aria-pressed={severityFilter === 'ALL'}
+                        className={`services-traffic-legend-btn${severityFilter === 'ALL' ? ' is-active tone-accent' : ''}`}
                         onClick={() => selectSeverity('ALL')}
                       >
                         <span>Todos({groupFiltered.length})</span>
                       </button>
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={severityFilter === 'CRITICAL'}
-                        className={`services-traffic-chip${severityFilter === 'CRITICAL' ? ' is-active' : ''}`}
+                        aria-pressed={severityFilter === 'CRITICAL'}
+                        className={`services-traffic-legend-btn${severityFilter === 'CRITICAL' ? ' is-active tone-red' : ''}`}
                         onClick={() => selectSeverity('CRITICAL')}
                       >
                         <i className="traffic-dot tone-red" aria-hidden="true" />
@@ -253,9 +252,8 @@ export function IncidentsPage() {
                       </button>
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={severityFilter === 'WARNING'}
-                        className={`services-traffic-chip${severityFilter === 'WARNING' ? ' is-active' : ''}`}
+                        aria-pressed={severityFilter === 'WARNING'}
+                        className={`services-traffic-legend-btn${severityFilter === 'WARNING' ? ' is-active tone-amber' : ''}`}
                         onClick={() => selectSeverity('WARNING')}
                       >
                         <i className="traffic-dot tone-amber" aria-hidden="true" />
@@ -264,9 +262,8 @@ export function IncidentsPage() {
                       {infoCount > 0 && (
                         <button
                           type="button"
-                          role="tab"
-                          aria-selected={severityFilter === 'INFO'}
-                          className={`services-traffic-chip${severityFilter === 'INFO' ? ' is-active' : ''}`}
+                          aria-pressed={severityFilter === 'INFO'}
+                          className={`services-traffic-legend-btn${severityFilter === 'INFO' ? ' is-active tone-gray' : ''}`}
                           onClick={() => selectSeverity('INFO')}
                         >
                           <i className="traffic-dot tone-gray" aria-hidden="true" />
@@ -317,7 +314,10 @@ export function IncidentsPage() {
                       <>
                         <ul className="incident-list">
                           {pagedItems.map((incident) => (
-                            <li key={incident.id} className="incident-card">
+                            <li
+                              key={incident.id}
+                              className={`incident-card health-tone-${incident.severity === 'CRITICAL' ? 'red' : incident.severity === 'WARNING' ? 'amber' : 'accent'}`}
+                            >
                               <div className="incident-topline">
                                 <span className={`status-traffic-pill service-node-pill tone-${severityTone(incident.severity)}`}>
                                   <i className="traffic-dot" aria-hidden="true" />
