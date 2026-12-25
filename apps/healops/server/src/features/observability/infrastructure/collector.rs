@@ -30,7 +30,7 @@ const HISTORY_STEP_SECONDS: u64 = 3;
 const RECOVERY_NOT_IMPLEMENTED: &str = "NOT_IMPLEMENTED";
 const CONTAINER_RUNTIME_STALE_AFTER_MS: i64 = 3_000;
 
-pub use crate::features::intelligence::application::ports::telemetry_signals::{
+pub use crate::features::observability::domain::telemetry_signals::{
     ContainerRuntimeSample, DatabasePoolOccupancy, DatabasePoolOccupancySource,
     DependencyFailureRatio,
 };

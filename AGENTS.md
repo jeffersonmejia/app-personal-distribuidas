@@ -23,7 +23,6 @@ Keep changes within the component that owns them. Before changing a boundary, AP
 | <img src="https://api.iconify.design/lucide/file-code-2.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps contracts | `apps/healops/contracts/` | Shared API and event contracts |
 | <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Auth | `apps/workloads/microservices/auth/` | Quarkus authentication service |
 | <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Products and Orders | `apps/workloads/microservices/products/`, `apps/workloads/microservices/orders/` | Spring Boot services |
-| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices client | `apps/workloads/microservices/client/` | React web client |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/ml/` | Model training and evaluation |
 | <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | Databases | `compose.yaml`, `infrastructure/database/` | Separate PostgreSQL instances and initialization scripts for HealOps and Microservices |
 | <img src="https://api.iconify.design/lucide-chart-no-axes-combined.svg?color=%230078D4" width="20" height="20" alt=""> | Metrics observability | `infrastructure/observability/` | Its Compose project runs Prometheus and Grafana; local executable commands remain available. This is separate from the database Compose project. |
@@ -60,9 +59,9 @@ Use the repository manifests and lockfiles as the source of truth. The following
 | | Component | Project requirement |
 |:-:| --- | --- |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust backend | Stable Rust, MSRV 1.88; Axum 0.8.9 |
-| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Microservices Auth | Java 25; Quarkus 3.40.1.2 |
-| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Microservices Products and Orders | Java 25; Spring Boot 4.1.2 |
-| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | Web clients | React 19.3.1, TypeScript 7.0.2, Vite 8.3.8, pnpm 12.18.0 |
+| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Microservices Auth | Java 21; Quarkus 3.40.1.2 |
+| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Microservices Products and Orders | Java 21; Spring Boot 4.1.2 |
+| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | Web client | React 19.3.1, TypeScript 7.0.2, Vite 8.3.8, pnpm 12.18.0 |
 | <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | Persistence | PostgreSQL `18.7-bookworm`; separate HealOps and microservices instances |
 | <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | ML workload | Python `>=3.11,<3.14`; dependencies are managed in `apps/workloads/ml/` |
 
@@ -82,7 +81,7 @@ Check the component's manifest and lockfile before relying on or changing a vers
   | --- | --- |
   | Rust (`apps/healops/server/`) | `cargo fmt --all -- --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` |
   | Java (`apps/`) | `./mvnw --batch-mode --no-transfer-progress test` (PowerShell: `./mvnw.cmd -B -DskipTests package` for a package build) |
-  | Either web client directory | `pnpm lint`; `pnpm test`; `pnpm build` |
+  | HealOps web client (`apps/healops/client/`) | `pnpm lint`; `pnpm test`; `pnpm build` |
   | ML (`apps/workloads/ml/`) | `uv sync --locked`; in PowerShell set `$env:PYTHONPATH = "src"`, then run `uv run --locked python -m unittest discover -s tests -v` |
 
 - Use `rg` and `rg --files` for repository searches. For short reads, use `rg -n` or bounded `Get-Content`; use `Get-Content -Raw` only when the full file is needed. Use `apply_patch` for localized edits, then inspect the diff.
@@ -103,6 +102,12 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - For Rust work in `apps/healops/server/`, start with `rust-router`; follow its routing guidance to any more specific Rust skill needed for ownership, async, errors, performance, or domain design.
 - For Java services, use `quarkus-update` for `apps/workloads/microservices/auth/` and `java-springboot` for `apps/workloads/microservices/products/` and `apps/workloads/microservices/orders/`.
 - For web client work, use `vercel-react-best-practices` for React performance and component patterns, `typescript-advanced-types` for complex type design, and `vite` for Vite configuration or behavior.
+- HealOps web client UI design rules (`apps/healops/client/`):
+  - Primary accent color: Apple iOS System Blue (`#007AFF` in light mode, `#0A84FF` in dark mode) with vivid cyan/sky accents — avoid muted/dull blues or flat gray inputs.
+  - Visual language: iOS 26/27 **Liquid Glass** (translucent blurred glass surfaces with `backdrop-filter: blur() saturate()`, specular top highlights, hairline `0.5px` rims, and soft focus halos — no harsh/thick borders).
+  - Concentric iOS 27 rounding: large rounded cards (`2.35rem` / `1.75rem`), full pill/capsule inputs and buttons (`9999px`), and circular iOS-style checkboxes (`9999px`).
+  - Typography, icons, and copy: `SF Pro Display` / `SF Pro Text` / `SF Mono` stack (with `Inter` fallback on Windows), filled SF Symbols-style SVG icons (`src/shared/ui/SfIcon.tsx`), no stacked eyebrow titles above headings, no middle-dot (`·`) separators, and no icon inside the `Entrar` login button.
+  - Loading states: visible per-section Liquid Glass shimmer skeletons (`src/shared/ui/Skeleton.tsx`) with smooth in-place opacity fades — never bouncy vertical entrance animations.
 - For infrastructure and delivery work, use `docker-compose-patterns` for Compose changes, `prometheus-configuration` or `grafana-dashboards` for observability, and `github-actions-templates` for workflow changes.
 - For the optional model workload, use `ml-pipeline-workflow` for end-to-end ML pipelines and `python-testing-patterns` for Python tests. Do not run the workload unless the user requests it.
 - For edits to `README.md`, `docs/`, or agent guides including this file, use `professional-documentation`: inspect authoritative repository sources first, write concise and verifiable GitHub Markdown, and check changed links, headings, commands, and diagrams where applicable. Do not add unsupported claims or duplicate existing guidance.

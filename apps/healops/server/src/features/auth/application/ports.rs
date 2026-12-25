@@ -42,6 +42,17 @@ pub trait AccessTokenIssuer: Send + Sync {
     ) -> Result<IssuedAccessToken, AuthError>;
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActiveSessionRecord {
+    pub family_id: Uuid,
+    pub started_at: String,
+    pub last_active_at: String,
+    pub expires_at: String,
+    pub user_agent: Option<String>,
+    pub client_ip: Option<String>,
+    pub is_current: bool,
+}
+
 #[async_trait]
 pub trait RefreshTokenRepository: Send + Sync {
     async fn create_family(
@@ -69,6 +80,32 @@ pub trait RefreshTokenRepository: Send + Sync {
         revoked_at_unix_ms: u64,
         correlation_id: Uuid,
     ) -> Result<(), AuthError>;
+
+    async fn record_session_metadata(
+        &self,
+        _token_hash: &str,
+        _user_agent: Option<&str>,
+        _client_ip: Option<&str>,
+    ) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn list_active_sessions(
+        &self,
+        _user_id: Uuid,
+        _current_token_hash: Option<&str>,
+    ) -> Result<Vec<ActiveSessionRecord>, AuthError> {
+        Ok(Vec::new())
+    }
+
+    async fn revoke_session_family(
+        &self,
+        _user_id: Uuid,
+        _family_id: Uuid,
+        _revoked_at_unix_ms: u64,
+    ) -> Result<bool, AuthError> {
+        Ok(false)
+    }
 }
 
 pub trait RefreshTokenValueGenerator: Send + Sync {

@@ -64,6 +64,27 @@ export interface ServiceTopology {
   edges: ServiceEdge[]
 }
 
+export type ServiceLifecycleAction = 'START' | 'STOP' | 'RESTART'
+
+export interface ServiceActionResponse {
+  serviceId: string
+  action: ServiceLifecycleAction
+  status: string
+  message: string
+}
+
+export interface ServiceRuntimeInfo {
+  serviceId: string
+  runtime: string
+  framework: string
+  port: number | null
+  detectionSource: 'live' | 'manifest'
+}
+
+export interface ServiceRuntimeInfoList {
+  items: ServiceRuntimeInfo[]
+}
+
 export interface Page<T> {
   items: T[]
   page: number
@@ -98,25 +119,179 @@ export interface IncidentDetail extends IncidentSummary {
   timeline: IncidentTimelineEntry[]
 }
 
-export interface ModelMetadata {
+export type RuleCategory = 'HEALTH' | 'DIAGNOSIS' | 'RISK_ASSESSMENT'
+
+export type RuleSeverity = 'INFO' | 'WARNING' | 'CRITICAL'
+
+export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | 'UNKNOWN'
+
+export interface RuleThresholds {
+  http5xxRateThreshold: number
+  latencyP95MsThreshold: number
+  cpuUsageThreshold: number
+  memoryUsageThreshold: number
+  staleAfterSeconds: number
+}
+
+export interface RuleDefinition {
   id: string
-  task: 'DIAGNOSIS' | 'PREDICTION'
-  version: string | null
-  status: 'NOT_CONFIGURED' | 'INVALID' | 'DEVELOPMENT_ONLY' | 'VALIDATED'
+  name: string
+  category: RuleCategory
+  description: string
+  severity: RuleSeverity
+  enabled: boolean
+  conditionSummary: string
   eligibleForDecision: boolean
-  checksum: string | null
 }
 
-export interface ModelList {
-  items: ModelMetadata[]
+export interface RuleCatalog {
+  items: RuleDefinition[]
 }
 
-export interface PredictionResponse {
+export interface CreateRuleRequest {
+  name: string
+  category: RuleCategory
+  description: string
+  severity: RuleSeverity
+  enabled: boolean
+  conditionSummary: string
+  eligibleForDecision: boolean
+}
+
+export interface MatchedRuleResult {
+  ruleId: string
+  ruleName: string
+  category: RuleCategory
+  severity: RuleSeverity
+  triggered: boolean
+  reason: string
+  observedValue: number | null
+  threshold: number | null
+}
+
+export interface RuleAssessmentResponse {
   status: 'AVAILABLE' | 'UNKNOWN' | 'DEGRADED'
+  riskLevel: RiskLevel
+  riskScore: number | null
   horizonSeconds: 60
-  probability: number | null
   eligibleForDecision: boolean
   observedAt: string | null
+  summary: string
+  matchedRules: MatchedRuleResult[]
+}
+
+export interface RuleEvaluationRequest {
+  applicationId?: string | null
+  serviceId: string
+  serviceUp: boolean | null
+  requestsPerSecond: number | null
+  http5xxRate: number | null
+  httpP95Milliseconds: number | null
+  cpuUsageRatio: number | null
+  memoryUsageRatio: number | null
+  dependencyFailureRatio: number | null
+  upstreamDownServices?: string[]
+  sampleAgeSeconds?: number | null
+}
+
+export interface RuleEvaluationResult {
+  serviceId: string
+  state: ObservationState
+  severity: RuleSeverity
+  riskLevel: RiskLevel
+  riskScore: number | null
+  probableCauseCode: string
+  probableCause: string
+  recommendedAction: string
+  evaluatedAt: string
+  thresholdsUsed: RuleThresholds
+  matchedRules: MatchedRuleResult[]
+}
+
+export type ApplicationEnvironment = 'LOCAL' | 'DEVELOPMENT' | 'STAGING' | 'PRODUCTION'
+
+export type SupervisedServiceKind = 'APPLICATION' | 'SERVICE' | 'DATABASE'
+
+export interface SupervisedServiceInput {
+  serviceKey: string
+  displayName: string
+  kind: SupervisedServiceKind
+  baseUrl: string
+  healthPath: string
+  metricsPath: string
+  dependsOn: string[]
+}
+
+export interface SupervisedServiceConfig extends SupervisedServiceInput {
+  id: string
+}
+
+export interface ApplicationSecretMetadata {
+  id: string
+  secretKey: string
+  description: string | null
+  maskedPreview: string
+  keyVersion: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ApplicationSecretList {
+  items: ApplicationSecretMetadata[]
+}
+
+export interface UpsertApplicationSecretRequest {
+  value: string
+  description?: string | null
+}
+
+export interface SupervisedApplicationSummary {
+  id: string
+  slug: string
+  name: string
+  description: string | null
+  environment: ApplicationEnvironment
+  enabled: boolean
+  accentColor: string
+  prometheusBaseUrl: string
+  scrapeIntervalSeconds: number
+  serviceCount: number
+  secretCount: number
+  updatedAt: string
+}
+
+export interface SupervisedApplicationList {
+  items: SupervisedApplicationSummary[]
+}
+
+export interface SupervisedApplicationDetail {
+  id: string
+  slug: string
+  name: string
+  description: string | null
+  environment: ApplicationEnvironment
+  enabled: boolean
+  accentColor: string
+  prometheusBaseUrl: string
+  scrapeIntervalSeconds: number
+  thresholds: RuleThresholds
+  services: SupervisedServiceConfig[]
+  secrets: ApplicationSecretMetadata[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface UpsertSupervisedApplicationRequest {
+  slug: string
+  name: string
+  description?: string | null
+  environment: ApplicationEnvironment
+  enabled: boolean
+  accentColor?: string
+  prometheusBaseUrl: string
+  scrapeIntervalSeconds: number
+  thresholds: RuleThresholds
+  services: SupervisedServiceInput[]
 }
 
 export interface Notification {
@@ -156,6 +331,20 @@ export interface AccessTokenResponse {
   userId: string
   username: string
   role: 'ADMIN' | 'OPERADOR'
+}
+
+export interface ActiveSession {
+  id: string
+  startedAt: string
+  lastActiveAt: string
+  expiresAt: string
+  userAgent: string | null
+  clientIp: string | null
+  current: boolean
+}
+
+export interface ActiveSessionList {
+  items: ActiveSession[]
 }
 
 export interface CsrfTokenResponse {

@@ -20,10 +20,10 @@ use crate::features::incidents::{
         IncidentSummary, IncidentTimelineEntry, ObservationState,
     },
 };
-use crate::features::intelligence::application::{
+use crate::features::observability::domain::default_topology_edges;
+use crate::features::rules::application::{
     hybrid_diagnosis::DiagnosisConclusion, ports::diagnosis_evidence::DiagnosisEvidenceRecord,
 };
-use crate::features::observability::domain::default_topology_edges;
 
 fn status(value: &str) -> Option<IncidentStatus> {
     Some(match value {
@@ -142,13 +142,26 @@ impl IncidentObservationStore for PostgresIncidentObservationStore {
             IncidentSeverity::Warning
         };
         let sev_db = severity_str(sev);
-        let number = |v: Option<f64>| v.map_or_else(|| "UNKNOWN".to_owned(), |n| n.to_string());
+        let rps_txt = observation
+            .requests_per_second
+            .map_or_else(|| "N/D".to_owned(), |n| format!("{n:.2} req/s"));
+        let p95_txt = observation
+            .http_p95_milliseconds
+            .map_or_else(|| "N/D".to_owned(), |n| format!("{n:.1} ms"));
+        let err_txt = observation
+            .http5xx_rate
+            .map_or_else(|| "N/D".to_owned(), |n| format!("{:.2}%", n * 100.0));
+        let cause_detail = if observation.state == ObservationState::Down {
+            "servicio sin respuesta"
+        } else if observation.http5xx_rate.is_some_and(|r| r >= 0.01) {
+            "pico de errores HTTP 5xx"
+        } else if observation.http_p95_milliseconds.is_some_and(|ms| ms >= 500.0) {
+            "latencia p95 por encima de 500 ms"
+        } else {
+            "degradación operativa"
+        };
         let evidence = format!(
-            "Observed state={:?}, RPS={}, HTTP p95 ms={}, HTTP 5xx ratio={}",
-            observation.state,
-            number(observation.requests_per_second),
-            number(observation.http_p95_milliseconds),
-            number(observation.http5xx_rate)
+            "Detección automática: {cause_detail}. Tráfico {rps_txt}, latencia p95 {p95_txt}, errores 5xx {err_txt}."
         );
         let (id, correlation_id, event_type, event_summary, event_status) = if let Some(row) = row {
             let id: Uuid = row.get("id");
@@ -227,7 +240,7 @@ impl IncidentObservationStore for PostgresIncidentObservationStore {
         let Some(row) = tx.query_opt("SELECT id,correlation_id FROM aiops.ops_incidents WHERE fingerprint=$1 AND status NOT IN ('RESUELTO','FALLIDO') FOR UPDATE", &[&fingerprint]).await.map_err(|_| IncidentStoreError)? else { tx.commit().await.map_err(|_| IncidentStoreError)?; return Ok(None); };
         let id: Uuid = row.get("id");
         let correlation: Uuid = row.get("correlation_id");
-        let summary = "Servicio observado UP; incidente marcado RESUELTO.";
+        let summary = "Recuperación automática verificada por telemetría: servicio nuevamente saludable e incidente resuelto.";
         tx.execute("UPDATE aiops.ops_incidents SET status='RESUELTO',last_observed_at=$2::text::timestamptz,resolved_at=$2::text::timestamptz WHERE id=$1", &[&id,&observed_at]).await.map_err(|_| IncidentStoreError)?;
         let event_id = Uuid::new_v4();
         let event = tx.query_one("INSERT INTO aiops.ops_incident_events (id,incident_id,correlation_id,event_type,summary,occurred_at) VALUES ($1,$2,$3,'STATE_CHANGE',$4,$5::text::timestamptz) RETURNING to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at", &[&event_id,&id,&correlation,&summary,&observed_at]).await.map_err(|_| IncidentStoreError)?;
