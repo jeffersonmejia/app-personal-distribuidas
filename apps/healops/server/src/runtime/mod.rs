@@ -6,6 +6,7 @@ pub mod migrations;
 mod recovery_runtime;
 mod retention;
 pub mod server;
+mod telegram;
 
 /// Waits for an orderly shutdown signal while no recovery executor is enabled.
 pub async fn wait_for_shutdown() -> io::Result<()> {

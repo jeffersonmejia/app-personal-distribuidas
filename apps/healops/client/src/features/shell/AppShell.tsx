@@ -10,6 +10,7 @@ import {
   toggleColorSchemeWithCircle,
   type ColorScheme,
 } from '../../shared/theme/initializeTheme'
+import { attachLiquidSliders } from '../../shared/ui/liquidSlider'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 
 const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: boolean }> = [
@@ -92,10 +93,10 @@ function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <div className="navbar-app-switcher" ref={wrapRef}>
+    <div className="navbar-app-switcher aside-app-switcher" ref={wrapRef}>
       <button
         type="button"
-        className="ios-app-trigger"
+        className="ios-app-trigger aside-app-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Seleccionar aplicación supervisada"
@@ -111,7 +112,7 @@ function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
       </button>
 
       {open && (
-        <div className="ios-app-menu" role="menu" aria-label="Aplicaciones supervisadas">
+        <div className="ios-app-menu aside-app-menu" role="menu" aria-label="Aplicaciones supervisadas">
           <div className="ios-app-menu-list">
             {apps.length === 0 ? (
               <p className="ios-app-menu-empty">Sin aplicaciones configuradas</p>
@@ -202,8 +203,15 @@ export function AppShell() {
   const { profile } = useUserProfile(session?.userId)
   const displayName = getDisplayFirstName(profile, session?.username)
   const fullName = [profile.firstNames, profile.lastNames].filter(Boolean).join(' ')
+  const frameRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!frameRef.current) return
+    return attachLiquidSliders(frameRef.current)
+  }, [])
+
   return (
-    <div className="app-frame">
+    <div className="app-frame" ref={frameRef}>
       <div className="app-bg-image" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
       <header className="app-header">
@@ -217,21 +225,7 @@ export function AppShell() {
         </div>
         <div className="header-actions">
           <ColorSchemeToggle />
-          {session && (
-            <>
-              <NotificationCenter />
-              <NavbarAppSwitcher isAdmin={session.role === 'ADMIN'} />
-              <button
-                className="icon-button header-icon-btn logout-btn"
-                type="button"
-                aria-label="Salir"
-                title="Salir"
-                onClick={() => void signOut()}
-              >
-                <SfIcon name="logout" size={17} />
-              </button>
-            </>
-          )}
+          {session && <NotificationCenter />}
         </div>
       </header>
       <div className="workspace">
@@ -252,19 +246,31 @@ export function AppShell() {
           {session && (
             <>
               <div className="aside-profile-divider" role="separator" />
-              <NavLink
-                to="/profile"
-                className={({ isActive }) => `aside-profile-link${isActive ? ' nav-active' : ''}`}
-                title={`${fullName || displayName} (${session.role === 'ADMIN' ? 'Admin' : 'Operador'})`}
-              >
-                <span className="aside-profile-avatar" aria-hidden="true">
-                  <SfIcon name="personCircle" size={26} />
-                </span>
-                <span className="aside-profile-text">
-                  <strong className="aside-profile-name">{displayName}</strong>
-                  <small className="aside-profile-role">{session.role === 'ADMIN' ? 'Admin' : 'Operador'}</small>
-                </span>
-              </NavLink>
+              <NavbarAppSwitcher isAdmin={session.role === 'ADMIN'} />
+              <div className="aside-account-row">
+                <NavLink
+                  to="/profile"
+                  className={({ isActive }) => `aside-profile-link${isActive ? ' nav-active' : ''}`}
+                  title={`${fullName || displayName} (${session.role === 'ADMIN' ? 'Admin' : 'Operador'})`}
+                >
+                  <span className="aside-profile-avatar" aria-hidden="true">
+                    <SfIcon name="personCircle" size={24} />
+                  </span>
+                  <span className="aside-profile-text">
+                    <strong className="aside-profile-name">{displayName}</strong>
+                    <small className="aside-profile-role">{session.role === 'ADMIN' ? 'Admin' : 'Operador'}</small>
+                  </span>
+                </NavLink>
+                <button
+                  className="icon-button aside-logout-btn logout-btn"
+                  type="button"
+                  aria-label="Salir"
+                  title="Salir"
+                  onClick={() => void signOut()}
+                >
+                  <SfIcon name="logout" size={16} />
+                </button>
+              </div>
             </>
           )}
         </nav>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { APP_ACCENT_COLORS, DEFAULT_ACCENT_COLOR } from '../../shared/theme/initializeTheme'
+import { IosSelect } from '../../shared/ui/IosSelect'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { OverviewSkeleton } from '../../shared/ui/Skeleton'
 import {
@@ -24,6 +25,7 @@ import type {
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, getApiErrorMessage, ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { useAuth } from '../auth/AuthContext'
+import { ApiIntegrationGuide } from './ApiIntegrationGuide'
 
 type EditorSection = 'general' | 'thresholds' | 'services' | 'secrets'
 
@@ -366,20 +368,21 @@ function ApplicationEditorForm({
 
             <div className="form-field">
               <label htmlFor="app-environment">Entorno</label>
-              <select
+              <IosSelect
                 id="app-environment"
+                ariaLabel="Entorno"
+                icon="sliders"
+                fullWidth
                 disabled={!isAdmin}
                 value={appDraft.environment}
-                onChange={(event) => updateDraft((current) => ({
-                  ...current,
-                  environment: event.target.value as ApplicationEnvironment,
-                }))}
-              >
-                <option value="LOCAL">LOCAL</option>
-                <option value="DEVELOPMENT">DEVELOPMENT</option>
-                <option value="STAGING">STAGING</option>
-                <option value="PRODUCTION">PRODUCTION</option>
-              </select>
+                options={[
+                  { value: 'LOCAL', label: 'LOCAL', hint: 'Laboratorio local' },
+                  { value: 'DEVELOPMENT', label: 'DEVELOPMENT', hint: 'Desarrollo' },
+                  { value: 'STAGING', label: 'STAGING', hint: 'Preproducción' },
+                  { value: 'PRODUCTION', label: 'PRODUCTION', hint: 'Producción' },
+                ]}
+                onChange={(next) => updateDraft((current) => ({ ...current, environment: next }))}
+              />
               <small className="field-hint">Ambiente de despliegue.</small>
             </div>
 
@@ -880,6 +883,7 @@ export function SettingsPage() {
 
   // viewMode: 'list' shows only the clean CRUD table; 'create' or 'edit' shows the focused sectioned workspace.
   const [searchParams, setSearchParams] = useSearchParams()
+  const [settingsTab, setSettingsTab] = useState<'apps' | 'api'>('apps')
   const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>(() => (
     isAdmin && searchParams.get('newApp') === '1' ? 'create' : 'list'
   ))
@@ -964,6 +968,7 @@ export function SettingsPage() {
   }
 
   const startCreateApp = () => {
+    setSettingsTab('apps')
     setViewMode('create')
     setSelectedAppId(null)
     setActiveSection('general')
@@ -1112,11 +1117,17 @@ export function SettingsPage() {
       <div className="page-heading">
         <div>
           <h2>
-            {viewMode === 'list' ? 'Aplicaciones' : creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Aplicación')}
+            {viewMode === 'list'
+              ? (settingsTab === 'api' ? 'Documentación de la API' : 'Aplicaciones')
+              : creatingApp
+                ? 'Nueva aplicación'
+                : (loadedDetail?.name ?? 'Aplicación')}
           </h2>
           <p>
             {viewMode === 'list'
-              ? 'Supervisa tus aplicaciones, servicios y secretos cifrados.'
+              ? (settingsTab === 'api'
+                  ? 'Contratos, métricas esperadas y plantillas listas para conectar cualquier servicio.'
+                  : 'Supervisa tus aplicaciones, servicios y secretos cifrados.')
               : creatingApp
                 ? 'Completa los datos generales, umbrales y al menos un servicio.'
                 : loadedDetail
@@ -1125,30 +1136,60 @@ export function SettingsPage() {
           </p>
         </div>
         <div className="inline-actions">
-          {viewMode === 'list' && isAdmin && (
+          {viewMode === 'list' && settingsTab === 'apps' && isAdmin && (
             <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
               + Nueva aplicación
             </button>
           )}
           {viewMode !== 'list' && (
-            <button type="button" className="button button-secondary" onClick={openList}>
-              ← Volver
+            <button type="button" className="button button-secondary back-pill-btn" onClick={openList}>
+              <SfIcon name="chevronLeft" size={15} />
+              <span>Volver</span>
             </button>
           )}
         </div>
       </div>
 
+      {viewMode === 'list' && !initialSkeleton && (
+        <div className="overview-toolbar">
+          <div className="ios-segmented-control" role="tablist" aria-label="Subsecciones de ajustes">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settingsTab === 'apps'}
+              className={`ios-segment${settingsTab === 'apps' ? ' is-active' : ''}`}
+              onClick={() => setSettingsTab('apps')}
+            >
+              Aplicaciones
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settingsTab === 'api'}
+              className={`ios-segment${settingsTab === 'api' ? ' is-active' : ''}`}
+              onClick={() => setSettingsTab('api')}
+            >
+              Documentación API
+            </button>
+          </div>
+        </div>
+      )}
+
       {initialSkeleton ? (
         <OverviewSkeleton label="Cargando aplicaciones…" />
       ) : (
         <div className="section-fade-in">
-          {!isAdmin && (
+          {!isAdmin && settingsTab === 'apps' && (
             <p className="data-limit" role="note">
               Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
             </p>
           )}
 
-          {viewMode === 'list' && (
+          {viewMode === 'list' && settingsTab === 'api' && (
+            <ApiIntegrationGuide onStartCreateApp={startCreateApp} isAdmin={isAdmin} />
+          )}
+
+          {viewMode === 'list' && settingsTab === 'apps' && (
             <>
               <section className="health-section" aria-label="Resumen de aplicaciones">
                 <div className="metric-grid">
@@ -1187,42 +1228,49 @@ export function SettingsPage() {
             )}
 
             <div className="crud-toolbar">
-              <input
-                type="search"
-                aria-label="Buscar aplicación"
-                placeholder="Buscar por nombre, slug o entorno…"
-                value={appQuery}
-                onChange={(event) => {
-                  setAppQuery(event.target.value)
+              <span className="crud-search-wrap">
+                <SfIcon name="sliders" size={14} className="navbar-app-icon" />
+                <input
+                  className="glass-input"
+                  type="search"
+                  aria-label="Buscar aplicación"
+                  placeholder="Buscar por nombre, slug o entorno…"
+                  value={appQuery}
+                  onChange={(event) => {
+                    setAppQuery(event.target.value)
+                    setAppsPage(1)
+                  }}
+                />
+              </span>
+              <IosSelect
+                ariaLabel="Filtrar por entorno"
+                icon="server"
+                value={envFilter}
+                options={[
+                  { value: 'ALL', label: 'Todos los entornos' },
+                  { value: 'LOCAL', label: 'LOCAL' },
+                  { value: 'DEVELOPMENT', label: 'DEVELOPMENT' },
+                  { value: 'STAGING', label: 'STAGING' },
+                  { value: 'PRODUCTION', label: 'PRODUCTION' },
+                ]}
+                onChange={(next) => {
+                  setEnvFilter(next)
                   setAppsPage(1)
                 }}
               />
-              <select
-                aria-label="Filtrar por entorno"
-                value={envFilter}
-                onChange={(event) => {
-                  setEnvFilter(event.target.value as 'ALL' | ApplicationEnvironment)
+              <IosSelect
+                ariaLabel="Filas por página"
+                value={String(appsPageSize)}
+                options={[
+                  { value: '5', label: '5 por página' },
+                  { value: '10', label: '10 por página' },
+                  { value: '20', label: '20 por página' },
+                ]}
+                onChange={(next) => {
+                  setAppsPageSize(Number(next))
                   setAppsPage(1)
                 }}
-              >
-                <option value="ALL">Todos los entornos</option>
-                <option value="LOCAL">LOCAL</option>
-                <option value="DEVELOPMENT">DEVELOPMENT</option>
-                <option value="STAGING">STAGING</option>
-                <option value="PRODUCTION">PRODUCTION</option>
-              </select>
-              <select
-                aria-label="Filas por página"
-                value={appsPageSize}
-                onChange={(event) => {
-                  setAppsPageSize(Number(event.target.value))
-                  setAppsPage(1)
-                }}
-              >
-                <option value={5}>5 por página</option>
-                <option value={10}>10 por página</option>
-                <option value={20}>20 por página</option>
-              </select>
+              />
             </div>
 
             <ResourceMessage state={appsResource} onRetry={appsResource.reload}>
@@ -1238,49 +1286,69 @@ export function SettingsPage() {
                     <table className="crud-table" aria-label="Aplicaciones configuradas">
                       <thead>
                         <tr>
-                          <th>Aplicación</th>
-                          <th>Entorno</th>
-                          <th>Estado</th>
-                          <th>Servicios</th>
-                          <th>Secretos</th>
-                          <th>Actualizada</th>
+                          <th><span className="th-icon-label"><SfIcon name="server" size={13} /> Aplicación</span></th>
+                          <th><span className="th-icon-label"><SfIcon name="sliders" size={13} /> Entorno</span></th>
+                          <th><span className="th-icon-label"><SfIcon name="shieldCheck" size={13} /> Estado</span></th>
+                          <th><span className="th-icon-label"><SfIcon name="waveform" size={13} /> Servicios</span></th>
+                          <th><span className="th-icon-label"><SfIcon name="lock" size={13} /> Secretos</span></th>
+                          <th><span className="th-icon-label"><SfIcon name="clock" size={13} /> Actualizada</span></th>
                           <th>Acciones</th>
                         </tr>
                       </thead>
                       <tbody>
                         {pagedApps.map((app) => (
                           <tr key={app.id}>
-                            <td>
-                              <strong>{app.name}</strong>
+                            <td className="crud-app-cell">
+                              <div className="crud-app-title">
+                                <span
+                                  className="app-color-dot"
+                                  style={{ background: app.accentColor || DEFAULT_ACCENT_COLOR }}
+                                  aria-hidden="true"
+                                />
+                                <strong>{app.name}</strong>
+                              </div>
                               <div className="crud-subtext">
                                 <code>{app.slug}</code>
-                                {app.description ? ` · ${app.description}` : ''}
+                                {app.description && <span className="crud-app-desc">{app.description}</span>}
                               </div>
                             </td>
                             <td><span className="pill-tag">{app.environment}</span></td>
                             <td>
-                              <span className={`state-pill ${app.enabled ? 'state-up' : 'state-unknown'}`}>
-                                {app.enabled ? 'Activa' : 'Pausada'}
+                              <span className={`status-traffic-pill service-node-pill ${app.enabled ? 'tone-green' : 'tone-gray'}`}>
+                                <i className="traffic-dot" aria-hidden="true" />
+                                <span>{app.enabled ? 'Activa' : 'Pausada'}</span>
                               </span>
                             </td>
-                            <td>{app.serviceCount}</td>
-                            <td>{app.secretCount}</td>
+                            <td>
+                              <span className="crud-count-pill">
+                                <SfIcon name="waveform" size={12} className="service-metric-icon" />
+                                {app.serviceCount}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="crud-count-pill">
+                                <SfIcon name="lock" size={12} className="service-metric-icon" />
+                                {app.secretCount}
+                              </span>
+                            </td>
                             <td className="crud-date">{new Date(app.updatedAt).toLocaleString()}</td>
                             <td className="crud-table-actions">
                               <div className="inline-actions">
                                 <button
                                   type="button"
-                                  className="button button-primary"
+                                  className="button button-primary crud-action-btn"
                                   onClick={() => openAppWorkspace(app.id, 'general')}
                                 >
-                                  {isAdmin ? 'Configurar' : 'Ver'}
+                                  <SfIcon name="gear" size={13} />
+                                  <span>{isAdmin ? 'Configurar' : 'Ver'}</span>
                                 </button>
                                 <button
                                   type="button"
-                                  className="button button-secondary"
+                                  className="button button-secondary crud-action-btn"
                                   onClick={() => openAppWorkspace(app.id, 'secrets')}
                                 >
-                                  Secretos ({app.secretCount})
+                                  <SfIcon name="lock" size={13} />
+                                  <span>Secretos ({app.secretCount})</span>
                                 </button>
                                 {isAdmin && (
                                   confirmDeleteRowId === app.id ? (

@@ -29,6 +29,7 @@ export type SfIconName =
   | 'play'
   | 'refresh'
   | 'power'
+  | 'chevronLeft'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -265,6 +266,13 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
         <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 3.75v7.5" />
           <path d="M16.95 6.45a7.25 7.25 0 1 1-9.9 0" />
+        </svg>
+      )
+    // SF Symbol: chevron.left
+    case 'chevronLeft':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m14.75 6.25-5.75 5.75 5.75 5.75" />
         </svg>
       )
   }

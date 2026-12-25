@@ -196,8 +196,6 @@ export function AppShellSkeleton({ label = 'Restaurando sesión…' }: { label?:
         <div className="header-actions">
           <SkeletonBlock width="3.15rem" height="1.85rem" radius="9999px" />
           <SkeletonBlock width="2.25rem" height="2.25rem" radius="9999px" />
-          <SkeletonBlock width="9.5rem" height="2.25rem" radius="9999px" />
-          <SkeletonBlock width="2.25rem" height="2.25rem" radius="9999px" />
         </div>
       </header>
       <div className="workspace" aria-hidden="true">
@@ -206,7 +204,8 @@ export function AppShellSkeleton({ label = 'Restaurando sesión…' }: { label?:
             <SkeletonBlock key={index} width="100%" height="2.8rem" radius="9999px" />
           ))}
           <div className="aside-profile-divider" />
-          <SkeletonBlock width="100%" height="3.35rem" radius="1.25rem" />
+          <SkeletonBlock width="100%" height="2.45rem" radius="9999px" />
+          <SkeletonBlock width="100%" height="3.2rem" radius="1.25rem" />
         </nav>
         <main className="main-content">
           <OverviewSkeleton label={label} />

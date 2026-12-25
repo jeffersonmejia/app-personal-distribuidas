@@ -284,7 +284,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(RepoThresholdsAdapter {
             repository: applications_repository.clone(),
         }),
-    ))
+    ).with_pool(pool.clone()))
     .route_layer(middleware::from_fn_with_state(
         auth_state.clone(),
         require_authenticated,
@@ -303,7 +303,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .merge(protected_recovery)
             .merge(protected_rules)
             .merge(protected_applications)
-            .merge(observability_router(telemetry_source).route_layer(
+            .merge(observability_router(telemetry_source.clone()).route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
             ))
             .merge(websocket_router(IncidentWebSocketState::new(
@@ -342,6 +342,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let repository = auth_repository.clone();
             async move { repository.purge_expired_audit_events().await.map(|_| ()) }
         });
+    let _telegram_bot =
+        super::telegram::spawn_if_configured(pool.clone(), telemetry_source.clone());
     tracing::info!(address = %bind, "AIOps Rust control-plane server listening");
 
     #[cfg(feature = "agent-grpc")]

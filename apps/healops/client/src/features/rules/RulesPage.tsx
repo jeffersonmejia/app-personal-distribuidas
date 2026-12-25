@@ -1,12 +1,27 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { evaluateRules, getRuleAssessment, getRules, listApplications, loadCsrfToken } from '../../shared/api/client'
+import {
+  createRule,
+  deleteRule,
+  evaluateRules,
+  getApplication,
+  getRuleAssessment,
+  getRules,
+  listApplications,
+  loadCsrfToken,
+  updateApplication,
+} from '../../shared/api/client'
 import type {
   MatchedRuleResult,
+  RuleCategory,
   RuleDefinition,
   RuleEvaluationRequest,
   RuleEvaluationResult,
+  RuleSeverity,
+  RuleThresholds,
+  SupervisedApplicationDetail,
 } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
+import { IosSelect } from '../../shared/ui/IosSelect'
 import { EmptyState, getApiErrorMessage, ResourceMessage, StatePill } from '../../shared/ui/ResourceMessage'
 import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
@@ -15,7 +30,7 @@ import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
 
-type RulesSection = 'live' | 'simulator' | 'catalog'
+type RulesSection = 'live' | 'simulator' | 'catalog' | 'create'
 
 const SECTION_SKELETON_MS = 220
 const RULES_PER_PAGE = 4
@@ -166,49 +181,283 @@ function categoryTone(_category: RuleDefinition['category']): 'accent' {
   return 'accent'
 }
 
-function MatchedRuleList({ rules }: { rules: MatchedRuleResult[] }) {
+function humanRuleExplanation(rule: MatchedRuleResult): string {
+  switch (rule.ruleId) {
+    case 'rule-telemetry-stale':
+      return rule.triggered
+        ? 'Prometheus dejó de entregar muestras recientes; revisa que el recolector y los servicios estén activos.'
+        : 'Las métricas llegan al día dentro del límite de tiempo configurado.'
+    case 'rule-service-down':
+      return rule.triggered
+        ? 'Al menos un servicio no responde en su puerto de salud; puedes reiniciarlo o levantarlo desde Servicios.'
+        : 'Todos los servicios evaluados están respondiendo correctamente.'
+    case 'rule-dependency-cascade':
+      return rule.triggered
+        ? 'Un servicio falla porque una dependencia aguas arriba dejó de responder.'
+        : 'Las dependencias entre servicios están operando sin fallos en cascada.'
+    case 'rule-http-5xx-spike':
+      return rule.triggered
+        ? 'El porcentaje de errores internos del servidor (5xx) superó el límite tolerado.'
+        : 'Las respuestas HTTP 5xx se mantienen por debajo del umbral permitido.'
+    case 'rule-latency-p95-high':
+      return rule.triggered
+        ? 'El tiempo de respuesta p95 es más lento de lo esperado y afecta la experiencia.'
+        : 'Los tiempos de respuesta están dentro del rango saludable.'
+    case 'rule-resource-saturation':
+      return rule.triggered
+        ? 'El consumo de CPU o memoria superó el límite configurado y puede degradar el rendimiento.'
+        : 'El uso de CPU y memoria se mantiene en niveles estables.'
+    default:
+      return rule.triggered
+        ? 'Esta regla detectó una anomalía que requiere atención operativa.'
+        : 'Condición verificada dentro de los parámetros normales.'
+  }
+}
+
+function isEditableRule(ruleId: string): boolean {
+  return [
+    'rule-telemetry-stale',
+    'rule-http-5xx-spike',
+    'rule-latency-p95-high',
+    'rule-resource-saturation',
+  ].includes(ruleId)
+}
+
+function RuleThresholdInlineEditor({
+  ruleId,
+  thresholds,
+  saving,
+  onSave,
+  onCancel,
+}: {
+  ruleId: string
+  thresholds: RuleThresholds
+  saving: boolean
+  onSave: (next: RuleThresholds) => Promise<void>
+  onCancel: () => void
+}) {
+  const [staleSec, setStaleSec] = useState(String(thresholds.staleAfterSeconds))
+  const [errPct, setErrPct] = useState(String(Number((thresholds.http5xxRateThreshold * 100).toFixed(2))))
+  const [latMs, setLatMs] = useState(String(thresholds.latencyP95MsThreshold))
+  const [cpuPct, setCpuPct] = useState(String(Number((thresholds.cpuUsageThreshold * 100).toFixed(1))))
+  const [memPct, setMemPct] = useState(String(Number((thresholds.memoryUsageThreshold * 100).toFixed(1))))
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const next: RuleThresholds = { ...thresholds }
+    if (ruleId === 'rule-telemetry-stale') {
+      const val = Math.min(Math.max(Math.round(Number(staleSec) || 15), 1), 300)
+      next.staleAfterSeconds = val
+    } else if (ruleId === 'rule-http-5xx-spike') {
+      const val = Math.min(Math.max((Number(errPct) || 1) / 100, 0), 1)
+      next.http5xxRateThreshold = val
+    } else if (ruleId === 'rule-latency-p95-high') {
+      const val = Math.max(Math.round(Number(latMs) || 500), 1)
+      next.latencyP95MsThreshold = val
+    } else if (ruleId === 'rule-resource-saturation') {
+      next.cpuUsageThreshold = Math.min(Math.max((Number(cpuPct) || 85) / 100, 0), 1)
+      next.memoryUsageThreshold = Math.min(Math.max((Number(memPct) || 85) / 100, 0), 1)
+    }
+    await onSave(next)
+  }
+
+  return (
+    <form className="rule-inline-editor" onSubmit={(event) => void submit(event)}>
+      <div className="rule-inline-editor-fields">
+        {ruleId === 'rule-telemetry-stale' && (
+          <div className="form-field">
+            <label htmlFor={`edit-${ruleId}`}>Máximo sin datos frescos (segundos)</label>
+            <input id={`edit-${ruleId}`} type="number" min="1" max="300" required value={staleSec} onChange={(e) => setStaleSec(e.target.value)} />
+          </div>
+        )}
+        {ruleId === 'rule-http-5xx-spike' && (
+          <div className="form-field">
+            <label htmlFor={`edit-${ruleId}`}>Tolerancia máxima de errores 5xx (%)</label>
+            <input id={`edit-${ruleId}`} type="number" step="0.1" min="0" max="100" required value={errPct} onChange={(e) => setErrPct(e.target.value)} />
+          </div>
+        )}
+        {ruleId === 'rule-latency-p95-high' && (
+          <div className="form-field">
+            <label htmlFor={`edit-${ruleId}`}>Latencia p95 máxima (ms)</label>
+            <input id={`edit-${ruleId}`} type="number" step="10" min="1" required value={latMs} onChange={(e) => setLatMs(e.target.value)} />
+          </div>
+        )}
+        {ruleId === 'rule-resource-saturation' && (
+          <>
+            <div className="form-field">
+              <label htmlFor={`edit-${ruleId}-cpu`}>Límite de CPU (%)</label>
+              <input id={`edit-${ruleId}-cpu`} type="number" step="1" min="1" max="100" required value={cpuPct} onChange={(e) => setCpuPct(e.target.value)} />
+            </div>
+            <div className="form-field">
+              <label htmlFor={`edit-${ruleId}-mem`}>Límite de memoria (%)</label>
+              <input id={`edit-${ruleId}-mem`} type="number" step="1" min="1" max="100" required value={memPct} onChange={(e) => setMemPct(e.target.value)} />
+            </div>
+          </>
+        )}
+      </div>
+      <div className="inline-actions">
+        <button type="submit" className="button button-primary crud-action-btn" disabled={saving}>
+          {saving ? 'Guardando…' : 'Guardar umbral'}
+        </button>
+        <button type="button" className="button button-secondary crud-action-btn" disabled={saving} onClick={onCancel}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function MatchedRuleList({
+  rules,
+  isAdmin = false,
+  thresholds,
+  savingThreshold = false,
+  onSaveThresholds,
+  showFilters = false,
+}: {
+  rules: MatchedRuleResult[]
+  isAdmin?: boolean
+  thresholds?: RuleThresholds | null
+  savingThreshold?: boolean
+  onSaveThresholds?: (next: RuleThresholds) => Promise<void>
+  showFilters?: boolean
+}) {
   const [page, setPage] = useState(1)
+  const [stateFilter, setStateFilter] = useState<'all' | 'triggered' | 'ok'>('all')
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | RuleCategory>('ALL')
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
+
   if (rules.length === 0) {
     return <p className="data-limit">No hay reglas evaluadas para esta observación.</p>
   }
-  const totalPages = Math.max(1, Math.ceil(rules.length / RULES_PER_PAGE))
+
+  const filtered = rules.filter((rule) => {
+    if (stateFilter === 'triggered' && !rule.triggered) return false
+    if (stateFilter === 'ok' && rule.triggered) return false
+    if (categoryFilter !== 'ALL' && rule.category !== categoryFilter) return false
+    return true
+  })
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / RULES_PER_PAGE))
   const safePage = Math.min(page, totalPages)
   const start = (safePage - 1) * RULES_PER_PAGE
-  const paged = rules.slice(start, start + RULES_PER_PAGE)
+  const paged = filtered.slice(start, start + RULES_PER_PAGE)
 
   return (
     <div className="page-stack">
-      <ul className="matched-rule-list">
-        {paged.map((rule) => (
-          <li key={rule.ruleId} className={`matched-rule-item ${rule.triggered ? 'is-triggered' : ''}`}>
-            <div className="matched-rule-header">
-              <div className="health-card-top">
-                <span className={`health-icon-badge health-tone-${categoryTone(rule.category)}`} aria-hidden="true">
-                  <SfIcon name={categoryIcon(rule.category)} size={14} />
-                </span>
-                <strong>{rule.ruleName}</strong>
-              </div>
-              <div className="inline-pills">
-                <span className="pill-tag">{formatCategory(rule.category)}</span>
-                <span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span>
-                <span className={`status-traffic-pill service-node-pill ${rule.triggered ? 'tone-red' : 'tone-green'}`}>
-                  <i className="traffic-dot" aria-hidden="true" />
-                  <span>{rule.triggered ? 'Activada' : 'Sin disparo'}</span>
-                </span>
-              </div>
-            </div>
-            <p>{rule.reason}</p>
-            <div className="matched-rule-meta">
-              <span>Regla: <code>{rule.ruleId}</code></span>
-              <span>Observado: {rule.observedValue === null ? 'N/D' : rule.observedValue}</span>
-              <span>Umbral: {rule.threshold === null ? 'N/D' : rule.threshold}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {showFilters && (
+        <div className="overview-toolbar">
+          <div className="service-card-tabs" role="tablist" aria-label="Filtrar reglas por disparo">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stateFilter === 'all'}
+              className={`service-card-tab${stateFilter === 'all' ? ' is-active' : ''}`}
+              onClick={() => { setStateFilter('all'); setPage(1) }}
+            >
+              Todas ({rules.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stateFilter === 'triggered'}
+              className={`service-card-tab${stateFilter === 'triggered' ? ' is-active' : ''}`}
+              onClick={() => { setStateFilter('triggered'); setPage(1) }}
+            >
+              Activadas ({rules.filter((r) => r.triggered).length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stateFilter === 'ok'}
+              className={`service-card-tab${stateFilter === 'ok' ? ' is-active' : ''}`}
+              onClick={() => { setStateFilter('ok'); setPage(1) }}
+            >
+              Sin disparo ({rules.filter((r) => !r.triggered).length})
+            </button>
+          </div>
+
+          <IosSelect
+            ariaLabel="Filtrar por categoría"
+            icon="sliders"
+            value={categoryFilter}
+            options={[
+              { value: 'ALL', label: 'Todas las categorías' },
+              { value: 'HEALTH', label: 'Salud' },
+              { value: 'DIAGNOSIS', label: 'Diagnóstico' },
+              { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
+            ]}
+            onChange={(next) => { setCategoryFilter(next); setPage(1) }}
+          />
+        </div>
+      )}
+
+      {paged.length === 0 ? (
+        <EmptyState>No hay reglas que coincidan con este filtro.</EmptyState>
+      ) : (
+        <ul className="matched-rule-list">
+          {paged.map((rule) => {
+            const canEdit = isAdmin && Boolean(thresholds && onSaveThresholds) && isEditableRule(rule.ruleId)
+            const isEditing = editingRuleId === rule.ruleId
+            return (
+              <li key={rule.ruleId} className={`matched-rule-item ${rule.triggered ? 'is-triggered' : ''}`}>
+                <div className="matched-rule-header">
+                  <div className="health-card-top">
+                    <span className={`health-icon-badge health-tone-${categoryTone(rule.category)}`} aria-hidden="true">
+                      <SfIcon name={categoryIcon(rule.category)} size={14} />
+                    </span>
+                    <strong>{rule.ruleName}</strong>
+                  </div>
+                  <div className="inline-pills">
+                    <span className="pill-tag">{formatCategory(rule.category)}</span>
+                    <span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span>
+                    <span className={`status-traffic-pill service-node-pill ${rule.triggered ? 'tone-red' : 'tone-green'}`}>
+                      <i className="traffic-dot" aria-hidden="true" />
+                      <span>{rule.triggered ? 'Activada' : 'Sin disparo'}</span>
+                    </span>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="button button-secondary crud-action-btn"
+                        onClick={() => setEditingRuleId(isEditing ? null : rule.ruleId)}
+                      >
+                        <SfIcon name="sliders" size={12} />
+                        <span>{isEditing ? 'Cerrar' : 'Editar'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p>{rule.reason}</p>
+                <div className="matched-rule-meta">
+                  <span>Regla: <code>{rule.ruleId}</code></span>
+                  <span>Observado: {rule.observedValue === null ? 'N/D' : rule.observedValue}</span>
+                  <span>Umbral: {rule.threshold === null ? 'N/D' : rule.threshold}</span>
+                </div>
+                <p className="rule-human-note">
+                  <SfIcon name="shieldCheck" size={13} className="service-metric-icon" />
+                  <span>{humanRuleExplanation(rule)}</span>
+                </p>
+                {isEditing && thresholds && onSaveThresholds && (
+                  <RuleThresholdInlineEditor
+                    ruleId={rule.ruleId}
+                    thresholds={thresholds}
+                    saving={savingThreshold}
+                    onSave={async (next) => {
+                      await onSaveThresholds(next)
+                      setEditingRuleId(null)
+                    }}
+                    onCancel={() => setEditingRuleId(null)}
+                  />
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
       {totalPages > 1 && (
         <div className="pagination">
-          <span>Mostrando {start + 1}–{Math.min(start + RULES_PER_PAGE, rules.length)} de {rules.length} reglas, página {safePage} de {totalPages}</span>
+          <span>Mostrando {start + 1}–{Math.min(start + RULES_PER_PAGE, filtered.length)} de {filtered.length} reglas, página {safePage} de {totalPages}</span>
           <div>
             <button type="button" className="button button-secondary" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
               Anterior
@@ -223,8 +472,19 @@ function MatchedRuleList({ rules }: { rules: MatchedRuleResult[] }) {
   )
 }
 
-function RuleCard({ rule }: { rule: RuleDefinition }) {
+function RuleCard({
+  rule,
+  isAdmin,
+  deleting,
+  onDelete,
+}: {
+  rule: RuleDefinition
+  isAdmin: boolean
+  deleting: boolean
+  onDelete?: (ruleId: string) => void
+}) {
   const tone = categoryTone(rule.category)
+  const isCustom = rule.id.startsWith('rule-custom-')
   return (
     <article className={`model-card health-card health-tone-${tone} rule-catalog-card`}>
       <div className="matched-rule-header">
@@ -240,6 +500,16 @@ function RuleCard({ rule }: { rule: RuleDefinition }) {
             <i className="traffic-dot" aria-hidden="true" />
             <span>{rule.enabled ? 'Activa' : 'Inactiva'}</span>
           </span>
+          {isAdmin && isCustom && onDelete && (
+            <button
+              type="button"
+              className="button button-quiet button-danger crud-action-btn"
+              disabled={deleting}
+              onClick={() => onDelete(rule.id)}
+            >
+              {deleting ? 'Eliminando…' : 'Eliminar'}
+            </button>
+          )}
         </div>
       </div>
       <p>{rule.description}</p>
@@ -269,7 +539,17 @@ function RuleCard({ rule }: { rule: RuleDefinition }) {
   )
 }
 
-function PaginatedRuleCatalog({ items }: { items: RuleDefinition[] }) {
+function PaginatedRuleCatalog({
+  items,
+  isAdmin,
+  deletingId,
+  onDelete,
+}: {
+  items: RuleDefinition[]
+  isAdmin: boolean
+  deletingId: string | null
+  onDelete: (ruleId: string) => void
+}) {
   const [page, setPage] = useState(1)
   const totalPages = Math.max(1, Math.ceil(items.length / RULES_PER_PAGE))
   const safePage = Math.min(page, totalPages)
@@ -279,7 +559,15 @@ function PaginatedRuleCatalog({ items }: { items: RuleDefinition[] }) {
   return (
     <div className="page-stack">
       <div className="model-grid">
-        {paged.map((rule) => <RuleCard key={rule.id} rule={rule} />)}
+        {paged.map((rule) => (
+          <RuleCard
+            key={rule.id}
+            rule={rule}
+            isAdmin={isAdmin}
+            deleting={deletingId === rule.id}
+            onDelete={onDelete}
+          />
+        ))}
       </div>
       {totalPages > 1 && (
         <div className="pagination">
@@ -298,15 +586,264 @@ function PaginatedRuleCatalog({ items }: { items: RuleDefinition[] }) {
   )
 }
 
+type ConditionMetricKey = 'p95' | 'http5xx' | 'cpu' | 'ram' | 'serviceUp' | 'dependencies' | 'stale' | 'rps'
+type ConditionOperator = '>' | '>=' | '<' | '<=' | '=='
+
+interface ConditionMetricSpec {
+  key: ConditionMetricKey
+  label: string
+  token: string
+  unit: string
+  kind: 'number' | 'boolean'
+  defaultOperator: ConditionOperator
+  defaultValue: string
+  presets: Array<{ value: string; label: string }>
+}
+
+const CONDITION_METRICS: ConditionMetricSpec[] = [
+  {
+    key: 'p95',
+    label: 'Latencia p95',
+    token: 'p95',
+    unit: 'ms',
+    kind: 'number',
+    defaultOperator: '>',
+    defaultValue: '500',
+    presets: [
+      { value: '250', label: '250 ms' },
+      { value: '500', label: '500 ms' },
+      { value: '800', label: '800 ms' },
+      { value: '1000', label: '1000 ms (1 s)' },
+      { value: '2000', label: '2000 ms (2 s)' },
+    ],
+  },
+  {
+    key: 'http5xx',
+    label: 'Errores HTTP 5xx',
+    token: 'http5xx',
+    unit: '%',
+    kind: 'number',
+    defaultOperator: '>',
+    defaultValue: '5',
+    presets: [
+      { value: '1', label: '1%' },
+      { value: '2', label: '2%' },
+      { value: '5', label: '5%' },
+      { value: '10', label: '10%' },
+      { value: '25', label: '25%' },
+    ],
+  },
+  {
+    key: 'cpu',
+    label: 'Uso de CPU',
+    token: 'cpu',
+    unit: '%',
+    kind: 'number',
+    defaultOperator: '>',
+    defaultValue: '85',
+    presets: [
+      { value: '70', label: '70%' },
+      { value: '80', label: '80%' },
+      { value: '85', label: '85%' },
+      { value: '90', label: '90%' },
+      { value: '95', label: '95%' },
+    ],
+  },
+  {
+    key: 'ram',
+    label: 'Uso de memoria RAM',
+    token: 'ram',
+    unit: '%',
+    kind: 'number',
+    defaultOperator: '>',
+    defaultValue: '85',
+    presets: [
+      { value: '70', label: '70%' },
+      { value: '80', label: '80%' },
+      { value: '85', label: '85%' },
+      { value: '90', label: '90%' },
+      { value: '95', label: '95%' },
+    ],
+  },
+  {
+    key: 'serviceUp',
+    label: 'Estado del servicio',
+    token: 'serviceUp',
+    unit: '',
+    kind: 'boolean',
+    defaultOperator: '==',
+    defaultValue: 'false',
+    presets: [
+      { value: 'false', label: 'Caído (false)' },
+      { value: 'true', label: 'Activo (true)' },
+    ],
+  },
+  {
+    key: 'dependencies',
+    label: 'Fallo de dependencias',
+    token: 'dependencyFailure',
+    unit: '%',
+    kind: 'number',
+    defaultOperator: '>=',
+    defaultValue: '50',
+    presets: [
+      { value: '25', label: '25%' },
+      { value: '50', label: '50%' },
+      { value: '75', label: '75%' },
+      { value: '100', label: '100%' },
+    ],
+  },
+  {
+    key: 'stale',
+    label: 'Antigüedad de telemetría',
+    token: 'sampleAge',
+    unit: 's',
+    kind: 'number',
+    defaultOperator: '>',
+    defaultValue: '15',
+    presets: [
+      { value: '10', label: '10 s' },
+      { value: '15', label: '15 s' },
+      { value: '30', label: '30 s' },
+      { value: '60', label: '60 s' },
+      { value: '120', label: '120 s' },
+    ],
+  },
+  {
+    key: 'rps',
+    label: 'Solicitudes por segundo',
+    token: 'rps',
+    unit: 'req/s',
+    kind: 'number',
+    defaultOperator: '>',
+    defaultValue: '100',
+    presets: [
+      { value: '10', label: '10 req/s' },
+      { value: '50', label: '50 req/s' },
+      { value: '100', label: '100 req/s' },
+      { value: '250', label: '250 req/s' },
+      { value: '500', label: '500 req/s' },
+    ],
+  },
+]
+
+const NUMERIC_OPERATORS: Array<{ value: ConditionOperator; label: string }> = [
+  { value: '>', label: 'Mayor que (>)' },
+  { value: '>=', label: 'Mayor o igual (>=)' },
+  { value: '<', label: 'Menor que (<)' },
+  { value: '<=', label: 'Menor o igual (<=)' },
+  { value: '==', label: 'Igual a (==)' },
+]
+
+const CONDITION_WINDOWS = [
+  { value: '', label: 'Inmediato' },
+  { value: 'durante 15 s', label: 'Durante 15 s' },
+  { value: 'durante 30 s', label: 'Durante 30 s' },
+  { value: 'durante 60 s', label: 'Durante 60 s' },
+  { value: 'durante 5 min', label: 'Durante 5 min' },
+]
+
+function buildConditionSummary(
+  metric: ConditionMetricSpec,
+  operator: ConditionOperator,
+  value: string,
+  windowText: string,
+): string {
+  const cleanVal = value.trim() || metric.defaultValue
+  const unitPart = metric.unit ? ` ${metric.unit}` : ''
+  const windowPart = windowText ? ` ${windowText}` : ''
+  return `${metric.token} ${operator} ${cleanVal}${unitPart}${windowPart}`
+}
+
 export function RulesPage() {
   const { session, csrfToken } = useAuth()
-  const { refreshMs } = useActiveApplication()
+  const { activeApp, refreshMs } = useActiveApplication()
   const { lastEvent } = useLiveEvents()
   const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
   const [section, setSection] = useState<RulesSection>('live')
   const [sectionLoading, setSectionLoading] = useState(false)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
+  const [appDetail, setAppDetail] = useState<SupervisedApplicationDetail | null>(null)
+  const [savingThreshold, setSavingThreshold] = useState(false)
+  const [thresholdFeedback, setThresholdFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [newRuleName, setNewRuleName] = useState('')
+  const [newRuleCategory, setNewRuleCategory] = useState<RuleCategory>('HEALTH')
+  const [newRuleSeverity, setNewRuleSeverity] = useState<RuleSeverity>('WARNING')
+  const [condMetricKey, setCondMetricKey] = useState<ConditionMetricKey>('p95')
+  const [condOperator, setCondOperator] = useState<ConditionOperator>('>')
+  const [condPresetValue, setCondPresetValue] = useState<string>('500')
+  const [condCustomValue, setCondCustomValue] = useState<string>('500')
+  const [condWindow, setCondWindow] = useState<string>('durante 60 s')
+  const [newRuleDescription, setNewRuleDescription] = useState('')
+  const [newRuleEnabled, setNewRuleEnabled] = useState(true)
+  const [newRuleEligible, setNewRuleEligible] = useState(false)
+  const [creatingRule, setCreatingRule] = useState(false)
+  const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
+  const [createFeedback, setCreateFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const timerRef = useRef<number | null>(null)
+  const isAdmin = session?.role === 'ADMIN'
+
+  const activeConditionMetric = CONDITION_METRICS.find((m) => m.key === condMetricKey) ?? CONDITION_METRICS[0]
+  const resolvedConditionValue = condPresetValue === '__custom__' ? condCustomValue : condPresetValue
+  const builtConditionSummary = buildConditionSummary(
+    activeConditionMetric,
+    condOperator,
+    resolvedConditionValue,
+    condWindow,
+  )
+
+  const handleMetricChange = (nextKey: ConditionMetricKey) => {
+    const spec = CONDITION_METRICS.find((m) => m.key === nextKey) ?? CONDITION_METRICS[0]
+    setCondMetricKey(spec.key)
+    setCondOperator(spec.defaultOperator)
+    setCondPresetValue(spec.defaultValue)
+    setCondCustomValue(spec.defaultValue)
+  }
+
+  useEffect(() => {
+    if (!session || !activeApp?.id) return
+    let active = true
+    void getApplication(session.accessToken, activeApp.id)
+      .then((detail) => { if (active) setAppDetail(detail) })
+      .catch(() => { /* non-blocking */ })
+    return () => { active = false }
+  }, [session, activeApp?.id])
+
+  const handleSaveThresholds = async (nextThresholds: RuleThresholds) => {
+    if (!session || !isAdmin || !appDetail) return
+    setSavingThreshold(true)
+    setThresholdFeedback(null)
+    try {
+      const csrf = csrfToken ?? await loadCsrfToken()
+      const updated = await updateApplication(session.accessToken, csrf, appDetail.id, {
+        slug: appDetail.slug,
+        name: appDetail.name,
+        description: appDetail.description,
+        environment: appDetail.environment,
+        enabled: appDetail.enabled,
+        accentColor: appDetail.accentColor,
+        prometheusBaseUrl: appDetail.prometheusBaseUrl,
+        scrapeIntervalSeconds: appDetail.scrapeIntervalSeconds,
+        thresholds: nextThresholds,
+        services: appDetail.services.map((s) => ({
+          serviceKey: s.serviceKey,
+          displayName: s.displayName,
+          kind: s.kind,
+          baseUrl: s.baseUrl,
+          healthPath: s.healthPath,
+          metricsPath: s.metricsPath,
+          dependsOn: s.dependsOn,
+        })),
+      })
+      setAppDetail(updated)
+      setThresholdFeedback({ kind: 'success', text: `Umbral guardado para ${updated.name}.` })
+      assessment.reload()
+    } catch (error) {
+      setThresholdFeedback({ kind: 'error', text: getApiErrorMessage(error) })
+    } finally {
+      setSavingThreshold(false)
+    }
+  }
 
   const loadCatalog = useCallback(() => getRules(session!.accessToken), [session])
   const loadAssessment = useCallback(async () => {
@@ -350,6 +887,45 @@ export function RulesPage() {
       ...preset.values,
     }))
     setEvalError('')
+  }
+
+  const handleCreateRule = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!session || !isAdmin || creatingRule) return
+    setCreatingRule(true)
+    setCreateFeedback(null)
+    try {
+      const csrf = csrfToken ?? await loadCsrfToken()
+      const created = await createRule(session.accessToken, csrf, {
+        name: newRuleName.trim(),
+        category: newRuleCategory,
+        severity: newRuleSeverity,
+        conditionSummary: builtConditionSummary,
+        description: newRuleDescription.trim(),
+        enabled: newRuleEnabled,
+        eligibleForDecision: newRuleEligible,
+      })
+      setNewRuleName('')
+      setNewRuleDescription('')
+      setCreateFeedback({ kind: 'success', text: `Regla «${created.name}» creada y guardada en el catálogo.` })
+      catalog.reload()
+    } catch (error) {
+      setCreateFeedback({ kind: 'error', text: getApiErrorMessage(error) })
+    } finally {
+      setCreatingRule(false)
+    }
+  }
+
+  const handleDeleteRule = async (ruleId: string) => {
+    if (!session || !isAdmin || deletingRuleId) return
+    setDeletingRuleId(ruleId)
+    try {
+      const csrf = csrfToken ?? await loadCsrfToken()
+      await deleteRule(session.accessToken, csrf, ruleId)
+      catalog.reload()
+    } finally {
+      setDeletingRuleId(null)
+    }
   }
 
   const handleEvaluate = async (event: FormEvent<HTMLFormElement>) => {
@@ -436,6 +1012,17 @@ export function RulesPage() {
               >
                 Catálogo
               </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={section === 'create'}
+                  className={`ios-segment${section === 'create' ? ' is-active' : ''}`}
+                  onClick={() => selectSection('create')}
+                >
+                  Nueva regla
+                </button>
+              )}
             </div>
             <div className="overview-inline-status">
               <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
@@ -492,7 +1079,22 @@ export function RulesPage() {
                             <span>Elegible para decisión: {result.eligibleForDecision ? 'Sí' : 'No'}</span>
                             <span>{result.observedAt ? `Observado ${new Date(result.observedAt).toLocaleString()}` : 'Sin hora de observación'}</span>
                           </div>
-                          <MatchedRuleList rules={result.matchedRules} />
+                          {thresholdFeedback && (
+                            <p
+                              className={thresholdFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}
+                              role={thresholdFeedback.kind === 'error' ? 'alert' : 'status'}
+                            >
+                              {thresholdFeedback.text}
+                            </p>
+                          )}
+                          <MatchedRuleList
+                            rules={result.matchedRules}
+                            isAdmin={isAdmin}
+                            thresholds={appDetail?.thresholds ?? null}
+                            savingThreshold={savingThreshold}
+                            onSaveThresholds={handleSaveThresholds}
+                            showFilters
+                          />
                         </section>
                       </div>
                     )
@@ -712,8 +1314,203 @@ export function RulesPage() {
                 <ResourceMessage state={catalog} onRetry={catalog.reload} loadingFallback={<OverviewSectionSkeleton cards={4} charts={0} />}>
                   {(result) => result.items.length === 0
                     ? <EmptyState>No hay reglas registradas en el backend.</EmptyState>
-                    : <PaginatedRuleCatalog items={result.items} />}
+                    : (
+                      <PaginatedRuleCatalog
+                        items={result.items}
+                        isAdmin={isAdmin}
+                        deletingId={deletingRuleId}
+                        onDelete={(id) => void handleDeleteRule(id)}
+                      />
+                    )}
                 </ResourceMessage>
+              )}
+
+              {section === 'create' && isAdmin && (
+                <section className="detail-card">
+                  <div>
+                    <h3>Crear regla personalizada</h3>
+                    <p>Define una regla propia para tu catálogo de operación; se guarda en PostgreSQL.</p>
+                  </div>
+
+                  <form className="evaluator-form" onSubmit={(event) => void handleCreateRule(event)}>
+                    <div className="form-grid">
+                      <div className="form-field">
+                        <label htmlFor="new-rule-name">Nombre de la regla</label>
+                        <input
+                          id="new-rule-name"
+                          type="text"
+                          required
+                          placeholder="Ej. Latencia crítica en pagos"
+                          value={newRuleName}
+                          onChange={(e) => setNewRuleName(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor="new-rule-category">Categoría</label>
+                        <IosSelect
+                          id="new-rule-category"
+                          ariaLabel="Categoría de la regla"
+                          icon="sliders"
+                          fullWidth
+                          value={newRuleCategory}
+                          options={[
+                            { value: 'HEALTH', label: 'Salud' },
+                            { value: 'DIAGNOSIS', label: 'Diagnóstico' },
+                            { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
+                          ]}
+                          onChange={setNewRuleCategory}
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor="new-rule-severity">Severidad</label>
+                        <IosSelect
+                          id="new-rule-severity"
+                          ariaLabel="Severidad de la regla"
+                          icon="exclamation"
+                          fullWidth
+                          value={newRuleSeverity}
+                          options={[
+                            { value: 'INFO', label: 'INFO' },
+                            { value: 'WARNING', label: 'WARNING' },
+                            { value: 'CRITICAL', label: 'CRITICAL' },
+                          ]}
+                          onChange={setNewRuleSeverity}
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor="new-rule-metric">Señal / Métrica</label>
+                        <IosSelect
+                          id="new-rule-metric"
+                          ariaLabel="Señal o métrica de la condición"
+                          icon="waveform"
+                          fullWidth
+                          value={condMetricKey}
+                          options={CONDITION_METRICS.map((m) => ({ value: m.key, label: m.label }))}
+                          onChange={handleMetricChange}
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor="new-rule-operator">Operador</label>
+                        <IosSelect
+                          id="new-rule-operator"
+                          ariaLabel="Operador de comparación"
+                          icon="sliders"
+                          fullWidth
+                          value={condOperator}
+                          options={
+                            activeConditionMetric.kind === 'boolean'
+                              ? [{ value: '==' as ConditionOperator, label: 'Es igual a (==)' }]
+                              : NUMERIC_OPERATORS
+                          }
+                          onChange={setCondOperator}
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor="new-rule-threshold">Umbral</label>
+                        <IosSelect
+                          id="new-rule-threshold"
+                          ariaLabel="Valor umbral"
+                          icon="bolt"
+                          fullWidth
+                          value={condPresetValue}
+                          options={
+                            activeConditionMetric.kind === 'boolean'
+                              ? activeConditionMetric.presets
+                              : [...activeConditionMetric.presets, { value: '__custom__', label: 'Personalizado…' }]
+                          }
+                          onChange={setCondPresetValue}
+                        />
+                      </div>
+
+                      {condPresetValue === '__custom__' && activeConditionMetric.kind === 'number' && (
+                        <div className="form-field">
+                          <label htmlFor="new-rule-custom-val">Valor ({activeConditionMetric.unit})</label>
+                          <input
+                            id="new-rule-custom-val"
+                            type="number"
+                            step="any"
+                            required
+                            value={condCustomValue}
+                            onChange={(e) => setCondCustomValue(e.target.value)}
+                          />
+                        </div>
+                      )}
+
+                      <div className="form-field">
+                        <label htmlFor="new-rule-window">Ventana</label>
+                        <IosSelect
+                          id="new-rule-window"
+                          ariaLabel="Ventana de evaluación"
+                          icon="clock"
+                          fullWidth
+                          value={condWindow}
+                          options={CONDITION_WINDOWS}
+                          onChange={setCondWindow}
+                        />
+                      </div>
+
+                      <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+                        <label htmlFor="new-rule-description">Explicación</label>
+                        <input
+                          id="new-rule-description"
+                          type="text"
+                          required
+                          placeholder="Qué detecta y qué acción conviene tomar"
+                          value={newRuleDescription}
+                          onChange={(e) => setNewRuleDescription(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="inline-actions" style={{ alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      <span className="pill-badge">
+                        <SfIcon name="bolt" size={12} />
+                        Condición generada: <code>{builtConditionSummary}</code>
+                      </span>
+                    </div>
+
+                    <div className="inline-actions">
+                      <label className="checkbox-field" htmlFor="new-rule-enabled">
+                        <input
+                          id="new-rule-enabled"
+                          type="checkbox"
+                          checked={newRuleEnabled}
+                          onChange={(e) => setNewRuleEnabled(e.target.checked)}
+                        />
+                        <span>Regla activa</span>
+                      </label>
+                      <label className="checkbox-field" htmlFor="new-rule-eligible">
+                        <input
+                          id="new-rule-eligible"
+                          type="checkbox"
+                          checked={newRuleEligible}
+                          onChange={(e) => setNewRuleEligible(e.target.checked)}
+                        />
+                        <span>Elegible para decisión</span>
+                      </label>
+                    </div>
+
+                    {createFeedback && (
+                      <p
+                        className={createFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}
+                        role={createFeedback.kind === 'error' ? 'alert' : 'status'}
+                      >
+                        {createFeedback.text}
+                      </p>
+                    )}
+
+                    <div className="inline-actions">
+                      <button type="submit" className="button button-primary profile-save-btn" disabled={creatingRule}>
+                        {creatingRule ? 'Guardando…' : 'Crear regla'}
+                      </button>
+                    </div>
+                  </form>
+                </section>
               )}
             </div>
           )}

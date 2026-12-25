@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
-import { getNotifications, loadCsrfToken, markNotificationRead } from '../../shared/api/client'
-import type { NotificationItem } from '../../shared/api/contracts'
+import { getIncident, getNotifications, loadCsrfToken, markNotificationRead } from '../../shared/api/client'
+import type { IncidentDetail, NotificationItem } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
@@ -32,10 +31,14 @@ export function NotificationCenter() {
   const { session, csrfToken } = useAuth()
   const { lastEvent, connection } = useLiveEvents()
   const [open, setOpen] = useState(false)
+  const [notifTab, setNotifTab] = useState<'unread' | 'read'>('unread')
   const [page, setPage] = useState(0)
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+  const [expandedNotifId, setExpandedNotifId] = useState<string | null>(null)
+  const [incidentDetails, setIncidentDetails] = useState<Record<string, IncidentDetail | 'loading' | 'error'>>({})
   const [localReadIds, setLocalReadIds] = useState<Set<string>>(() => new Set())
   const [actionError, setActionError] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const load = useCallback(() => getNotifications(session!.accessToken, page), [session, page])
   // Refresh on every validated event, including status changes for the same incident.
@@ -49,8 +52,17 @@ export function NotificationCenter() {
       setOpen(false)
       triggerRef.current?.focus()
     }
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
     document.addEventListener('keydown', closeOnEscape)
-    return () => document.removeEventListener('keydown', closeOnEscape)
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+    }
   }, [open])
 
   const markRead = async (id: string) => {
@@ -115,11 +127,25 @@ export function NotificationCenter() {
     setExpandedGroups((current) => ({ ...current, [groupKey]: !current[groupKey] }))
   }
 
+  const filteredByTab = useMemo(() => {
+    return effectiveItems.filter((item) => {
+      if (notifTab === 'unread') {
+        return !item.read || expandedNotifId === item.id
+      }
+      return item.read
+    })
+  }, [effectiveItems, notifTab, expandedNotifId])
+
+  const readOnPageCount = useMemo(
+    () => effectiveItems.filter((item) => item.read).length,
+    [effectiveItems],
+  )
+
   const groupedStacks = useMemo(() => {
     if (resource.status !== 'ready') return []
     const order: NotificationItem['severity'][] = ['CRITICAL', 'WARNING', 'INFO']
     const map = new Map<NotificationItem['severity'], NotificationItem[]>()
-    for (const item of effectiveItems) {
+    for (const item of filteredByTab) {
       const bucket = map.get(item.severity) ?? []
       bucket.push(item)
       map.set(item.severity, bucket)
@@ -131,44 +157,106 @@ export function NotificationCenter() {
         items: map.get(severity) ?? [],
       }))
       .filter((group) => group.items.length > 0)
-  }, [resource.status, effectiveItems])
+  }, [resource.status, filteredByTab])
 
-  const renderCard = (item: NotificationItem) => (
-    <li key={item.id} className={`ios-notif-card ${item.read ? 'is-read' : 'is-unread'}`}>
-      <Link
-        to={`/incidents/${item.incidentId}`}
-        className="ios-notif-link"
-        onClick={() => {
-          if (!item.read) void markRead(item.id)
-          setOpen(false)
-        }}
-      >
-        <span className={`ios-notif-avatar severity-${item.severity.toLowerCase()}`} aria-hidden="true">
-          <SfIcon name={severityIcon(item.severity)} size={15} />
-        </span>
-        <div className="ios-notif-body">
-          <div className="ios-notif-topline">
-            <span className="ios-notif-app">
-              {!item.read && <i className="ios-unread-dot" aria-hidden="true" />}
-              {item.status.replaceAll('_', ' ')}
-            </span>
-            <time className="ios-notif-time">{formatRelativeTime(item.occurredAt)}</time>
+  const toggleNotificationDetail = async (item: NotificationItem) => {
+    if (!item.read) void markRead(item.id)
+    if (expandedNotifId === item.id) {
+      setExpandedNotifId(null)
+      return
+    }
+    setExpandedNotifId(item.id)
+    if (!session || incidentDetails[item.incidentId]) return
+    setIncidentDetails((prev) => ({ ...prev, [item.incidentId]: 'loading' }))
+    try {
+      const detail = await getIncident(session.accessToken, item.incidentId)
+      setIncidentDetails((prev) => ({ ...prev, [item.incidentId]: detail }))
+    } catch {
+      setIncidentDetails((prev) => ({ ...prev, [item.incidentId]: 'error' }))
+    }
+  }
+
+  const renderCard = (item: NotificationItem) => {
+    const isExpanded = expandedNotifId === item.id
+    const detail = incidentDetails[item.incidentId]
+    return (
+      <li key={item.id} className={`ios-notif-card ${item.read ? 'is-read' : 'is-unread'}${isExpanded ? ' is-expanded' : ''}`}>
+        <button
+          type="button"
+          className="ios-notif-link ios-notif-toggle"
+          aria-expanded={isExpanded}
+          onClick={() => void toggleNotificationDetail(item)}
+        >
+          <span className={`ios-notif-avatar severity-${item.severity.toLowerCase()}`} aria-hidden="true">
+            <SfIcon name={severityIcon(item.severity)} size={15} />
+          </span>
+          <div className="ios-notif-body">
+            <div className="ios-notif-topline">
+              <span className="ios-notif-app">
+                {!item.read && <i className="ios-unread-dot" aria-hidden="true" />}
+                {item.status.replaceAll('_', ' ')}
+              </span>
+              <time className="ios-notif-time">{formatRelativeTime(item.occurredAt)}</time>
+            </div>
+            <strong className="ios-notif-title">{item.title}</strong>
           </div>
-          <strong className="ios-notif-title">{item.title}</strong>
-        </div>
-      </Link>
-      {!item.read && (
-        <div className="ios-notif-actions">
-          <button type="button" className="ios-notif-read-btn" onClick={() => void markRead(item.id)}>
-            Marcar como leída
-          </button>
-        </div>
-      )}
-    </li>
-  )
+        </button>
+
+        {isExpanded && (
+          <div className="ios-notif-inline-detail">
+            {detail === 'loading' || !detail ? (
+              <div className="ios-notif-inline-skeleton">
+                <SkeletonBlock width="85%" height="0.72rem" radius="9999px" />
+                <SkeletonBlock width="60%" height="0.72rem" radius="9999px" />
+              </div>
+            ) : detail === 'error' ? (
+              <p className="ios-notif-detail-text">No se pudo cargar el detalle del incidente.</p>
+            ) : (
+              <>
+                <div className="ios-notif-detail-meta">
+                  <span>Servicio: <strong>{detail.serviceId}</strong></span>
+                  <span>Observado: {new Date(detail.lastObservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+                </div>
+                {detail.probableCause && (
+                  <p className="ios-notif-detail-text">
+                    <strong>Causa probable:</strong> {detail.probableCause}
+                  </p>
+                )}
+                {detail.affectedServices.length > 0 && (
+                  <div className="ios-notif-affected">
+                    {detail.affectedServices.map((svc) => (
+                      <span key={svc} className="service-tech-pill">{svc}</span>
+                    ))}
+                  </div>
+                )}
+                {detail.timeline.length > 0 && (
+                  <ul className="service-activity-steps">
+                    {detail.timeline.slice(-3).reverse().map((entry, idx) => (
+                      <li key={`${entry.at}-${idx}`}>
+                        <time>{new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                        <span>{entry.summary}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {!item.read && (
+          <div className="ios-notif-actions">
+            <button type="button" className="ios-notif-read-btn" onClick={() => void markRead(item.id)}>
+              Marcar como leída
+            </button>
+          </div>
+        )}
+      </li>
+    )
+  }
 
   return (
-    <div className="notification-center">
+    <div className="notification-center" ref={containerRef}>
       <button
         ref={triggerRef}
         className="icon-button header-icon-btn notification-trigger"
@@ -189,7 +277,7 @@ export function NotificationCenter() {
         <div className="notification-heading">
           <h2>Notificaciones</h2>
           <div className="inline-pills">
-            {resource.status === 'ready' && effectiveUnreadCount > 0 && (
+            {resource.status === 'ready' && notifTab === 'unread' && effectiveUnreadCount > 0 && (
               <button type="button" className="ios-notif-collapse-btn" onClick={() => void markAllVisibleRead()}>
                 Leer todas
               </button>
@@ -198,6 +286,33 @@ export function NotificationCenter() {
               {resource.status === 'ready' ? `${effectiveUnreadCount} sin leer` : 'Conteo desconocido'}
             </span>
           </div>
+        </div>
+
+        <div className="ios-notif-tabs" role="tablist" aria-label="Filtrar notificaciones">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={notifTab === 'unread'}
+            className={`service-card-tab${notifTab === 'unread' ? ' is-active' : ''}`}
+            onClick={() => {
+              setNotifTab('unread')
+              setExpandedNotifId(null)
+            }}
+          >
+            No leídas{resource.status === 'ready' ? ` (${effectiveUnreadCount})` : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={notifTab === 'read'}
+            className={`service-card-tab${notifTab === 'read' ? ' is-active' : ''}`}
+            onClick={() => {
+              setNotifTab('read')
+              setExpandedNotifId(null)
+            }}
+          >
+            Leídas{resource.status === 'ready' ? ` (${readOnPageCount})` : ''}
+          </button>
         </div>
 
         {resource.status === 'loading' && (
@@ -224,11 +339,13 @@ export function NotificationCenter() {
           </div>
         )}
 
-        {resource.status === 'ready' && resource.data.items.length === 0 && (
-          <p className="empty-state">No hay notificaciones.</p>
+        {resource.status === 'ready' && groupedStacks.length === 0 && (
+          <p className="empty-state">
+            {notifTab === 'unread' ? 'No tienes notificaciones sin leer.' : 'No hay notificaciones leídas en esta página.'}
+          </p>
         )}
 
-        {resource.status === 'ready' && resource.data.items.length > 0 && (
+        {resource.status === 'ready' && groupedStacks.length > 0 && (
           <div className="ios-notif-groups">
             {groupedStacks.map((group) => {
               const isStackable = group.items.length > 1

@@ -148,6 +148,16 @@ export interface RuleCatalog {
   items: RuleDefinition[]
 }
 
+export interface CreateRuleRequest {
+  name: string
+  category: RuleCategory
+  description: string
+  severity: RuleSeverity
+  enabled: boolean
+  conditionSummary: string
+  eligibleForDecision: boolean
+}
+
 export interface MatchedRuleResult {
   ruleId: string
   ruleName: string

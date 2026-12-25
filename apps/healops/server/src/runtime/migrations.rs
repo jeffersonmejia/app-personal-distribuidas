@@ -73,6 +73,11 @@ const MIGRATIONS: &[Migration] = &[
         script: "V12__application_refresh_interval_range.sql",
         sql: include_str!("../../migrations/V12__application_refresh_interval_range.sql"),
     },
+    Migration {
+        version: 13,
+        script: "V13__custom_rules.sql",
+        sql: include_str!("../../migrations/V13__custom_rules.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

@@ -215,7 +215,7 @@ fn detect_services_runtime_info() -> Vec<ServiceRuntimeInfo> {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum ServiceLifecycleAction {
+pub(crate) enum ServiceLifecycleAction {
     Start,
     Stop,
     Restart,
@@ -366,7 +366,7 @@ fn run_docker_action(container: &str, action: ServiceLifecycleAction) -> Result<
     Ok(())
 }
 
-fn execute_local_service_action(
+pub(crate) fn execute_local_service_action(
     service_id: &str,
     action: ServiceLifecycleAction,
 ) -> Result<String, (StatusCode, &'static str, &'static str)> {

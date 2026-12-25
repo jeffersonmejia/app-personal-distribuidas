@@ -4,6 +4,7 @@ import type {
   ApiProblem,
   ApplicationSecretList,
   ApplicationSecretMetadata,
+  CreateRuleRequest,
   CsrfTokenResponse,
   EventTicket,
   IncidentDetail,
@@ -13,6 +14,7 @@ import type {
   ObservabilityOverview,
   RuleAssessmentResponse,
   RuleCatalog,
+  RuleDefinition,
   RuleEvaluationRequest,
   RuleEvaluationResult,
   ServiceActionResponse,
@@ -51,12 +53,16 @@ interface RequestOptions {
   csrf?: string | null
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   body?: unknown
+  _csrfRetried?: boolean
 }
+
+let activeCsrfToken: string | null = null
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json', 'X-Correlation-Id': crypto.randomUUID() })
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
-  if (options.csrf) headers.set('X-CSRF-TOKEN', options.csrf)
+  const csrfHeader = options.csrf ? (activeCsrfToken ?? options.csrf) : null
+  if (csrfHeader) headers.set('X-CSRF-TOKEN', csrfHeader)
   let serializedBody: string | undefined
   if (options.body !== undefined) {
     headers.set('Content-Type', 'application/json')
@@ -69,6 +75,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers,
     ...(serializedBody !== undefined ? { body: serializedBody } : {}),
   })
+  if (response.status === 403 && options.csrf && !options._csrfRetried) {
+    const freshCsrf = await loadCsrfToken().catch(() => null)
+    if (freshCsrf) {
+      return request<T>(path, { ...options, csrf: freshCsrf, _csrfRetried: true })
+    }
+  }
   if (response.status === 204) return undefined as T
   const body = (await response.json().catch(() => null)) as ApiProblem | T | null
   if (!response.ok) {
@@ -80,6 +92,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 export async function loadCsrfToken(): Promise<string> {
   const csrf = await request<CsrfTokenResponse>('/api/v1/auth/csrf')
+  activeCsrfToken = csrf.token
   return csrf.token
 }
 
@@ -157,6 +170,14 @@ export function getIncident(token: string, id: string): Promise<IncidentDetail> 
 
 export function getRules(token: string): Promise<RuleCatalog> {
   return request('/api/v1/rules', { token })
+}
+
+export function createRule(token: string, csrf: string, payload: CreateRuleRequest): Promise<RuleDefinition> {
+  return request('/api/v1/rules', { method: 'POST', token, csrf, body: payload })
+}
+
+export function deleteRule(token: string, csrf: string, ruleId: string): Promise<void> {
+  return request(`/api/v1/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE', token, csrf })
 }
 
 export function getRuleAssessment(token: string): Promise<RuleAssessmentResponse> {

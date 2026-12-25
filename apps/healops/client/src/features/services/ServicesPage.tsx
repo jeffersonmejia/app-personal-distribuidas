@@ -15,12 +15,18 @@ import { TopologyTextAlternative } from './TopologyTextAlternative'
 import { sourceHandleId, targetHandleId, toFlowEdges } from './topology'
 
 type ServicesSection = 'summary' | 'topology' | 'dependencies'
+type ServiceCardTab = 'metrics' | 'tech'
 type ServiceStateFilter = 'ALL' | 'UP' | 'DEGRADED' | 'DOWN'
 type HealthTone = 'accent' | 'blue' | 'red' | 'indigo' | 'orange' | 'green' | 'teal' | 'pink'
 type ServiceNodeData = Record<string, unknown> & { service: ServiceNode }
 export type FlowNode = Node<ServiceNodeData, 'serviceNode'>
 
 const SECTION_SKELETON_MS = 220
+const INTERNAL_CONTROL_PLANE_IDS = new Set(['aiops-app', 'aiops-postgres', 'aiops_db', 'prometheus'])
+
+function isSupervisedNode(node: ServiceNode): boolean {
+  return !INTERNAL_CONTROL_PLANE_IDS.has(node.id)
+}
 
 const TRAFFIC_LIGHT_STATES = [
   { key: 'UP', tone: 'green', label: 'Saludable', hint: 'Operación normal en todos los servicios.' },
@@ -146,16 +152,116 @@ function genericActionHint(action: ServiceLifecycleAction, phase: ServiceActivit
   return 'Los microservicios Java (Spring Boot / Quarkus) suelen tardar entre 10 y 25 segundos en iniciar la JVM, conectar a PostgreSQL y exponer /actuator/prometheus.'
 }
 
-function ServiceStackBadges({ info }: { info?: ServiceRuntimeInfo }) {
+function TechLogo({ name }: { name: string }) {
+  const lower = name.toLowerCase()
+  const baseProps = {
+    width: 15,
+    height: 15,
+    viewBox: '0 0 24 24',
+    'aria-hidden': true as const,
+    className: 'tech-logo-svg',
+  }
+
+  if (lower.includes('java')) {
+    return (
+      <svg {...baseProps} style={{ color: '#EA580C' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17 8h1.5a2.5 2.5 0 0 1 0 5H17" />
+        <path d="M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5V8Z" />
+        <path d="M8.5 3.5c0 1.2 1 1.8 1 2.8M12.5 3.5c0 1.2 1 1.8 1 2.8" />
+        <path d="M4 21h14" />
+      </svg>
+    )
+  }
+  if (lower.includes('spring')) {
+    return (
+      <svg {...baseProps} style={{ color: '#6DB33F' }} fill="currentColor">
+        <path d="M20.2 3.8c-5.9-.6-11.5 2.2-14.2 7.2-1.8 3.3-1.7 6.8-.4 9.1l1.7-1.7c2.9.8 6.4-.2 9-2.8 3.2-3.2 4.6-7.8 3.9-11.8Zm-4.9 9.7c-2 2-4.8 2.8-7.2 2.4 2.3-2.1 5.1-4.2 8.4-5.7-3.4.9-6.6 2.7-9.1 4.9-.5-1.7-.2-3.8 1-5.6 2-3 5.8-4.7 9.9-4.5.3 3.2-.8 6.5-3 8.5Z" />
+      </svg>
+    )
+  }
+  if (lower.includes('quarkus')) {
+    return (
+      <svg {...baseProps} style={{ color: '#4695EB' }} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polygon points="12 2.5 20.5 7.5 20.5 16.5 12 21.5 3.5 16.5 3.5 7.5" />
+        <path d="M8.5 9.5 12 12l3.5-2.5M12 12v5" />
+      </svg>
+    )
+  }
+  if (lower.includes('rust')) {
+    return (
+      <svg {...baseProps} style={{ color: '#CE412B' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="4.5" />
+        <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
+      </svg>
+    )
+  }
+  if (lower.includes('axum')) {
+    return (
+      <svg {...baseProps} style={{ color: '#F97316' }} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 3 4 19h4.2l1.6-3.6h4.4L15.8 19H20L12 3Z" />
+        <path d="M10.7 12.2h2.6" />
+      </svg>
+    )
+  }
+  if (lower.includes('postgres')) {
+    return (
+      <svg {...baseProps} style={{ color: '#4169E1' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
+        <path d="M4.5 5.5v13c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-13" />
+        <path d="M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3" />
+      </svg>
+    )
+  }
+  if (lower.includes('docker')) {
+    return (
+      <svg {...baseProps} style={{ color: '#2496ED' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="4" y="10" width="3.5" height="3.2" rx="0.5" />
+        <rect x="8.5" y="10" width="3.5" height="3.2" rx="0.5" />
+        <rect x="13" y="10" width="3.5" height="3.2" rx="0.5" />
+        <rect x="8.5" y="6" width="3.5" height="3.2" rx="0.5" />
+        <path d="M2.5 14.5h17.5c-.6 3.2-3.2 5-7.8 5-5.1 0-8.6-1.8-9.7-5Z" />
+      </svg>
+    )
+  }
+  return <SfIcon name="server" size={14} />
+}
+
+function ServiceStackBadges({ info, detailed = false }: { info?: ServiceRuntimeInfo; detailed?: boolean }) {
   if (!info) return null
+  if (detailed) {
+    return (
+      <div className="service-tech-grid" aria-label="Tecnologías y versiones">
+        <div className="service-tech-item">
+          <span className="service-tech-icon-wrap"><TechLogo name={info.runtime} /></span>
+          <div>
+            <small>Runtime</small>
+            <strong>{info.runtime}</strong>
+          </div>
+        </div>
+        <div className="service-tech-item">
+          <span className="service-tech-icon-wrap"><TechLogo name={info.framework} /></span>
+          <div>
+            <small>Framework</small>
+            <strong>{info.framework}</strong>
+          </div>
+        </div>
+        {info.port !== null && (
+          <div className="service-tech-item">
+            <span className="service-tech-icon-wrap"><SfIcon name="server" size={14} /></span>
+            <div>
+              <small>Puerto</small>
+              <strong>{info.port}</strong>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
   return (
-    <div className="service-stack-badges" aria-label="Tecnologías y versiones detectadas">
-      <span className="service-tech-pill">{info.runtime}</span>
-      <span className="service-tech-pill">{info.framework}</span>
+    <div className="service-stack-badges" aria-label="Tecnologías y versiones">
+      <span className="service-tech-pill"><TechLogo name={info.runtime} /> {info.runtime}</span>
+      <span className="service-tech-pill"><TechLogo name={info.framework} /> {info.framework}</span>
       {info.port !== null && <span className="service-tech-pill">:{info.port}</span>}
-      <span className={`service-tech-source ${info.detectionSource === 'live' ? 'is-live' : ''}`}>
-        {info.detectionSource === 'live' ? 'En vivo' : 'Manifiesto'}
-      </span>
     </div>
   )
 }
@@ -200,6 +306,45 @@ function ServiceLifecycleControls({
   )
 }
 
+function ServiceInlineActivity({
+  activity,
+  onClose,
+}: {
+  activity?: ServiceActivityState
+  onClose: () => void
+}) {
+  if (!activity) return null
+  return (
+    <div
+      className={`service-inline-activity phase-${activity.phase}`}
+      role={activity.phase === 'error' ? 'alert' : 'status'}
+      aria-live="polite"
+    >
+      <div className="service-inline-activity-head">
+        <strong>{activity.summary}</strong>
+        <button
+          type="button"
+          className="service-inline-close"
+          aria-label="Cerrar aviso"
+          title="Cerrar"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+      <p className="service-inline-hint">{activity.hint}</p>
+      <ul className="service-activity-steps">
+        {activity.steps.map((step, idx) => (
+          <li key={`${step.at}-${idx}`}>
+            <time>{step.at}</time>
+            <span>{step.text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function ServicesPage() {
   const { session } = useAuth()
   const { refreshMs } = useActiveApplication()
@@ -207,14 +352,15 @@ export function ServicesPage() {
   const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
   const [section, setSection] = useState<ServicesSection>('summary')
   const [stateFilter, setStateFilter] = useState<ServiceStateFilter>('ALL')
+  const [cardTabs, setCardTabs] = useState<Record<string, ServiceCardTab>>({})
   const [sectionLoading, setSectionLoading] = useState(false)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null)
-  const [activity, setActivity] = useState<ServiceActivityState | null>(null)
+  const [activities, setActivities] = useState<Record<string, ServiceActivityState>>({})
   const [runtimeMap, setRuntimeMap] = useState<Record<string, ServiceRuntimeInfo>>({})
   const sectionTimerRef = useRef<number | null>(null)
-  const verifyTimerRef = useRef<number | null>(null)
+  const verifyTimersRef = useRef<Record<string, number>>({})
   const isAdmin = session?.role === 'ADMIN'
 
   const loadRuntimeInfo = useCallback(async () => {
@@ -245,7 +391,10 @@ export function ServicesPage() {
     return () => {
       window.clearTimeout(initialTimer)
       if (sectionTimerRef.current !== null) window.clearTimeout(sectionTimerRef.current)
-      if (verifyTimerRef.current !== null) window.clearInterval(verifyTimerRef.current)
+      for (const id of Object.values(verifyTimersRef.current)) {
+        window.clearInterval(id)
+      }
+      verifyTimersRef.current = {}
     }
   }, [])
 
@@ -260,44 +409,62 @@ export function ServicesPage() {
     }, SECTION_SKELETON_MS)
   }
 
+  const dismissActivity = (serviceId: string) => {
+    setActivities((prev) => {
+      const next = { ...prev }
+      delete next[serviceId]
+      return next
+    })
+  }
+
   const handleServiceAction = async (service: ServiceNode, action: ServiceLifecycleAction) => {
     if (!session || !isAdmin || busyActionKey) return
-    if (verifyTimerRef.current !== null) {
-      window.clearInterval(verifyTimerRef.current)
-      verifyTimerRef.current = null
+    if (verifyTimersRef.current[service.id] !== undefined) {
+      window.clearInterval(verifyTimersRef.current[service.id])
+      delete verifyTimersRef.current[service.id]
     }
     const key = `${service.id}:${action}`
     const verb = actionVerbLabel(action)
     const startedAtMs = Date.now()
     setBusyActionKey(key)
-    setActivity({
-      serviceId: service.id,
-      serviceName: service.name,
-      action,
-      phase: 'sending',
-      summary: `Enviando orden «${verb}» a ${service.name}…`,
-      hint: genericActionHint(action, 'sending'),
-      startedAtMs,
-      steps: [{ at: nowTimeLabel(), text: `Solicitud enviada: ${verb} ${service.name} (${service.id}).` }],
-    })
+    setActivities((prev) => ({
+      ...prev,
+      [service.id]: {
+        serviceId: service.id,
+        serviceName: service.name,
+        action,
+        phase: 'sending',
+        summary: `Enviando orden «${verb}»…`,
+        hint: genericActionHint(action, 'sending'),
+        startedAtMs,
+        steps: [{ at: nowTimeLabel(), text: `Solicitud enviada: ${verb} ${service.name}.` }],
+      },
+    }))
 
     try {
       const csrf = await loadCsrfToken()
       const res = await executeServiceAction(session.accessToken, csrf, service.id, action)
-      setActivity((prev) => prev ? {
-        ...prev,
-        phase: 'verifying',
-        summary: `${res.message} Verificando estado en vivo…`,
-        hint: genericActionHint(action, 'verifying'),
-        steps: [
-          ...prev.steps,
-          { at: nowTimeLabel(), text: `Plano de control respondió: ${res.message}` },
-          { at: nowTimeLabel(), text: action === 'STOP' ? 'Esperando confirmación de apagado en telemetría…' : 'Esperando arranque del proceso y respuesta de salud…' },
-        ],
-      } : null)
+      setActivities((prev) => {
+        const current = prev[service.id]
+        if (!current) return prev
+        return {
+          ...prev,
+          [service.id]: {
+            ...current,
+            phase: 'verifying',
+            summary: `${res.message} Verificando…`,
+            hint: genericActionHint(action, 'verifying'),
+            steps: [
+              ...current.steps,
+              { at: nowTimeLabel(), text: res.message },
+              { at: nowTimeLabel(), text: action === 'STOP' ? 'Esperando confirmación de apagado…' : 'Esperando arranque y respuesta de salud…' },
+            ],
+          },
+        }
+      })
 
       let attempts = 0
-      verifyTimerRef.current = window.setInterval(() => {
+      verifyTimersRef.current[service.id] = window.setInterval(() => {
         attempts += 1
         void getTopology(session.accessToken).then((topo) => {
           const target = topo.nodes.find((n) => n.id === service.id)
@@ -307,73 +474,111 @@ export function ServicesPage() {
             : target?.state === 'UP'
 
           if (reachedTarget) {
-            if (verifyTimerRef.current !== null) {
-              window.clearInterval(verifyTimerRef.current)
-              verifyTimerRef.current = null
+            if (verifyTimersRef.current[service.id] !== undefined) {
+              window.clearInterval(verifyTimersRef.current[service.id])
+              delete verifyTimersRef.current[service.id]
             }
             setBusyActionKey(null)
             resource.reload()
             void loadRuntimeInfo()
-            setActivity((prev) => prev ? {
-              ...prev,
-              phase: 'done',
-              summary: action === 'STOP'
-                ? `${service.name} detenido y confirmado en ${elapsedSec} s.`
-                : `${service.name} ya está en línea y respondiendo (${elapsedSec} s).`,
-              hint: action === 'STOP'
-                ? 'El servicio ya no escucha en su puerto. Puedes levantarlo de nuevo cuando lo necesites.'
-                : 'Las métricas y el estado del servicio ya se están actualizando con normalidad.',
-              steps: [
-                ...prev.steps,
-                { at: nowTimeLabel(), text: `Estado confirmado en telemetría: ${target?.state ?? 'ACTUALIZADO'} (${elapsedSec} s).` },
-              ],
-            } : null)
+            setActivities((prev) => {
+              const current = prev[service.id]
+              if (!current) return prev
+              return {
+                ...prev,
+                [service.id]: {
+                  ...current,
+                  phase: 'done',
+                  summary: action === 'STOP'
+                    ? `Detenido y confirmado (${elapsedSec} s).`
+                    : `En línea y respondiendo (${elapsedSec} s).`,
+                  hint: action === 'STOP'
+                    ? 'Puerto liberado. Puedes levantarlo cuando lo necesites.'
+                    : 'Métricas y estado actualizándose con normalidad.',
+                  steps: [
+                    ...current.steps,
+                    { at: nowTimeLabel(), text: `Confirmado: ${target?.state ?? 'ACTUALIZADO'} (${elapsedSec} s).` },
+                  ],
+                },
+              }
+            })
           } else if (attempts >= 18) {
-            if (verifyTimerRef.current !== null) {
-              window.clearInterval(verifyTimerRef.current)
-              verifyTimerRef.current = null
+            if (verifyTimersRef.current[service.id] !== undefined) {
+              window.clearInterval(verifyTimersRef.current[service.id])
+              delete verifyTimersRef.current[service.id]
             }
             setBusyActionKey(null)
             resource.reload()
             void loadRuntimeInfo()
-            setActivity((prev) => prev ? {
-              ...prev,
-              phase: 'warning',
-              summary: `${service.name} aún figura como ${target?.state ?? 'SIN SEÑAL'} tras ${elapsedSec} s.`,
-              hint: genericActionHint(action, 'warning'),
-              steps: [
-                ...prev.steps,
-                { at: nowTimeLabel(), text: `Tiempo de espera alcanzado (${elapsedSec} s); estado observado: ${target?.state ?? 'DESCONOCIDO'}.` },
-              ],
-            } : null)
+            setActivities((prev) => {
+              const current = prev[service.id]
+              if (!current) return prev
+              return {
+                ...prev,
+                [service.id]: {
+                  ...current,
+                  phase: 'warning',
+                  summary: `Aún figura como ${target?.state ?? 'SIN SEÑAL'} tras ${elapsedSec} s.`,
+                  hint: genericActionHint(action, 'warning'),
+                  steps: [
+                    ...current.steps,
+                    { at: nowTimeLabel(), text: `Espera agotada (${elapsedSec} s); estado: ${target?.state ?? 'DESCONOCIDO'}.` },
+                  ],
+                },
+              }
+            })
           } else {
-            setActivity((prev) => prev ? {
-              ...prev,
-              summary: `${res.message} Verificando estado (${elapsedSec} s, actual: ${target?.state ?? '…'})…`,
-            } : null)
+            setActivities((prev) => {
+              const current = prev[service.id]
+              if (!current) return prev
+              return {
+                ...prev,
+                [service.id]: {
+                  ...current,
+                  summary: `Verificando estado (${elapsedSec} s, actual: ${target?.state ?? '…'})…`,
+                },
+              }
+            })
           }
         }).catch(() => { /* retry on next tick */ })
       }, 2_500)
     } catch (error) {
       const errText = getApiErrorMessage(error)
       setBusyActionKey(null)
-      setActivity((prev) => prev ? {
-        ...prev,
-        phase: 'error',
-        summary: `No se pudo ${verb.toLowerCase()} ${service.name}: ${errText}`,
-        hint: genericActionHint(action, 'error'),
-        steps: [...prev.steps, { at: nowTimeLabel(), text: `Error: ${errText}` }],
-      } : null)
+      setActivities((prev) => {
+        const current = prev[service.id]
+        if (!current) return prev
+        return {
+          ...prev,
+          [service.id]: {
+            ...current,
+            phase: 'error',
+            summary: `No se pudo ${verb.toLowerCase()}: ${errText}`,
+            hint: genericActionHint(action, 'error'),
+            steps: [...current.steps, { at: nowTimeLabel(), text: `Error: ${errText}` }],
+          },
+        }
+      })
     }
   }
 
-  const nodes = useMemo<FlowNode[]>(() => resource.status !== 'ready' ? [] : resource.data.nodes.map((service, index) => ({
-    id: service.id,
-    type: 'serviceNode',
-    position: { x: (index % 3) * 300, y: Math.floor(index / 3) * 230 },
-    data: { service },
-  })), [resource])
-  const edges = useMemo(() => resource.status !== 'ready' ? [] : toFlowEdges(resource.data.edges), [resource])
+  const nodes = useMemo<FlowNode[]>(() => {
+    if (resource.status !== 'ready') return []
+    const visible = resource.data.nodes.filter(isSupervisedNode)
+    return visible.map((service, index) => ({
+      id: service.id,
+      type: 'serviceNode',
+      position: { x: (index % 3) * 300, y: Math.floor(index / 3) * 230 },
+      data: { service },
+    }))
+  }, [resource])
+  const edges = useMemo(() => {
+    if (resource.status !== 'ready') return []
+    const visibleIds = new Set(resource.data.nodes.filter(isSupervisedNode).map((n) => n.id))
+    return toFlowEdges(
+      resource.data.edges.filter((edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target)),
+    )
+  }, [resource])
 
   return (
     <div className="page-stack">
@@ -389,12 +594,17 @@ export function ServicesPage() {
       ) : (
         <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<OverviewSkeleton label="Cargando servicios…" />}>
           {(topology) => {
-            const overallState = deriveOverallServiceState(topology.nodes)
+            const supervisedNodes = topology.nodes.filter(isSupervisedNode)
+            const supervisedIds = new Set(supervisedNodes.map((n) => n.id))
+            const supervisedEdges = topology.edges.filter(
+              (edge) => supervisedIds.has(edge.source) && supervisedIds.has(edge.target),
+            )
+            const overallState = deriveOverallServiceState(supervisedNodes)
             const statusInfo = getTrafficState(overallState)
-            const selected = topology.nodes.find((item) => item.id === selectedId) ?? topology.nodes[0] ?? null
-            const healthyCount = topology.nodes.filter((item) => item.state === 'UP').length
-            const degradedCount = topology.nodes.filter((item) => item.state === 'DEGRADED').length
-            const downCount = topology.nodes.filter((item) => item.state === 'DOWN').length
+            const selected = supervisedNodes.find((item) => item.id === selectedId) ?? supervisedNodes[0] ?? null
+            const healthyCount = supervisedNodes.filter((item) => item.state === 'UP').length
+            const degradedCount = supervisedNodes.filter((item) => item.state === 'DEGRADED').length
+            const downCount = supervisedNodes.filter((item) => item.state === 'DOWN').length
 
             return (
               <>
@@ -459,45 +669,7 @@ export function ServicesPage() {
                   </div>
                 </div>
 
-                {activity && (
-                  <section
-                    className={`detail-card service-activity-card phase-${activity.phase}`}
-                    role={activity.phase === 'error' ? 'alert' : 'status'}
-                    aria-live="polite"
-                  >
-                    <div className="matched-rule-header">
-                      <div className="health-card-top">
-                        <span className={`status-traffic-pill service-node-pill tone-${
-                          activity.phase === 'done' ? 'green'
-                            : activity.phase === 'error' ? 'red'
-                              : activity.phase === 'warning' ? 'amber' : 'gray'
-                        }`}>
-                          <i className="traffic-dot" aria-hidden="true" />
-                          <span>{actionVerbLabel(activity.action)} {activity.serviceName}</span>
-                        </span>
-                        <strong>{activity.summary}</strong>
-                      </div>
-                      <button
-                        type="button"
-                        className="button button-secondary service-activity-close"
-                        onClick={() => setActivity(null)}
-                      >
-                        Cerrar
-                      </button>
-                    </div>
-                    <p className="settings-helper">{activity.hint}</p>
-                    <ul className="service-activity-steps">
-                      {activity.steps.map((step, idx) => (
-                        <li key={`${step.at}-${idx}`}>
-                          <time>{step.at}</time>
-                          <span>{step.text}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-
-                {topology.nodes.length === 0 ? (
+                {supervisedNodes.length === 0 ? (
                   <EmptyState>No hay servicios observados. La ausencia de datos no significa que estén saludables.</EmptyState>
                 ) : sectionLoading ? (
                   section === 'topology' ? (
@@ -509,8 +681,8 @@ export function ServicesPage() {
                   <div key={section} className="section-fade-in">
                     {section === 'summary' && (() => {
                       const filteredNodes = stateFilter === 'ALL'
-                        ? topology.nodes
-                        : topology.nodes.filter((item) => item.state === stateFilter)
+                        ? supervisedNodes
+                        : supervisedNodes.filter((item) => item.state === stateFilter)
                       const toggleFilter = (next: ServiceStateFilter) => {
                         setStateFilter((current) => (current === next && next !== 'ALL' ? 'ALL' : next))
                       }
@@ -520,7 +692,7 @@ export function ServicesPage() {
                             <div className="metric-grid services-kpi-grid">
                               <ServiceSummaryKpi
                                 label="Total observados"
-                                value={topology.nodes.length}
+                                value={supervisedNodes.length}
                                 icon="server"
                                 tone="accent"
                                 active={stateFilter === 'ALL'}
@@ -565,53 +737,101 @@ export function ServicesPage() {
                                       : service.state === 'DEGRADED' ? 'orange'
                                         : service.state === 'DOWN' ? 'red'
                                           : 'indigo'
-                                  return (
-                                    <article key={service.id} className={`metric-card health-card health-tone-${tone} service-health-card`}>
-                                      <div className="service-health-head">
-                                        <div className="health-card-top">
-                                          <span className="health-icon-badge" aria-hidden="true">
-                                            <SfIcon name="server" size={15} />
-                                          </span>
-                                          <div>
-                                            <p>{service.name}</p>
-                                            <small className="service-kind-caption">{kindLabel(service.kind)}</small>
+                                      const activeCardTab: ServiceCardTab = cardTabs[service.id] ?? 'metrics'
+                                      return (
+                                        <article key={service.id} className={`metric-card health-card health-tone-${tone} service-health-card`}>
+                                          <div className="service-health-head">
+                                            <div className="health-card-top">
+                                              <span className="health-icon-badge" aria-hidden="true">
+                                                <SfIcon name="server" size={15} />
+                                              </span>
+                                              <div>
+                                                <p>{service.name}</p>
+                                                <small className="service-kind-caption">{kindLabel(service.kind)}</small>
+                                              </div>
+                                            </div>
+                                            <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
+                                              <i className="traffic-dot" aria-hidden="true" />
+                                              <span>{traffic.label}</span>
+                                            </span>
                                           </div>
-                                        </div>
-                                        <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
-                                          <i className="traffic-dot" aria-hidden="true" />
-                                          <span>{traffic.label}</span>
-                                        </span>
-                                      </div>
 
-                                      <ServiceStackBadges info={runtimeMap[service.id]} />
+                                          <div className="service-card-tabs" role="tablist" aria-label={`Secciones de ${service.name}`}>
+                                            <button
+                                              type="button"
+                                              role="tab"
+                                              aria-selected={activeCardTab === 'metrics'}
+                                              className={`service-card-tab${activeCardTab === 'metrics' ? ' is-active' : ''}`}
+                                              onClick={() => setCardTabs((prev) => ({ ...prev, [service.id]: 'metrics' }))}
+                                            >
+                                              Métricas
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="tab"
+                                              aria-selected={activeCardTab === 'tech'}
+                                              className={`service-card-tab${activeCardTab === 'tech' ? ' is-active' : ''}`}
+                                              onClick={() => setCardTabs((prev) => ({ ...prev, [service.id]: 'tech' }))}
+                                            >
+                                              Tecnologías
+                                            </button>
+                                          </div>
 
-                                      <dl className="service-health-metrics">
-                                        <div>
-                                          <dt>Solicitudes</dt>
-                                          <dd>{service.requestsPerSecond === null ? 'Desconocido' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
-                                        </div>
-                                        <div>
-                                          <dt>Latencia p95</dt>
-                                          <dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
-                                        </div>
-                                        <div>
-                                          <dt>Errores 5xx</dt>
-                                          <dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
-                                        </div>
-                                        <div>
-                                          <dt>RAM</dt>
-                                          <dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
-                                        </div>
-                                      </dl>
+                                          {activeCardTab === 'metrics' ? (
+                                            <dl className="service-health-metrics">
+                                              <div className="service-metric-tile">
+                                                <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                  <SfIcon name="waveform" size={14} className="service-metric-icon" />
+                                                </span>
+                                                <div>
+                                                  <dt>Solicitudes</dt>
+                                                  <dd>{service.requestsPerSecond === null ? 'Desconocido' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
+                                                </div>
+                                              </div>
+                                              <div className="service-metric-tile">
+                                                <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                  <SfIcon name="clock" size={14} className="service-metric-icon" />
+                                                </span>
+                                                <div>
+                                                  <dt>Latencia p95</dt>
+                                                  <dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
+                                                </div>
+                                              </div>
+                                              <div className="service-metric-tile">
+                                                <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                  <SfIcon name="exclamation" size={14} className="service-metric-icon is-error" />
+                                                </span>
+                                                <div>
+                                                  <dt>Errores 5xx</dt>
+                                                  <dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
+                                                </div>
+                                              </div>
+                                              <div className="service-metric-tile">
+                                                <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                  <SfIcon name="memory" size={14} className="service-metric-icon" />
+                                                </span>
+                                                <div>
+                                                  <dt>RAM</dt>
+                                                  <dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
+                                                </div>
+                                              </div>
+                                            </dl>
+                                          ) : (
+                                            <ServiceStackBadges info={runtimeMap[service.id]} detailed />
+                                          )}
 
-                                      <ServiceLifecycleControls
-                                        service={service}
-                                        isAdmin={isAdmin}
-                                        busyKey={busyActionKey}
-                                        onAction={(svc, act) => void handleServiceAction(svc, act)}
-                                      />
-                                    </article>
-                                  )
+                                          <ServiceLifecycleControls
+                                            service={service}
+                                            isAdmin={isAdmin}
+                                            busyKey={busyActionKey}
+                                            onAction={(svc, act) => void handleServiceAction(svc, act)}
+                                          />
+                                          <ServiceInlineActivity
+                                            activity={activities[service.id]}
+                                            onClose={() => dismissActivity(service.id)}
+                                          />
+                                        </article>
+                                      )
                                 })}
                               </div>
                             )}
@@ -655,16 +875,20 @@ export function ServicesPage() {
                                 <p>ID <code>{selected.id}</code></p>
                                 <ServiceStackBadges info={runtimeMap[selected.id]} />
                                 <dl className="service-health-metrics service-detail-metrics">
-                                  <div><dt>CPU</dt><dd>{selected.processCpuUsageRatio === null ? 'Desconocido' : `${(selected.processCpuUsageRatio * 100).toFixed(1)}%`}</dd></div>
-                                  <div><dt>RAM</dt><dd>{selected.systemMemoryUsageRatio === null ? 'Desconocido' : `${(selected.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd></div>
-                                  <div><dt>Heap JVM</dt><dd>{selected.jvmHeapUsageRatio === null ? 'Desconocido' : `${(selected.jvmHeapUsageRatio * 100).toFixed(1)}%`}</dd></div>
-                                  <div><dt>Latencia p95</dt><dd>{selected.httpP95Milliseconds === null ? 'Desconocido' : `${selected.httpP95Milliseconds.toFixed(1)} ms`}</dd></div>
+                                  <div><dt><SfIcon name="cpu" size={13} className="service-metric-icon" /> CPU</dt><dd>{selected.processCpuUsageRatio === null ? 'Desconocido' : `${(selected.processCpuUsageRatio * 100).toFixed(1)}%`}</dd></div>
+                                  <div><dt><SfIcon name="memory" size={13} className="service-metric-icon" /> RAM</dt><dd>{selected.systemMemoryUsageRatio === null ? 'Desconocido' : `${(selected.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd></div>
+                                  <div><dt><SfIcon name="server" size={13} className="service-metric-icon" /> Heap JVM</dt><dd>{selected.jvmHeapUsageRatio === null ? 'Desconocido' : `${(selected.jvmHeapUsageRatio * 100).toFixed(1)}%`}</dd></div>
+                                  <div><dt><SfIcon name="clock" size={13} className="service-metric-icon" /> Latencia p95</dt><dd>{selected.httpP95Milliseconds === null ? 'Desconocido' : `${selected.httpP95Milliseconds.toFixed(1)} ms`}</dd></div>
                                 </dl>
                                 <ServiceLifecycleControls
                                   service={selected}
                                   isAdmin={isAdmin}
                                   busyKey={busyActionKey}
                                   onAction={(svc, act) => void handleServiceAction(svc, act)}
+                                />
+                                <ServiceInlineActivity
+                                  activity={activities[selected.id]}
+                                  onClose={() => dismissActivity(selected.id)}
                                 />
                               </>
                             )
@@ -693,11 +917,15 @@ export function ServicesPage() {
                               busyKey={busyActionKey}
                               onAction={(svc, act) => void handleServiceAction(svc, act)}
                             />
+                            <ServiceInlineActivity
+                              activity={activities[selected.id]}
+                              onClose={() => dismissActivity(selected.id)}
+                            />
                           </section>
                         )}
                         <TopologyTextAlternative
-                          nodes={topology.nodes}
-                          edges={topology.edges}
+                          nodes={supervisedNodes}
+                          edges={supervisedEdges}
                           selectedId={selected?.id ?? null}
                           onSelect={(node) => setSelectedId(node.id)}
                         />
