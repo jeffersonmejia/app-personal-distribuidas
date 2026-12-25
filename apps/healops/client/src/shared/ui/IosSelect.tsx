@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { SfIcon, type SfIconName } from './SfIcon'
 
 export interface IosSelectOption<T extends string = string> {
   value: T
   label: string
   hint?: string
+  leading?: ReactNode
 }
 
 export function IosSelect<T extends string = string>({
@@ -50,7 +51,7 @@ export function IosSelect<T extends string = string>({
   const selected = options.find((opt) => opt.value === value) ?? options[0]
 
   return (
-    <div className={`ios-select-wrap${fullWidth ? ' is-full' : ''}`} ref={wrapRef}>
+    <div className={`ios-select-wrap${fullWidth ? ' is-full' : ''}${open ? ' is-open' : ''}`} ref={wrapRef}>
       <button
         id={id}
         type="button"
@@ -61,7 +62,11 @@ export function IosSelect<T extends string = string>({
         disabled={disabled}
         onClick={() => { if (!disabled) setOpen((current) => !current) }}
       >
-        {icon && <SfIcon name={icon} size={14} className="navbar-app-icon" />}
+        {selected?.leading ? (
+          <span className="ios-select-leading" aria-hidden="true">{selected.leading}</span>
+        ) : (
+          icon && <SfIcon name={icon} size={14} className="navbar-app-icon" />
+        )}
         <span className="ios-select-label">{selected?.label ?? value}</span>
         <SfIcon name="chevronUpDown" size={13} className="ios-app-chevron" />
       </button>
@@ -86,6 +91,9 @@ export function IosSelect<T extends string = string>({
                   <span className="ios-app-menu-check" aria-hidden="true">
                     {isSelected && <SfIcon name="checkmark" size={14} />}
                   </span>
+                  {opt.leading && (
+                    <span className="ios-select-leading" aria-hidden="true">{opt.leading}</span>
+                  )}
                   <span className="ios-app-menu-copy">
                     <strong>{opt.label}</strong>
                     {opt.hint && <small>{opt.hint}</small>}

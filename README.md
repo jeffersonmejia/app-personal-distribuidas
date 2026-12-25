@@ -95,7 +95,6 @@ flowchart LR
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | `apps/healops/server/` | HealOps API and services in Rust. |
 | <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | `apps/healops/client/` | HealOps web interface in React. |
 | <img src="https://api.iconify.design/lucide/file-text.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/contracts/` | Shared HealOps contracts, including OpenAPI and events. |
-| <img src="https://api.iconify.design/lucide/archive.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/legacy/` | Previous Spring backend retained as a reference. |
 | <img src="https://api.iconify.design/lucide/lock.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/auth/` | Microservices identity service (Quarkus). |
 | <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/products/` | Products service (Spring Boot). |
 | <img src="https://api.iconify.design/lucide/receipt.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/orders/` | Orders service (Spring Boot). |

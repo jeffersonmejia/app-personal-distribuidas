@@ -164,34 +164,34 @@ async fn list_rules(
 ) -> Response {
     let correlation_id = correlation_id(&headers);
     let mut catalog = default_rule_catalog();
-    if let Some(pool) = &state.pool {
-        if let Ok(client) = pool.get().await {
-            if let Ok(rows) = client
-                .query(
-                    "SELECT id, name, category, description, severity, enabled, condition_summary, eligible_for_decision
-                     FROM aiops.custom_rules
-                     ORDER BY created_at DESC",
-                    &[],
-                )
-                .await
-            {
-                let mut custom_items: Vec<RuleDefinition> = rows
-                    .into_iter()
-                    .map(|row| RuleDefinition {
-                        id: row.get(0),
-                        name: row.get(1),
-                        category: category_from_db(row.get::<_, String>(2).as_str()),
-                        description: row.get(3),
-                        severity: severity_from_db(row.get::<_, String>(4).as_str()),
-                        enabled: row.get(5),
-                        condition_summary: row.get(6),
-                        eligible_for_decision: row.get(7),
-                    })
-                    .collect();
-                custom_items.extend(catalog.items);
-                catalog = RuleCatalog { items: custom_items };
-            }
-        }
+    if let Some(pool) = &state.pool
+        && let Ok(client) = pool.get().await
+        && let Ok(rows) = client
+            .query(
+                "SELECT id, name, category, description, severity, enabled, condition_summary, eligible_for_decision
+                 FROM aiops.custom_rules
+                 ORDER BY created_at DESC",
+                &[],
+            )
+            .await
+    {
+        let mut custom_items: Vec<RuleDefinition> = rows
+            .into_iter()
+            .map(|row| RuleDefinition {
+                id: row.get(0),
+                name: row.get(1),
+                category: category_from_db(row.get::<_, String>(2).as_str()),
+                description: row.get(3),
+                severity: severity_from_db(row.get::<_, String>(4).as_str()),
+                enabled: row.get(5),
+                condition_summary: row.get(6),
+                eligible_for_decision: row.get(7),
+            })
+            .collect();
+        custom_items.extend(catalog.items);
+        catalog = RuleCatalog {
+            items: custom_items,
+        };
     }
     json_response(StatusCode::OK, catalog, correlation_id)
 }
@@ -224,7 +224,10 @@ async fn create_rule(
         || condition_summary.is_empty()
         || condition_summary.chars().count() > 240
     {
-        return Err(ApiError::bad_request("INVALID_RULE_DEFINITION", correlation_id));
+        return Err(ApiError::bad_request(
+            "INVALID_RULE_DEFINITION",
+            correlation_id,
+        ));
     }
     let pool = state
         .pool

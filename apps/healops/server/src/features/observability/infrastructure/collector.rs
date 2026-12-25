@@ -19,8 +19,8 @@ use crate::features::observability::{
 };
 
 use super::prometheus::{
-    InstantMetric, LatencyQuantile, PrometheusEndpoint, PrometheusOperation, RangeAggregation,
-    RangeMetric, RangeWindow,
+    InstantMetric, LatencyQuantile, PrometheusAuth, PrometheusEndpoint, PrometheusOperation,
+    RangeAggregation, RangeMetric, RangeWindow,
 };
 
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
@@ -204,10 +204,18 @@ impl PrometheusHttpAdapter {
             return Err(PrometheusHttpError::InvalidConfig);
         }
 
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .connect_timeout(config.connect_timeout)
             .timeout(config.request_timeout)
-            .redirect(reqwest::redirect::Policy::none())
+            .redirect(reqwest::redirect::Policy::none());
+        if let Some(ca_path) = endpoint.ca_cert_file() {
+            let pem =
+                std::fs::read(ca_path).map_err(|_| PrometheusHttpError::ClientConfiguration)?;
+            let cert = reqwest::Certificate::from_pem(&pem)
+                .map_err(|_| PrometheusHttpError::ClientConfiguration)?;
+            builder = builder.add_root_certificate(cert);
+        }
+        let client = builder
             .build()
             .map_err(|_| PrometheusHttpError::ClientConfiguration)?;
 
@@ -680,10 +688,18 @@ impl PrometheusHttpAdapter {
     }
 
     async fn send(&self, operation: PrometheusOperation) -> Result<Vec<u8>, PrometheusHttpError> {
-        let response = self
+        let mut req = self
             .client
             .get(self.endpoint.url_for(&operation))
-            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::ACCEPT, "application/json");
+        req = match self.endpoint.auth() {
+            PrometheusAuth::None => req,
+            PrometheusAuth::Bearer(token) => req.bearer_auth(token),
+            PrometheusAuth::Basic { username, password } => {
+                req.basic_auth(username, Some(password))
+            }
+        };
+        let response = req
             .send()
             .await
             .map_err(|_| PrometheusHttpError::RequestFailed)?;

@@ -195,7 +195,10 @@ async fn update_application_refresh_interval(
     let Json(request) =
         body.map_err(|_| ApiError::bad_request("INVALID_REQUEST", correlation_id))?;
     if !(1..=3600).contains(&request.scrape_interval_seconds) {
-        return Err(ApiError::bad_request("INVALID_SCRAPE_INTERVAL", correlation_id));
+        return Err(ApiError::bad_request(
+            "INVALID_SCRAPE_INTERVAL",
+            correlation_id,
+        ));
     }
     let updated = state
         .repository

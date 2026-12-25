@@ -124,14 +124,14 @@ export function attachLiquidSliders(root: HTMLElement): () => void {
     attributeFilter: ['class', 'aria-selected', 'aria-pressed', 'aria-current'],
   })
 
-  const resizeObserver = new ResizeObserver(scheduleSync)
-  resizeObserver.observe(root)
+  const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null
+  resizeObserver?.observe(root)
   window.addEventListener('resize', scheduleSync)
 
   return () => {
     if (rafId) window.cancelAnimationFrame(rafId)
     mutationObserver.disconnect()
-    resizeObserver.disconnect()
+    resizeObserver?.disconnect()
     window.removeEventListener('resize', scheduleSync)
     for (const [, entry] of tracked.entries()) {
       if (entry.glideTimer !== null) window.clearTimeout(entry.glideTimer)

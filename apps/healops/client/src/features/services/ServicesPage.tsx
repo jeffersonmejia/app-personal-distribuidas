@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, Controls, Handle, Position, ReactFlow, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { executeServiceAction, getServicesRuntimeInfo, getTopology, loadCsrfToken } from '../../shared/api/client'
+import { executeServiceAction, getServicesRuntimeInfo, getTopology, loadCsrfToken, probeService } from '../../shared/api/client'
 import type { ObservationState, ServiceLifecycleAction, ServiceNode, ServiceRuntimeInfo } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, getApiErrorMessage, ResourceMessage } from '../../shared/ui/ResourceMessage'
+import { IosSelect } from '../../shared/ui/IosSelect'
 import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, OverviewSkeleton, ServicesTopologySkeleton } from '../../shared/ui/Skeleton'
@@ -30,13 +31,11 @@ function isSupervisedNode(node: ServiceNode): boolean {
 }
 
 const TRAFFIC_LIGHT_STATES = [
-  { key: 'UP', tone: 'green', label: 'Saludables', hint: 'Operación normal con métricas recientes dentro de los umbrales.' },
-  { key: 'DEGRADED', tone: 'amber', label: 'Degradados', hint: 'Respuesta lenta o fallos parciales por encima del umbral.' },
-  { key: 'DOWN', tone: 'red', label: 'Caídos', hint: 'Servicios críticos sin respuesta en el monitoreo en vivo.' },
-  { key: 'UNKNOWN', tone: 'gray', label: 'Sin señal', hint: 'Nodos sin métricas HTTP recientes o bases de datos sin exportador directo.' },
+  { key: 'UP', tone: 'green', label: 'Saludables' },
+  { key: 'DEGRADED', tone: 'amber', label: 'Degradados' },
+  { key: 'DOWN', tone: 'red', label: 'Caídos' },
+  { key: 'UNKNOWN', tone: 'gray', label: 'Sin señal' },
 ] as const
-
-const ALL_SERVICES_HINT = 'Mostrando todos los nodos observados de la aplicación.'
 
 function getTrafficState(state: ObservationState) {
   return TRAFFIC_LIGHT_STATES.find((item) => item.key === state) ?? TRAFFIC_LIGHT_STATES[3]
@@ -54,41 +53,6 @@ function kindLabel(kind: ServiceNode['kind']): string {
   if (kind === 'DATABASE') return 'Base de datos'
   if (kind === 'APPLICATION') return 'Aplicación'
   return 'Microservicio'
-}
-
-function ServiceSummaryKpi({
-  label,
-  value,
-  icon,
-  tone,
-  active,
-  onClick,
-}: {
-  label: string
-  value: number
-  icon: SfIconName
-  tone: HealthTone
-  active: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`metric-card health-card health-tone-${tone} kpi-filter-card${active ? ' is-selected' : ''}`}
-    >
-      <div className="health-card-top">
-        <span className="health-icon-badge" aria-hidden="true">
-          <SfIcon name={icon} size={15} />
-        </span>
-        <p>{label}</p>
-      </div>
-      <strong className="health-value">
-        <span>{value}</span>
-      </strong>
-    </button>
-  )
 }
 
 export function ServiceNodeCard({ data, selected }: NodeProps<FlowNode>) {
@@ -273,17 +237,20 @@ function ServiceLifecycleControls({
   isAdmin,
   busyKey,
   onAction,
+  onProbe,
 }: {
   service: ServiceNode
   isAdmin: boolean
   busyKey: string | null
   onAction: (service: ServiceNode, action: ServiceLifecycleAction) => void
+  onProbe: (service: ServiceNode) => void
 }) {
   const isBusy = busyKey?.startsWith(`${service.id}:`) ?? false
-  const actions: Array<{ action: ServiceLifecycleAction; label: string; icon: SfIconName; toneClass: string }> = [
-    { action: 'START', label: 'Levantar', icon: 'play', toneClass: 'svc-action-start' },
-    { action: 'RESTART', label: 'Reiniciar', icon: 'refresh', toneClass: 'svc-action-restart' },
-    { action: 'STOP', label: 'Apagar', icon: 'power', toneClass: 'svc-action-stop' },
+  const isProbing = busyKey === `${service.id}:PROBE`
+  const actions: Array<{ action: ServiceLifecycleAction; label: string; busyWord: string; icon: SfIconName; toneClass: string }> = [
+    { action: 'START', label: 'Levantar', busyWord: 'Iniciando…', icon: 'play', toneClass: 'svc-action-start service-action-start' },
+    { action: 'RESTART', label: 'Reiniciar', busyWord: 'Reiniciando…', icon: 'refresh', toneClass: 'svc-action-restart service-action-restart' },
+    { action: 'STOP', label: 'Apagar', busyWord: 'Apagando…', icon: 'power', toneClass: 'svc-action-stop service-action-stop' },
   ]
 
   return (
@@ -301,9 +268,21 @@ function ServiceLifecycleControls({
             onClick={() => onAction(service, item.action)}
           >
             <SfIcon name={item.icon} size={15} className={currentBusy && item.icon === 'refresh' ? 'icon-spin' : undefined} />
+            <span className="service-action-live-label" aria-hidden={!currentBusy}>{item.busyWord}</span>
           </button>
         )
       })}
+      <button
+        type="button"
+        className={`service-action-btn service-action-icon-btn service-action-probe${isProbing ? ' is-busy' : ''}`}
+        disabled={isBusy}
+        aria-label={`Probar conexión de ${service.name}`}
+        title={`Probar conexión real de ${service.name}`}
+        onClick={() => onProbe(service)}
+      >
+        <SfIcon name="waveform" size={15} />
+        <span className="service-action-live-label" aria-hidden={!isProbing}>Probando…</span>
+      </button>
     </div>
   )
 }
@@ -607,6 +586,82 @@ export function ServicesPage() {
     }
   }
 
+  const handleServiceProbe = async (service: ServiceNode) => {
+    if (!session || busyActionKey) return
+    const startedAtMs = Date.now()
+    setBusyActionKey(`${service.id}:PROBE`)
+    setActivities((prev) => ({
+      ...prev,
+      [service.id]: {
+        serviceId: service.id,
+        serviceName: service.name,
+        action: 'START',
+        phase: 'verifying',
+        summary: `Probando conexión real con ${service.name}…`,
+        hint: 'Ejecutando sondeo real desde el backend…',
+        startedAtMs,
+        steps: [{ at: nowTimeLabel(), text: `Enviando sondeo real a ${service.id}…` }],
+      },
+    }))
+    try {
+      const csrf = await loadCsrfToken()
+      const res = await probeService(session.accessToken, csrf, service.id)
+      const remainingMs = Math.max(0, 700 - (Date.now() - startedAtMs))
+      if (remainingMs > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, remainingMs))
+      }
+      setActivities((prev) => {
+        const current = prev[service.id]
+        return {
+          ...prev,
+          [service.id]: {
+            serviceId: service.id,
+            serviceName: service.name,
+            action: 'START',
+            phase: res.reachable ? 'done' : 'error',
+            summary: res.reachable
+              ? `Responde correctamente: ${res.message}`
+              : `Sin respuesta: ${res.message}`,
+            hint: `${res.protocol} ${res.target}`,
+            startedAtMs: current?.startedAtMs ?? startedAtMs,
+            steps: [
+              ...(current?.steps ?? []),
+              { at: nowTimeLabel(), text: `${res.protocol} ${res.target} — ${res.message}` },
+            ],
+          },
+        }
+      })
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `svc-probe-${service.id}-${Date.now()}`,
+          tone: res.reachable ? 'green' : 'red',
+          icon: res.reachable ? 'checkmarkCircle' : 'exclamation',
+          title: `${service.name}: ${res.reachable ? 'en línea' : 'sin respuesta'}`,
+          detail: res.message,
+          route: '/services',
+        },
+      }))
+      resource.reload()
+    } catch (error) {
+      const errText = getApiErrorMessage(error)
+      setActivities((prev) => ({
+        ...prev,
+        [service.id]: {
+          serviceId: service.id,
+          serviceName: service.name,
+          action: 'START',
+          phase: 'error',
+          summary: `Error al probar ${service.name}: ${errText}`,
+          hint: 'Verifica que el backend esté en línea e intenta nuevamente.',
+          startedAtMs,
+          steps: [{ at: nowTimeLabel(), text: `Error: ${errText}` }],
+        },
+      }))
+    } finally {
+      setBusyActionKey(null)
+    }
+  }
+
   const nodes = useMemo<FlowNode[]>(() => {
     if (resource.status !== 'ready') return []
     const visible = resource.data.nodes.filter(isSupervisedNode)
@@ -630,7 +685,7 @@ export function ServicesPage() {
       <div className="page-heading">
         <div>
           <h2>Servicios</h2>
-          <p>Estado, topología y dependencias observadas en vivo.</p>
+          <p>Estado, topología y dependencias observadas.</p>
         </div>
       </div>
 
@@ -645,19 +700,39 @@ export function ServicesPage() {
               (edge) => supervisedIds.has(edge.source) && supervisedIds.has(edge.target),
             )
             const selected = supervisedNodes.find((item) => item.id === selectedId) ?? supervisedNodes[0] ?? null
-            const healthyCount = supervisedNodes.filter((item) => item.state === 'UP').length
-            const degradedCount = supervisedNodes.filter((item) => item.state === 'DEGRADED').length
-            const downCount = supervisedNodes.filter((item) => item.state === 'DOWN').length
-            const unknownCount = supervisedNodes.filter((item) => item.state === 'UNKNOWN').length
+            const hasApps = supervisedNodes.some((item) => item.kind === 'APPLICATION')
+            const svcCount = supervisedNodes.filter((item) => item.kind === 'SERVICE').length
+            const dbCount = supervisedNodes.filter((item) => item.kind === 'DATABASE').length
+            const appCount = supervisedNodes.filter((item) => item.kind === 'APPLICATION').length
+            const kindFiltered = kindFilter === 'ALL'
+              ? supervisedNodes
+              : supervisedNodes.filter((item) => item.kind === kindFilter)
             const countByState: Record<ObservationState, number> = {
-              UP: healthyCount,
-              DEGRADED: degradedCount,
-              DOWN: downCount,
-              UNKNOWN: unknownCount,
+              UP: kindFiltered.filter((item) => item.state === 'UP').length,
+              DEGRADED: kindFiltered.filter((item) => item.state === 'DEGRADED').length,
+              DOWN: kindFiltered.filter((item) => item.state === 'DOWN').length,
+              UNKNOWN: kindFiltered.filter((item) => item.state === 'UNKNOWN').length,
             }
-            const activeLegendHint = stateFilter === 'ALL'
-              ? ALL_SERVICES_HINT
-              : (TRAFFIC_LIGHT_STATES.find((item) => item.key === stateFilter)?.hint ?? ALL_SERVICES_HINT)
+            const kindOptions: Array<{ value: ServiceKindFilter; label: string }> = [
+              { value: 'ALL', label: `Todos (${supervisedNodes.length})` },
+              { value: 'SERVICE', label: `Microservicios (${svcCount})` },
+              { value: 'DATABASE', label: `Bases de datos (${dbCount})` },
+              ...(hasApps ? [{ value: 'APPLICATION' as const, label: `Aplicaciones (${appCount})` }] : []),
+            ]
+            const stateOptions = [
+              {
+                value: 'ALL' as const,
+                label: `Todos (${kindFiltered.length})`,
+                leading: <i className="traffic-dot tone-accent" aria-hidden="true" />,
+              },
+              ...TRAFFIC_LIGHT_STATES
+                .filter((item) => countByState[item.key] > 0 || stateFilter === item.key)
+                .map((item) => ({
+                  value: item.key,
+                  label: `${item.label} (${countByState[item.key]})`,
+                  leading: <i className={`traffic-dot tone-${item.tone}`} aria-hidden="true" />,
+                })),
+            ]
 
             return (
               <>
@@ -692,47 +767,30 @@ export function ServicesPage() {
                     </button>
                   </div>
 
-                  <div className="overview-inline-status" aria-label="Filtro de estado y actualización">
-                    <div className="services-traffic-legend" role="group" aria-label="Filtrar servicios por estado">
-                      <button
-                        type="button"
-                        aria-pressed={stateFilter === 'ALL'}
-                        className={`services-traffic-legend-btn${stateFilter === 'ALL' ? ' is-active tone-accent' : ''}`}
-                        title={ALL_SERVICES_HINT}
-                        onClick={() => {
-                          setStateFilter('ALL')
-                          if (section !== 'summary') selectSection('summary')
-                        }}
-                      >
-                        <span>Todos({supervisedNodes.length})</span>
-                      </button>
-                      {TRAFFIC_LIGHT_STATES.map((item) => {
-                        const isSelected = stateFilter === item.key
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            aria-pressed={isSelected}
-                            className={`services-traffic-legend-btn${isSelected ? ` is-active tone-${item.tone}` : ''}`}
-                            title={item.hint}
-                            onClick={() => {
-                              setStateFilter((current) => (current === item.key ? 'ALL' : item.key))
-                              if (section !== 'summary') selectSection('summary')
-                            }}
-                          >
-                            <i className={`traffic-dot tone-${item.tone}`} aria-hidden="true" />
-                            <span>{item.label}({countByState[item.key]})</span>
-                          </button>
-                        )
-                      })}
-                    </div>
+                  <div className="overview-inline-status" aria-label="Filtros anidados y actualización">
+                    {section === 'summary' && (
+                      <>
+                        <IosSelect
+                          ariaLabel="Categoría de servicio"
+                          icon="sliders"
+                          value={kindFilter}
+                          options={kindOptions}
+                          onChange={(nextKind) => {
+                            setKindFilter(nextKind)
+                            setStateFilter('ALL')
+                          }}
+                        />
+                        <IosSelect
+                          ariaLabel="Estado del servicio"
+                          value={stateFilter}
+                          options={stateOptions}
+                          onChange={(nextState) => setStateFilter(nextState)}
+                        />
+                      </>
+                    )}
                     <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
                   </div>
                 </div>
-
-                <p className="services-legend-caption">
-                  {activeLegendHint}
-                </p>
 
                 {supervisedNodes.length === 0 ? (
                   <EmptyState>No hay servicios observados. La ausencia de datos no significa que estén saludables.</EmptyState>
@@ -745,61 +803,11 @@ export function ServicesPage() {
                 ) : (
                   <div key={section} className="section-fade-in">
                     {section === 'summary' && (() => {
-                      const hasApps = supervisedNodes.some((item) => item.kind === 'APPLICATION')
-                      const kindFiltered = kindFilter === 'ALL'
-                        ? supervisedNodes
-                        : supervisedNodes.filter((item) => item.kind === kindFilter)
                       const filteredNodes = stateFilter === 'ALL'
                         ? kindFiltered
                         : kindFiltered.filter((item) => item.state === stateFilter)
-                      const svcCount = supervisedNodes.filter((item) => item.kind === 'SERVICE').length
-                      const dbCount = supervisedNodes.filter((item) => item.kind === 'DATABASE').length
-                      const appCount = supervisedNodes.filter((item) => item.kind === 'APPLICATION').length
                       return (
                         <>
-                          <div className="overview-toolbar">
-                            <div className="ios-segmented-control" role="tablist" aria-label="Filtrar por tipo de servicio">
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={kindFilter === 'ALL'}
-                                className={`ios-segment${kindFilter === 'ALL' ? ' is-active' : ''}`}
-                                onClick={() => setKindFilter('ALL')}
-                              >
-                                Todos ({supervisedNodes.length})
-                              </button>
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={kindFilter === 'SERVICE'}
-                                className={`ios-segment${kindFilter === 'SERVICE' ? ' is-active' : ''}`}
-                                onClick={() => setKindFilter('SERVICE')}
-                              >
-                                Microservicios ({svcCount})
-                              </button>
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={kindFilter === 'DATABASE'}
-                                className={`ios-segment${kindFilter === 'DATABASE' ? ' is-active' : ''}`}
-                                onClick={() => setKindFilter('DATABASE')}
-                              >
-                                Bases de datos ({dbCount})
-                              </button>
-                              {hasApps && (
-                                <button
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={kindFilter === 'APPLICATION'}
-                                  className={`ios-segment${kindFilter === 'APPLICATION' ? ' is-active' : ''}`}
-                                  onClick={() => setKindFilter('APPLICATION')}
-                                >
-                                  Aplicaciones ({appCount})
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
                           <section className="health-section" aria-label="Servicios monitoreados">
                             {filteredNodes.length === 0 ? (
                               <EmptyState>No hay elementos que coincidan con los filtros seleccionados.</EmptyState>
@@ -942,6 +950,7 @@ export function ServicesPage() {
                                             isAdmin={isAdmin}
                                             busyKey={busyActionKey}
                                             onAction={(svc, act) => void handleServiceAction(svc, act)}
+                                            onProbe={(svc) => void handleServiceProbe(svc)}
                                           />
                                           <ServiceInlineActivity
                                             activity={activities[service.id]}
@@ -1002,6 +1011,7 @@ export function ServicesPage() {
                                   isAdmin={isAdmin}
                                   busyKey={busyActionKey}
                                   onAction={(svc, act) => void handleServiceAction(svc, act)}
+                                  onProbe={(svc) => void handleServiceProbe(svc)}
                                 />
                                 <ServiceInlineActivity
                                   activity={activities[selected.id]}
@@ -1033,6 +1043,7 @@ export function ServicesPage() {
                               isAdmin={isAdmin}
                               busyKey={busyActionKey}
                               onAction={(svc, act) => void handleServiceAction(svc, act)}
+                              onProbe={(svc) => void handleServiceProbe(svc)}
                             />
                             <ServiceInlineActivity
                               activity={activities[selected.id]}

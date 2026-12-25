@@ -251,8 +251,8 @@ impl AuthHttpApi for AuthApplicationHttpAdapter {
         user_id: Uuid,
         current_refresh_token: Option<&str>,
     ) -> Result<Vec<ActiveSessionRecord>, AuthError> {
-        let current_hash = current_refresh_token
-            .and_then(|raw| self.dependencies.refresh_values.hash(raw).ok());
+        let current_hash =
+            current_refresh_token.and_then(|raw| self.dependencies.refresh_values.hash(raw).ok());
         self.dependencies
             .refresh_tokens
             .list_active_sessions(user_id, current_hash.as_deref())

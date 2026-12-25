@@ -170,8 +170,8 @@ async fn collect_service_resources(
     rps: f64,
     p95_latency_ms: f64,
 ) -> Option<ServiceResourceSnapshot> {
-    let prom_url = std::env::var("PROMETHEUS_BASE_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:9090".to_owned());
+    let prom_url =
+        std::env::var("PROMETHEUS_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:9090".to_owned());
 
     let q_cpu = format!("process_cpu_usage{{job=\"{service_id}\"}}");
     let q_cores = format!("system_cpu_count{{job=\"{service_id}\"}}");

@@ -1227,7 +1227,7 @@ export function RulesPage() {
                 className={`ios-segment${sectionGroup === 'live' ? ' is-active' : ''}`}
                 onClick={() => selectGroup('live')}
               >
-                Evaluación en vivo
+                Estado
               </button>
               <button
                 type="button"
@@ -1315,14 +1315,19 @@ export function RulesPage() {
                 <ResourceMessage state={assessment} onRetry={assessment.reload} loadingFallback={<OverviewSectionSkeleton cards={3} charts={0} />}>
                   {(result) => {
                     const triggeredCount = result.matchedRules.filter((r) => r.triggered).length
+                    const levelTone = riskTone(result.riskLevel) === 'orange' ? 'amber' : riskTone(result.riskLevel)
                     return (
                       <div className="page-stack">
                         <section className="health-section" aria-label="Indicadores de riesgo">
                           <div className="metric-grid">
-                            <article className={`metric-card health-card health-tone-${riskTone(result.riskLevel)}`}>
+                            <article className="metric-card health-card health-tone-accent">
                               <div className="health-card-top">
                                 <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={15} /></span>
                                 <p>Puntuación de riesgo</p>
+                                <span className={`status-traffic-pill service-node-pill tone-${levelTone}`}>
+                                  <i className="traffic-dot" aria-hidden="true" />
+                                  <span>{localizeOperationalLabel(result.riskLevel)}</span>
+                                </span>
                               </div>
                               <strong className="health-value"><span>{formatRiskScore(result.riskScore)}</span></strong>
                             </article>
@@ -1330,13 +1335,21 @@ export function RulesPage() {
                               <div className="health-card-top">
                                 <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
                                 <p>Nivel y estado</p>
+                                <span className={`status-traffic-pill service-node-pill tone-${levelTone}`}>
+                                  <i className="traffic-dot" aria-hidden="true" />
+                                  <span>{localizeOperationalLabel(result.status)}</span>
+                                </span>
                               </div>
                               <strong className="health-value profile-stat-value"><span>{localizeOperationalLabel(result.riskLevel)}</span></strong>
                             </article>
-                            <article className={`metric-card health-card health-tone-${triggeredCount > 0 ? 'red' : 'green'}`}>
+                            <article className="metric-card health-card health-tone-accent">
                               <div className="health-card-top">
                                 <span className="health-icon-badge" aria-hidden="true"><SfIcon name="shieldCheck" size={15} /></span>
                                 <p>Reglas activadas</p>
+                                <span className={`status-traffic-pill service-node-pill tone-${triggeredCount > 0 ? 'red' : 'green'}`}>
+                                  <i className="traffic-dot" aria-hidden="true" />
+                                  <span>{triggeredCount > 0 ? 'Activas' : 'Normal'}</span>
+                                </span>
                               </div>
                               <strong className="health-value"><span>{triggeredCount} / {result.matchedRules.length}</span></strong>
                             </article>
@@ -1345,7 +1358,7 @@ export function RulesPage() {
 
                         <section className="detail-card">
                           <div className="matched-rule-header">
-                            <h3>Evaluación actual</h3>
+                            <h3>Estado actual</h3>
                             <div className="inline-pills">
                               <StatePill state={result.status} />
                               <StatePill state={result.riskLevel} />
@@ -1765,10 +1778,14 @@ export function RulesPage() {
 
                         {simResultTab === 'values' && (
                           <div className="fire-kpi-grid section-fade-in">
-                            <article className={`metric-card health-card health-tone-${simTone}`}>
+                            <article className="metric-card health-card health-tone-accent">
                               <div className="health-card-top">
                                 <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={14} /></span>
                                 <p>Puntuación de riesgo</p>
+                                <span className={`status-traffic-pill service-node-pill tone-${simTone}`}>
+                                  <i className="traffic-dot" aria-hidden="true" />
+                                  <span>{localizeOperationalLabel(evaluationResult.riskLevel)}</span>
+                                </span>
                               </div>
                               <strong className="health-value"><span>{formatRiskScore(evaluationResult.riskScore)}</span></strong>
                             </article>

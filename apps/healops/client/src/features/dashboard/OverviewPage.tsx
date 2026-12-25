@@ -74,6 +74,19 @@ function formatCollectionStatus(status: string) {
   return TRAFFIC_LIGHT_STATES.find((item) => item.key === status) ?? TRAFFIC_LIGHT_STATES[3]
 }
 
+function healthTrafficMeta(tone: HealthTone): { toneClass: 'green' | 'amber' | 'red' | 'gray'; label: string } | null {
+  switch (tone) {
+    case 'green':
+      return { toneClass: 'green', label: 'Normal' }
+    case 'orange':
+      return { toneClass: 'amber', label: 'Alerta' }
+    case 'red':
+      return { toneClass: 'red', label: 'Crítico' }
+    default:
+      return null
+  }
+}
+
 function HealthMetric({
   label,
   value,
@@ -89,13 +102,22 @@ function HealthMetric({
   tone: HealthTone
   unavailableText?: string
 }) {
+  const traffic = value === null && !unavailableText
+    ? { toneClass: 'gray' as const, label: 'Sin señal' }
+    : healthTrafficMeta(tone)
   return (
-    <article className={`metric-card health-card health-tone-${tone}`}>
+    <article className="metric-card health-card health-tone-accent">
       <div className="health-card-top">
         <span className="health-icon-badge" aria-hidden="true">
           <SfIcon name={icon} size={15} />
         </span>
         <p>{label}</p>
+        {traffic && (
+          <span className={`status-traffic-pill service-node-pill tone-${traffic.toneClass}`}>
+            <i className="traffic-dot" aria-hidden="true" />
+            <span>{traffic.label}</span>
+          </span>
+        )}
       </div>
       <strong className="health-value">
         {unavailableText ? (
@@ -436,7 +458,7 @@ export function OverviewPage() {
                             </span>
                             <div>
                               <h3>Consumo por microservicio</h3>
-                              <p>Comparativa en vivo de CPU, RAM y memoria JVM por nodo.</p>
+                              <p>Comparativa de CPU, RAM y memoria JVM por nodo.</p>
                             </div>
                           </div>
                           {supervisedServices.length === 0 ? (

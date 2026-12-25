@@ -8,8 +8,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, put},
 };
+use deadpool_postgres::Pool;
 use reqwest::Client;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::features::auth::domain::AuthenticatedUser;
@@ -21,10 +22,11 @@ const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 struct AvatarState {
     client: Client,
     base_url: String,
+    pool: Option<Pool>,
 }
 
 impl AvatarState {
-    fn new() -> Self {
+    fn new(pool: Option<Pool>) -> Self {
         let base_url = std::env::var("HEALOPS_FILES_URL")
             .unwrap_or_else(|_| DEFAULT_FILES_URL.to_owned())
             .trim_end_matches('/')
@@ -33,7 +35,11 @@ impl AvatarState {
             .timeout(Duration::from_secs(5))
             .build()
             .unwrap_or_else(|_| Client::new());
-        Self { client, base_url }
+        Self {
+            client,
+            base_url,
+            pool,
+        }
     }
 
     fn avatar_object_url(&self, user_id: Uuid) -> String {
@@ -44,17 +50,19 @@ impl AvatarState {
 pub fn public_router() -> Router {
     Router::new()
         .route("/api/v1/auth/profile/avatar/{user_id}", get(get_avatar))
-        .with_state(AvatarState::new())
+        .with_state(AvatarState::new(None))
 }
 
-pub fn protected_router() -> Router {
+pub fn protected_router(pool: Pool) -> Router {
+    let state = AvatarState::new(Some(pool));
     Router::new()
+        .route("/api/v1/auth/profile", get(get_profile).put(update_profile))
         .route(
             "/api/v1/auth/profile/avatar",
             put(upload_avatar).delete(delete_avatar),
         )
         .layer(DefaultBodyLimit::max(MAX_AVATAR_BYTES + 16_384))
-        .with_state(AvatarState::new())
+        .with_state(state)
 }
 
 fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -165,10 +173,9 @@ async fn get_avatar(State(state): State<AvatarState>, Path(user_id): Path<Uuid>)
                 response
                     .headers_mut()
                     .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
-                response.headers_mut().insert(
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("no-cache"),
-                );
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
                 response
             }
             Err(_) => StatusCode::BAD_GATEWAY.into_response(),
@@ -177,6 +184,101 @@ async fn get_avatar(State(state): State<AvatarState>, Path(user_id): Path<Uuid>)
             StatusCode::NOT_FOUND.into_response()
         }
         _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserProfileDto {
+    #[serde(default)]
+    first_names: String,
+    #[serde(default)]
+    last_names: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    phone: String,
+}
+
+fn clamp_field(raw: &str, max_chars: usize) -> String {
+    raw.trim().chars().take(max_chars).collect()
+}
+
+async fn get_profile(
+    State(state): State<AvatarState>,
+    Extension(user): Extension<AuthenticatedUser>,
+) -> Response {
+    let Some(pool) = state.pool.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Ok(client) = pool.get().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let row = client
+        .query_opt(
+            "SELECT first_names, last_names, email, phone FROM aiops.aiops_users WHERE id = $1",
+            &[&user.id],
+        )
+        .await;
+
+    match row {
+        Ok(Some(row)) => (
+            StatusCode::OK,
+            Json(UserProfileDto {
+                first_names: row.try_get("first_names").unwrap_or_default(),
+                last_names: row.try_get("last_names").unwrap_or_default(),
+                email: row.try_get("email").unwrap_or_default(),
+                phone: row.try_get("phone").unwrap_or_default(),
+            }),
+        )
+            .into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::warn!(error = %error, "Failed to load user profile");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn update_profile(
+    State(state): State<AvatarState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(payload): Json<UserProfileDto>,
+) -> Response {
+    let Some(pool) = state.pool.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Ok(client) = pool.get().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let updated = UserProfileDto {
+        first_names: clamp_field(&payload.first_names, 120),
+        last_names: clamp_field(&payload.last_names, 120),
+        email: clamp_field(&payload.email, 180),
+        phone: clamp_field(&payload.phone, 40),
+    };
+
+    let result = client
+        .execute(
+            "UPDATE aiops.aiops_users
+             SET first_names = $1, last_names = $2, email = $3, phone = $4
+             WHERE id = $5",
+            &[
+                &updated.first_names,
+                &updated.last_names,
+                &updated.email,
+                &updated.phone,
+                &user.id,
+            ],
+        )
+        .await;
+
+    match result {
+        Ok(_) => (StatusCode::OK, Json(updated)).into_response(),
+        Err(error) => {
+            tracing::warn!(error = %error, "Failed to persist user profile");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 

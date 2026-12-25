@@ -193,8 +193,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let auth_state = AuthHttpState::new(auth_api, Arc::new(verifier));
 
     let incident_reader = Arc::new(PostgresIncidentReader::new(pool.clone()));
+    let prometheus_endpoint = PrometheusEndpoint::from_env()
+        .map_err(|_| "AIOps Prometheus endpoint configuration is invalid")?;
     let collector = PrometheusHttpAdapter::new(
-        PrometheusEndpoint::default_local(),
+        prometheus_endpoint,
         PrometheusHttpConfig::default(),
         incident_reader.clone(),
     )
@@ -274,17 +276,20 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(feature = "agent-grpc"))]
     let protected_recovery = Router::new();
     let collector_for_rules = collector.clone();
-    let protected_rules = rules_router(RulesHttpState::new(
-        telemetry_source.clone(),
-        move || {
-            collector_for_rules
-                .latest_dependency_failure_ratios()
-                .unwrap_or_default()
-        },
-        Arc::new(RepoThresholdsAdapter {
-            repository: applications_repository.clone(),
-        }),
-    ).with_pool(pool.clone()))
+    let protected_rules = rules_router(
+        RulesHttpState::new(
+            telemetry_source.clone(),
+            move || {
+                collector_for_rules
+                    .latest_dependency_failure_ratios()
+                    .unwrap_or_default()
+            },
+            Arc::new(RepoThresholdsAdapter {
+                repository: applications_repository.clone(),
+            }),
+        )
+        .with_pool(pool.clone()),
+    )
     .route_layer(middleware::from_fn_with_state(
         auth_state.clone(),
         require_authenticated,
@@ -301,15 +306,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .nest("/api/v1/auth", auth_router(auth_state.clone()))
             .merge(super::avatar_files::public_router())
             .merge(
-                super::avatar_files::protected_router().route_layer(
+                super::avatar_files::protected_router(pool.clone()).route_layer(
                     middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
                 ),
             )
-            .merge(
-                super::fire_tests::protected_router().route_layer(
-                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-                ),
-            )
+            .merge(super::fire_tests::protected_router().route_layer(
+                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+            ))
             .merge(protected_incidents)
             .merge(protected_recovery)
             .merge(protected_rules)

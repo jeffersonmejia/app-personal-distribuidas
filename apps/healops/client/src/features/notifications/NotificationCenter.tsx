@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getIncident, getNotifications, loadCsrfToken, markNotificationRead } from '../../shared/api/client'
-import type { IncidentDetail, NotificationItem } from '../../shared/api/contracts'
+import type { IncidentDetail, Notification as NotificationItem } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
@@ -89,7 +89,7 @@ export function NotificationCenter() {
   }
 
   const isInternalControlPlane = (item: NotificationItem): boolean => {
-    const text = `${item.title} ${item.message}`.toLowerCase()
+    const text = item.title.toLowerCase()
     return text.includes('aiops-app') || text.includes('aiops_db') || text.includes('aiops-postgres') || text.includes('aiops presenta') || text.includes('aiops no responde')
   }
 
@@ -290,12 +290,12 @@ export function NotificationCenter() {
           </div>
         </div>
 
-        <div className="ios-notif-tabs" role="tablist" aria-label="Filtrar notificaciones">
+        <div className="ios-segmented-control ios-notif-tabs" role="tablist" aria-label="Filtrar notificaciones">
           <button
             type="button"
             role="tab"
             aria-selected={notifTab === 'unread'}
-            className={`service-card-tab${notifTab === 'unread' ? ' is-active' : ''}`}
+            className={`ios-segment${notifTab === 'unread' ? ' is-active' : ''}`}
             onClick={() => {
               setNotifTab('unread')
               setExpandedNotifId(null)
@@ -307,7 +307,7 @@ export function NotificationCenter() {
             type="button"
             role="tab"
             aria-selected={notifTab === 'read'}
-            className={`service-card-tab${notifTab === 'read' ? ' is-active' : ''}`}
+            className={`ios-segment${notifTab === 'read' ? ' is-active' : ''}`}
             onClick={() => {
               setNotifTab('read')
               setExpandedNotifId(null)
@@ -342,9 +342,14 @@ export function NotificationCenter() {
         )}
 
         {resource.status === 'ready' && groupedStacks.length === 0 && (
-          <p className="empty-state">
-            {notifTab === 'unread' ? 'No tienes notificaciones sin leer.' : 'No hay notificaciones leídas en esta página.'}
-          </p>
+          <div className="ios-notif-empty">
+            <span className="ios-notif-empty-icon" aria-hidden="true">
+              <SfIcon name="bell" size={20} />
+            </span>
+            <p>
+              {notifTab === 'unread' ? 'No tienes notificaciones sin leer.' : 'No hay notificaciones leídas en esta página.'}
+            </p>
+          </div>
         )}
 
         {resource.status === 'ready' && groupedStacks.length > 0 && (

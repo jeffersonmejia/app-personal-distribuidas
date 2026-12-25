@@ -1552,51 +1552,59 @@ export function SettingsPage() {
                             </td>
                             <td className="crud-date">{new Date(app.updatedAt).toLocaleString()}</td>
                             <td className="crud-table-actions">
-                              <div className="inline-actions">
+                              <div className="crud-icon-actions">
                                 <button
                                   type="button"
-                                  className="button button-primary crud-action-btn"
+                                  className="crud-icon-btn is-primary"
+                                  aria-label={isAdmin ? 'Configurar' : 'Ver'}
+                                  title={isAdmin ? 'Configurar aplicación' : 'Ver aplicación'}
                                   onClick={() => openAppWorkspace(app.id, 'general')}
                                 >
-                                  <SfIcon name="gear" size={13} />
-                                  <span>{isAdmin ? 'Configurar' : 'Ver'}</span>
+                                  <SfIcon name={isAdmin ? 'gear' : 'eye'} size={15} />
                                 </button>
                                 <button
                                   type="button"
-                                  className="button button-secondary crud-action-btn"
+                                  className="crud-icon-btn"
+                                  aria-label={`Secretos (${app.secretCount})`}
+                                  title={`Secretos (${app.secretCount})`}
                                   onClick={() => openAppWorkspace(app.id, 'secrets')}
                                 >
-                                  <SfIcon name="lock" size={13} />
-                                  <span>Secretos ({app.secretCount})</span>
+                                  <SfIcon name="lock" size={14} />
                                 </button>
                                 {isAdmin && (
                                   confirmDeleteRowId === app.id ? (
                                     <>
                                       <button
                                         type="button"
-                                        className="button button-secondary button-danger"
+                                        className="crud-icon-btn is-danger-solid"
+                                        aria-label="Confirmar"
+                                        title="Confirmar eliminación"
                                         disabled={savingApp}
                                         onClick={() => void handleDeleteApplicationById(app.id)}
                                       >
-                                        Confirmar
+                                        <SfIcon name="checkmark" size={14} />
                                       </button>
                                       <button
                                         type="button"
-                                        className="button button-quiet"
+                                        className="crud-icon-btn"
+                                        aria-label="Cancelar"
+                                        title="Cancelar"
                                         disabled={savingApp}
                                         onClick={() => setConfirmDeleteRowId(null)}
                                       >
-                                        Cancelar
+                                        <SfIcon name="chevronLeft" size={14} />
                                       </button>
                                     </>
                                   ) : (
                                     <button
                                       type="button"
-                                      className="button button-quiet button-danger"
+                                      className="crud-icon-btn is-danger"
+                                      aria-label="Eliminar"
+                                      title="Eliminar aplicación"
                                       disabled={savingApp}
                                       onClick={() => setConfirmDeleteRowId(app.id)}
                                     >
-                                      Eliminar
+                                      <SfIcon name="trash" size={14} />
                                     </button>
                                   )
                                 )}

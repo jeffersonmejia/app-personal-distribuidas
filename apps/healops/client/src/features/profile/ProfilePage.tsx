@@ -4,9 +4,11 @@ import {
   listActiveSessions,
   loadCsrfToken,
   revokeActiveSession,
+  updateUserProfile,
   uploadProfileAvatar,
 } from '../../shared/api/client'
 import type { ActiveSession } from '../../shared/api/contracts'
+import { IosSelect } from '../../shared/ui/IosSelect'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { useDeviceLocation } from '../../shared/security/useDeviceLocation'
 import { ProfileSectionSkeleton } from '../../shared/ui/Skeleton'
@@ -15,6 +17,142 @@ import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
 
 type ProfileSection = 'personal' | 'security'
 type HealthTone = 'accent' | 'blue' | 'indigo' | 'green' | 'orange' | 'purple' | 'teal' | 'red'
+
+type PhoneCountryCode = 'EC' | 'CO' | 'PE' | 'MX' | 'ES' | 'US' | 'AR' | 'CL'
+
+interface PhoneCountrySpec {
+  code: PhoneCountryCode
+  name: string
+  dialCode: string
+  maxDigits: number
+  groups: number[]
+  placeholder: string
+}
+
+const PHONE_COUNTRIES: PhoneCountrySpec[] = [
+  { code: 'EC', name: 'Ecuador', dialCode: '+593', maxDigits: 9, groups: [2, 3, 4], placeholder: '98 709 1528' },
+  { code: 'CO', name: 'Colombia', dialCode: '+57', maxDigits: 10, groups: [3, 3, 4], placeholder: '300 123 4567' },
+  { code: 'PE', name: 'Perú', dialCode: '+51', maxDigits: 9, groups: [3, 3, 3], placeholder: '999 123 456' },
+  { code: 'MX', name: 'México', dialCode: '+52', maxDigits: 10, groups: [2, 4, 4], placeholder: '55 1234 5678' },
+  { code: 'ES', name: 'España', dialCode: '+34', maxDigits: 9, groups: [3, 3, 3], placeholder: '612 345 678' },
+  { code: 'US', name: 'Estados Unidos', dialCode: '+1', maxDigits: 10, groups: [3, 3, 4], placeholder: '305 555 0199' },
+  { code: 'AR', name: 'Argentina', dialCode: '+54', maxDigits: 10, groups: [2, 4, 4], placeholder: '11 2345 6789' },
+  { code: 'CL', name: 'Chile', dialCode: '+56', maxDigits: 9, groups: [1, 4, 4], placeholder: '9 1234 5678' },
+]
+
+function CountryFlag({ code }: { code: PhoneCountryCode }) {
+  switch (code) {
+    case 'EC':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="24" height="8" fill="#FFD100" />
+          <rect y="8" width="24" height="4" fill="#0038A8" />
+          <rect y="12" width="24" height="4" fill="#CE1126" />
+          <circle cx="12" cy="8" r="1.8" fill="#8C5A2B" />
+        </svg>
+      )
+    case 'CO':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="24" height="8" fill="#FCD116" />
+          <rect y="8" width="24" height="4" fill="#003893" />
+          <rect y="12" width="24" height="4" fill="#CE1126" />
+        </svg>
+      )
+    case 'PE':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="8" height="16" fill="#D91023" />
+          <rect x="8" width="8" height="16" fill="#FFFFFF" />
+          <rect x="16" width="8" height="16" fill="#D91023" />
+        </svg>
+      )
+    case 'MX':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="8" height="16" fill="#006847" />
+          <rect x="8" width="8" height="16" fill="#FFFFFF" />
+          <rect x="16" width="8" height="16" fill="#CE1126" />
+          <circle cx="12" cy="8" r="1.6" fill="#7A4B22" />
+        </svg>
+      )
+    case 'ES':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="24" height="4" fill="#AA151B" />
+          <rect y="4" width="24" height="8" fill="#F1BF00" />
+          <rect y="12" width="24" height="4" fill="#AA151B" />
+        </svg>
+      )
+    case 'US':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="24" height="16" fill="#FFFFFF" />
+          <rect y="0" width="24" height="2.3" fill="#B22234" />
+          <rect y="4.6" width="24" height="2.3" fill="#B22234" />
+          <rect y="9.2" width="24" height="2.3" fill="#B22234" />
+          <rect y="13.7" width="24" height="2.3" fill="#B22234" />
+          <rect width="10.5" height="9.2" fill="#3C3B6E" />
+        </svg>
+      )
+    case 'AR':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="24" height="5.3" fill="#74ACDF" />
+          <rect y="5.3" width="24" height="5.4" fill="#FFFFFF" />
+          <rect y="10.7" width="24" height="5.3" fill="#74ACDF" />
+          <circle cx="12" cy="8" r="1.7" fill="#F6B40E" />
+        </svg>
+      )
+    case 'CL':
+      return (
+        <svg className="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true">
+          <rect width="24" height="8" fill="#FFFFFF" />
+          <rect y="8" width="24" height="8" fill="#D52B1E" />
+          <rect width="8" height="8" fill="#0039A6" />
+          <circle cx="4" cy="4" r="1.4" fill="#FFFFFF" />
+        </svg>
+      )
+  }
+}
+
+function getPhoneCountry(code: PhoneCountryCode): PhoneCountrySpec {
+  return PHONE_COUNTRIES.find((c) => c.code === code) ?? PHONE_COUNTRIES[0]
+}
+
+function formatNationalDigits(digits: string, groups: number[]): string {
+  const clean = digits.replace(/\D/g, '')
+  const parts: string[] = []
+  let offset = 0
+  for (const size of groups) {
+    if (offset >= clean.length) break
+    parts.push(clean.slice(offset, offset + size))
+    offset += size
+  }
+  if (offset < clean.length) parts.push(clean.slice(offset))
+  return parts.join(' ')
+}
+
+function parseStoredPhone(raw: string): { countryCode: PhoneCountryCode; nationalDigits: string } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { countryCode: 'EC', nationalDigits: '' }
+  const digitsOnly = trimmed.replace(/\D/g, '')
+  const byLongestPrefix = [...PHONE_COUNTRIES].sort((a, b) => b.dialCode.length - a.dialCode.length)
+  for (const country of byLongestPrefix) {
+    const dialDigits = country.dialCode.slice(1)
+    if (trimmed.startsWith(country.dialCode) || (digitsOnly.startsWith(dialDigits) && digitsOnly.length > country.maxDigits)) {
+      const rest = digitsOnly.slice(dialDigits.length).slice(0, country.maxDigits)
+      return { countryCode: country.code, nationalDigits: rest }
+    }
+  }
+  return { countryCode: 'EC', nationalDigits: digitsOnly.slice(0, PHONE_COUNTRIES[0].maxDigits) }
+}
+
+function formatFullPhone(country: PhoneCountrySpec, nationalDigits: string): string {
+  const clean = nationalDigits.replace(/\D/g, '').slice(0, country.maxDigits)
+  if (!clean) return ''
+  return `${country.dialCode} ${formatNationalDigits(clean, country.groups)}`
+}
 
 const SECTION_SKELETON_MS = 220
 const REMEMBERED_USERNAME_KEY = 'srap.rememberedUsername'
@@ -159,12 +297,16 @@ export function ProfilePage() {
   const { session, signOut } = useAuth()
   const { profile, saveProfile } = useUserProfile(session?.userId)
   const { location: deviceLocation, status: locationStatus, requestLocation } = useDeviceLocation(true)
+  const [phoneCountry, setPhoneCountry] = useState<PhoneCountryCode>(() => parseStoredPhone(profile.phone).countryCode)
+  const [phoneDigits, setPhoneDigits] = useState(() => parseStoredPhone(profile.phone).nationalDigits)
+  const selectedPhoneCountry = getPhoneCountry(phoneCountry)
+  const formattedPhoneDisplay = formatFullPhone(selectedPhoneCountry, phoneDigits)
+
   const [section, setSection] = useState<ProfileSection>('personal')
   const [sectionLoading, setSectionLoading] = useState(true)
   const [firstNames, setFirstNames] = useState(profile.firstNames)
   const [lastNames, setLastNames] = useState(profile.lastNames)
   const [email, setEmail] = useState(profile.email)
-  const [phone, setPhone] = useState(profile.phone)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [rememberedUsername, setRememberedUsername] = useState<string>(() => {
     try {
@@ -201,7 +343,9 @@ export function ProfilePage() {
     setFirstNames(profile.firstNames)
     setLastNames(profile.lastNames)
     setEmail(profile.email)
-    setPhone(profile.phone)
+    const parsed = parseStoredPhone(profile.phone)
+    setPhoneCountry(parsed.countryCode)
+    setPhoneDigits(parsed.nationalDigits)
   }, [profile.firstNames, profile.lastNames, profile.email, profile.phone])
 
   useEffect(() => {
@@ -269,22 +413,46 @@ export function ProfilePage() {
     }
   }
 
+  const persistProfileToServer = async (next: {
+    firstNames: string
+    lastNames: string
+    email: string
+    phone: string
+  }) => {
+    saveProfile(next)
+    if (!session) {
+      setFeedback('Datos personales actualizados.')
+      return
+    }
+    try {
+      const csrf = await loadCsrfToken()
+      const saved = await updateUserProfile(session.accessToken, csrf, next)
+      saveProfile(saved)
+      setFeedback('Datos personales guardados en el servidor.')
+    } catch {
+      setFeedback('Datos actualizados localmente; no se pudo sincronizar con el servidor.')
+    }
+  }
+
   const handleSavePersonal = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    saveProfile({
+    void persistProfileToServer({
       firstNames: firstNames.trim() || 'Jefferson',
       lastNames: lastNames.trim(),
+      email: profile.email,
+      phone: profile.phone,
     })
-    setFeedback('Datos personales actualizados.')
   }
 
   const handleSaveContact = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    saveProfile({
+    const nextPhone = formatFullPhone(selectedPhoneCountry, phoneDigits)
+    void persistProfileToServer({
+      firstNames: profile.firstNames,
+      lastNames: profile.lastNames,
       email: email.trim(),
-      phone: phone.trim(),
+      phone: nextPhone,
     })
-    setFeedback('Datos personales actualizados.')
   }
 
   const handleRevokeDeviceGroup = async (group: GroupedDeviceSessions) => {
@@ -344,7 +512,6 @@ export function ProfilePage() {
   const skeletonConfig = PROFILE_SKELETON_CONFIG[section]
   const currentTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local'
   const currentScreen = `${window.screen.width}×${window.screen.height}`
-  const localDevice = parseDeviceFromUserAgent(navigator.userAgent)
 
   return (
     <div className="page-stack">
@@ -420,7 +587,7 @@ export function ProfilePage() {
                       )}
                     </span>
                   </button>
-                  {(profile.avatarUrl || avatarFeedback) && (
+                  {((profile.avatarUrl && !avatarBroken) || avatarFeedback) && (
                     <div className="gstack-subbar">
                       {avatarFeedback && (
                         <p
@@ -430,7 +597,7 @@ export function ProfilePage() {
                           {avatarFeedback.text}
                         </p>
                       )}
-                      {profile.avatarUrl && (
+                      {profile.avatarUrl && !avatarBroken && (
                         <button
                           type="button"
                           className="button button-secondary gstack-mini-btn"
@@ -575,7 +742,7 @@ export function ProfilePage() {
                     </span>
                     <span className="gstack-copy">
                       <strong>Teléfono</strong>
-                      <span>{phone.trim() || 'No configurado'}</span>
+                      <span>{formattedPhoneDisplay || 'No configurado'}</span>
                     </span>
                     <span className="gstack-action-hint">{editingRow === 'phone' ? 'Cerrar' : 'Editar'}</span>
                   </button>
@@ -583,26 +750,66 @@ export function ProfilePage() {
                     <form
                       className="gstack-editor section-fade-in"
                       onSubmit={(event) => {
+                        if (phoneDigits.length > 0 && phoneDigits.length < selectedPhoneCountry.maxDigits) {
+                          event.preventDefault()
+                          return
+                        }
                         handleSaveContact(event)
                         setEditingRow(null)
                       }}
                     >
-                      <div className="form-field">
-                        <label htmlFor="gstack-phone">Teléfono</label>
-                        <span className="profile-input-wrap">
-                          <SfIcon name="phone" size={16} className="login-input-icon" />
-                          <input
-                            id="gstack-phone"
-                            className="glass-input"
-                            type="tel"
-                            placeholder="+593 99 999 9999"
-                            value={phone}
-                            onChange={(event) => setPhone(event.target.value)}
+                      <div className="form-grid">
+                        <div className="form-field">
+                          <label htmlFor="gstack-phone-country">País</label>
+                          <IosSelect
+                            id="gstack-phone-country"
+                            ariaLabel="País del teléfono"
+                            fullWidth
+                            value={phoneCountry}
+                            options={PHONE_COUNTRIES.map((c) => ({
+                              value: c.code,
+                              label: `${c.name} (${c.dialCode})`,
+                              leading: <CountryFlag code={c.code} />,
+                            }))}
+                            onChange={(nextCode) => {
+                              const nextCountry = getPhoneCountry(nextCode)
+                              setPhoneCountry(nextCode)
+                              setPhoneDigits((prev) => prev.slice(0, nextCountry.maxDigits))
+                            }}
                           />
-                        </span>
+                        </div>
+                        <div className="form-field">
+                          <label htmlFor="gstack-phone">Número</label>
+                          <span className="profile-input-wrap phone-input-wrap">
+                            <span className="phone-prefix-pill" aria-hidden="true">
+                              {selectedPhoneCountry.dialCode}
+                            </span>
+                            <input
+                              id="gstack-phone"
+                              className="glass-input phone-number-input"
+                              type="tel"
+                              inputMode="numeric"
+                              autoComplete="tel-national"
+                              placeholder={selectedPhoneCountry.placeholder}
+                              value={formatNationalDigits(phoneDigits, selectedPhoneCountry.groups)}
+                              onChange={(event) => {
+                                const onlyDigits = event.target.value
+                                  .replace(/\D/g, '')
+                                  .slice(0, selectedPhoneCountry.maxDigits)
+                                setPhoneDigits(onlyDigits)
+                              }}
+                            />
+                          </span>
+                        </div>
                       </div>
                       <div className="inline-actions">
-                        <button type="submit" className="button button-primary profile-save-btn">Guardar</button>
+                        <button
+                          type="submit"
+                          className="button button-primary profile-save-btn"
+                          disabled={phoneDigits.length > 0 && phoneDigits.length < selectedPhoneCountry.maxDigits}
+                        >
+                          Guardar
+                        </button>
                         <button type="button" className="button button-secondary" onClick={() => setEditingRow(null)}>Cancelar</button>
                       </div>
                     </form>

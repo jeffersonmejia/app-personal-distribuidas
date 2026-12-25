@@ -1,10 +1,4 @@
-use std::{
-    collections::HashSet,
-    fs,
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashSet, fs, path::PathBuf, sync::Arc, time::Duration};
 
 use deadpool_postgres::Pool;
 use serde::Deserialize;
@@ -102,7 +96,10 @@ async fn answer_callback(
     callback_id: &str,
     text: &str,
 ) {
-    let url = format!("https://api.telegram.org/bot{}/answerCallbackQuery", config.token);
+    let url = format!(
+        "https://api.telegram.org/bot{}/answerCallbackQuery",
+        config.token
+    );
     let _ = http
         .post(url)
         .json(&json!({
@@ -164,12 +161,12 @@ fn build_status_message(telemetry: &Arc<dyn TelemetrySnapshotSource>) -> String 
                 state_emoji(snapshot.overview.collection_status),
                 snapshot.overview.collection_status
             )];
-            for node in snapshot
-                .topology
-                .nodes
-                .iter()
-                .filter(|n| !matches!(n.id.as_str(), "aiops-app" | "aiops-postgres" | "aiops_db" | "prometheus"))
-            {
+            for node in snapshot.topology.nodes.iter().filter(|n| {
+                !matches!(
+                    n.id.as_str(),
+                    "aiops-app" | "aiops-postgres" | "aiops_db" | "prometheus"
+                )
+            }) {
                 let rps = node
                     .requests_per_second
                     .map(|v| format!("{v:.1} req/s"))
@@ -219,7 +216,11 @@ async fn build_incidents_message(pool: &Pool) -> String {
         let severity: String = row.get(1);
         let status: String = row.get(2);
         let title: String = row.get(3);
-        let icon = if severity == "CRITICAL" { "🔴" } else { "🟡" };
+        let icon = if severity == "CRITICAL" {
+            "🔴"
+        } else {
+            "🟡"
+        };
         lines.push(format!(
             "{icon} <b>{title}</b>\n    Servicio: <code>{service_id}</code> | Estado: <code>{status}</code>"
         ));
@@ -287,14 +288,16 @@ async fn run_telegram_runtime(
     tokio::spawn(async move {
         let mut notified: HashSet<Uuid> = HashSet::new();
         // Seed existing incident IDs so startup does not spam old alerts.
-        if let Ok(client) = notifier_pool.get().await {
-            if let Ok(rows) = client
-                .query("SELECT id FROM aiops.incidents WHERE severity = 'CRITICAL'", &[])
+        if let Ok(client) = notifier_pool.get().await
+            && let Ok(rows) = client
+                .query(
+                    "SELECT id FROM aiops.incidents WHERE severity = 'CRITICAL'",
+                    &[],
+                )
                 .await
-            {
-                for row in rows {
-                    notified.insert(row.get(0));
-                }
+        {
+            for row in rows {
+                notified.insert(row.get(0));
             }
         }
 
@@ -333,7 +336,13 @@ async fn run_telegram_runtime(
                 let text = format!(
                     "🚨 <b>Incidente CRÍTICO en HealOps</b>\n\n<b>{title}</b>\nServicio: <code>{service_id}</code>\nEstado: <code>{status}</code>{cause_line}\n\nElige una acción inmediata:"
                 );
-                send_message(&notifier_http, &notifier_config, &text, Some(service_buttons(&service_id))).await;
+                send_message(
+                    &notifier_http,
+                    &notifier_config,
+                    &text,
+                    Some(service_buttons(&service_id)),
+                )
+                .await;
             }
         }
     });
@@ -425,7 +434,8 @@ async fn run_telegram_runtime(
                             Ok(Err((_, _, msg))) => format!("⚠️ <b>No se pudo ejecutar</b>\n{msg}"),
                             Err(_) => "❌ Error interno al ejecutar la acción.".to_owned(),
                         };
-                        send_message(&http, &config, &reply, Some(service_buttons(&service_id))).await;
+                        send_message(&http, &config, &reply, Some(service_buttons(&service_id)))
+                            .await;
                     }
                 }
             }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { getUserProfile } from '../../shared/api/client'
+import { useAuth } from './AuthContext'
 
 export interface UserProfile {
   firstNames: string
@@ -21,11 +23,16 @@ function storageKey(userId: string): string {
   return `srap.userProfile.${userId}`
 }
 
+function defaultAvatarUrl(userId: string): string {
+  return `/api/v1/auth/profile/avatar/${userId}`
+}
+
 export function readUserProfile(userId?: string | null): UserProfile {
   if (!userId) return DEFAULT_PROFILE
+  const fallbackAvatar = defaultAvatarUrl(userId)
   try {
     const raw = window.localStorage.getItem(storageKey(userId))
-    if (!raw) return DEFAULT_PROFILE
+    if (!raw) return { ...DEFAULT_PROFILE, avatarUrl: fallbackAvatar }
     const parsed = JSON.parse(raw) as Partial<UserProfile>
     return {
       firstNames: typeof parsed.firstNames === 'string' && parsed.firstNames.trim()
@@ -34,10 +41,10 @@ export function readUserProfile(userId?: string | null): UserProfile {
       lastNames: typeof parsed.lastNames === 'string' ? parsed.lastNames : '',
       email: typeof parsed.email === 'string' ? parsed.email : '',
       phone: typeof parsed.phone === 'string' ? parsed.phone : '',
-      avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : '',
+      avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : fallbackAvatar,
     }
   } catch {
-    return DEFAULT_PROFILE
+    return { ...DEFAULT_PROFILE, avatarUrl: fallbackAvatar }
   }
 }
 
@@ -65,11 +72,42 @@ export function getDisplayFirstName(profile: Pick<UserProfile, 'firstNames'>, fa
 }
 
 export function useUserProfile(userId?: string | null) {
+  const { session } = useAuth()
   const [profile, setProfile] = useState<UserProfile>(() => readUserProfile(userId))
 
   useEffect(() => {
     setProfile(readUserProfile(userId))
   }, [userId])
+
+  useEffect(() => {
+    const token = session?.accessToken
+    if (!userId || !token || session.userId !== userId) return
+    let active = true
+    void getUserProfile(token)
+      .then((remote) => {
+        if (!active) return
+        const hasRemoteData = Boolean(
+          remote.firstNames.trim()
+          || remote.lastNames.trim()
+          || remote.email.trim()
+          || remote.phone.trim(),
+        )
+        if (!hasRemoteData) return
+        const merged = saveUserProfile(userId, {
+          firstNames: remote.firstNames || undefined,
+          lastNames: remote.lastNames,
+          email: remote.email,
+          phone: remote.phone,
+        })
+        setProfile(merged)
+      })
+      .catch(() => {
+        // Keep local cache if profile endpoint is temporarily unreachable.
+      })
+    return () => {
+      active = false
+    }
+  }, [userId, session?.accessToken, session?.userId])
 
   useEffect(() => {
     if (!userId) return

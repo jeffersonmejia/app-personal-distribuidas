@@ -1,0 +1,110 @@
+name: healops-selfhosted
+
+services:
+  postgres:
+    image: postgres:18.7-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-aiops_db}
+      POSTGRES_USER: ${POSTGRES_USER:-aiops_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+    volumes:
+      - healops_selfhosted_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aiops_app} -d ${POSTGRES_DB:-aiops_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    cpus: ${POSTGRES_CPU_LIMIT:-1.0}
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-1g}
+
+  healops-files:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    command:
+      - "sh"
+      - "-c"
+      - "mkdir -p /data/files/avatars && chown -R nginx:nginx /data/files && exec nginx -g 'daemon off;'"
+    volumes:
+      - healops_selfhosted_files:/data/files
+      - ./infrastructure/files/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    cpus: 0.25
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+
+  aiops-server:
+    build:
+      context: ./apps/healops/server
+      dockerfile: Dockerfile.server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      healops-files:
+        condition: service_healthy
+    environment:
+      AIOPS_SERVER_BIND: 0.0.0.0:8080
+      AIOPS_DATABASE_URL: postgres://${POSTGRES_USER:-aiops_app}:${POSTGRES_PASSWORD:-change_me_local_only}@postgres:5432/${POSTGRES_DB:-aiops_db}
+      HEALOPS_FILES_URL: http://healops-files:8080
+      AIOPS_BOOTSTRAP_PASSWORD: ${AIOPS_BOOTSTRAP_PASSWORD:-change_me_bootstrap_16chars}
+      AIOPS_JWT_SIGNING_KEY: ${AIOPS_JWT_SIGNING_KEY:-change_me_jwt_signing_key_32_bytes_min}
+      AIOPS_PROMETHEUS_URL: ${AIOPS_PROMETHEUS_URL:-http://host.docker.internal:9090}
+      AIOPS_PROMETHEUS_BEARER_TOKEN: ${AIOPS_PROMETHEUS_BEARER_TOKEN:-}
+      AIOPS_PROMETHEUS_BASIC_USER: ${AIOPS_PROMETHEUS_BASIC_USER:-}
+      AIOPS_PROMETHEUS_BASIC_PASSWORD: ${AIOPS_PROMETHEUS_BASIC_PASSWORD:-}
+      AIOPS_PROMETHEUS_TARGETS_FILE: ${AIOPS_PROMETHEUS_TARGETS_FILE:-/app/config/prometheus-targets.json}
+      AIOPS_LLM_ENABLED: ${AIOPS_LLM_ENABLED:-false}
+      AIOPS_LLM_BASE_URL: ${AIOPS_LLM_BASE_URL:-http://host.docker.internal:11434}
+      AIOPS_LLM_MODEL: ${AIOPS_LLM_MODEL:-llama3.2}
+      AIOPS_LLM_API_KEY: ${AIOPS_LLM_API_KEY:-}
+      AIOPS_LLM_LOG_LINES: ${AIOPS_LLM_LOG_LINES:-50}
+      AIOPS_CHAT_WEBHOOK_URL: ${AIOPS_CHAT_WEBHOOK_URL:-}
+      AIOPS_CHAT_WEBHOOK_BEARER: ${AIOPS_CHAT_WEBHOOK_BEARER:-}
+      AIOPS_SLACK_WEBHOOK_URL: ${AIOPS_SLACK_WEBHOOK_URL:-}
+      AIOPS_TELEGRAM_BOT_TOKEN: ${AIOPS_TELEGRAM_BOT_TOKEN:-}
+      AIOPS_TELEGRAM_CHAT_ID: ${AIOPS_TELEGRAM_CHAT_ID:-}
+      AIOPS_PUBLIC_BASE_URL: ${AIOPS_PUBLIC_BASE_URL:-http://localhost:8088}
+    ports:
+      - "127.0.0.1:${HEALOPS_SERVER_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: 1.0
+    mem_limit: 512m
+
+  aiops-agent:
+    build:
+      context: ./apps/healops/server
+      dockerfile: Dockerfile.agent
+    restart: unless-stopped
+    depends_on:
+      aiops-server:
+        condition: service_started
+    environment:
+      AIOPS_SERVER_URL: http://aiops-server:8080
+      RUST_LOG: ${RUST_LOG:-info}
+    cpus: 0.5
+    mem_limit: 256m
+
+  client:
+    build:
+      context: ./apps/healops/client
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      aiops-server:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${HEALOPS_CLIENT_PORT:-8088}:80"
+    cpus: 0.5
+    mem_limit: 128m
+
+volumes:
+  healops_selfhosted_pg:
+  healops_selfhosted_files:
