@@ -63,12 +63,21 @@ public class LabAuthController {
     }
 
     @GET
+    @Path("/status")
+    @PermitAll
+    public StatusResponse status() {
+        return new StatusResponse("microservices-auth", "UP");
+    }
+
+    @GET
     @Path("/me")
     @Authenticated
     public UserResponse me() {
         return new UserResponse(UUID.fromString(jwt.getClaim("uid")),
                 jwt.getClaim("name"), LabRole.valueOf(jwt.getClaim("role")));
     }
+
+    public record StatusResponse(String service, String status) { }
 
     public record BootstrapRequest(
             @NotBlank @Size(min = 3, max = 64) @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9._-]*") String username,

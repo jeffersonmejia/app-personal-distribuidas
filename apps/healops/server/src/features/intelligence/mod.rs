@@ -1,4 +1,2 @@
-pub mod application;
-pub mod domain;
-pub mod infrastructure;
-pub mod presentation;
+pub mod llm_diagnosis;
+pub mod onnx_diagnosis;

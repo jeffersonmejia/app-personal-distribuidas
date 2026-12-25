@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::features::auth::{
     application::ports::{
-        AioPsUserAdministration, InitialAdministratorRepository, NewAioPsUser,
+        ActiveSessionRecord, AioPsUserAdministration, InitialAdministratorRepository, NewAioPsUser,
         RefreshTokenRepository, UserAuthenticator,
     },
     domain::{
@@ -204,9 +204,11 @@ impl RefreshTokenRepository for PostgresAuthRepository {
             )
             .await
             .map_err(|_| AuthError::Storage)?;
-        let Some(token) = tx.query_opt("SELECT id,family_id,issued_at,(expires_at > to_timestamp($2)),(consumed_at IS NOT NULL),(revoked_at IS NOT NULL) FROM aiops.refresh_tokens WHERE token_hash=$1 FOR UPDATE", &[&current_token_hash,&millis(issued_at_unix_ms)?]).await.map_err(|_| AuthError::Storage)? else { tx.commit().await.map_err(|_| AuthError::Storage)?; return Ok(RefreshRotation::Invalid); };
+        let Some(token) = tx.query_opt("SELECT id,family_id,issued_at,(expires_at > to_timestamp($2)),(consumed_at IS NOT NULL),(revoked_at IS NOT NULL),user_agent,client_ip FROM aiops.refresh_tokens WHERE token_hash=$1 FOR UPDATE", &[&current_token_hash,&millis(issued_at_unix_ms)?]).await.map_err(|_| AuthError::Storage)? else { tx.commit().await.map_err(|_| AuthError::Storage)?; return Ok(RefreshRotation::Invalid); };
         let token_id: Uuid = token.get(0);
         let family_id: Uuid = token.get(1);
+        let prev_user_agent: Option<String> = token.get(6);
+        let prev_client_ip: Option<String> = token.get(7);
         let issued = millis(issued_at_unix_ms)?;
         if token.get::<_, bool>(4) {
             tx.execute("UPDATE aiops.refresh_tokens SET revoked_at=to_timestamp($2) WHERE family_id=$1 AND revoked_at IS NULL", &[&family_id,&issued]).await.map_err(|_| AuthError::Storage)?;
@@ -240,7 +242,7 @@ impl RefreshTokenRepository for PostgresAuthRepository {
         )
         .await
         .map_err(|_| AuthError::Storage)?;
-        tx.execute("INSERT INTO aiops.refresh_tokens (id,family_id,token_hash,user_id,issued_at,expires_at) VALUES ($1,$2,$3,$4,to_timestamp($5),to_timestamp($6))", &[&Uuid::new_v4(),&family_id,&replacement_token_hash,&user_id,&issued,&millis(replacement_expires_at_unix_ms)?]).await.map_err(|_| AuthError::Storage)?;
+        tx.execute("INSERT INTO aiops.refresh_tokens (id,family_id,token_hash,user_id,issued_at,expires_at,user_agent,client_ip) VALUES ($1,$2,$3,$4,to_timestamp($5),to_timestamp($6),$7,$8)", &[&Uuid::new_v4(),&family_id,&replacement_token_hash,&user_id,&issued,&millis(replacement_expires_at_unix_ms)?,&prev_user_agent,&prev_client_ip]).await.map_err(|_| AuthError::Storage)?;
         tx.execute(
             audit_sql(),
             &[
@@ -301,6 +303,85 @@ impl RefreshTokenRepository for PostgresAuthRepository {
             .map_err(|_| AuthError::Storage)?;
         }
         tx.commit().await.map_err(|_| AuthError::Storage)
+    }
+
+    async fn record_session_metadata(
+        &self,
+        token_hash: &str,
+        user_agent: Option<&str>,
+        client_ip: Option<&str>,
+    ) -> Result<(), AuthError> {
+        let client = self.client().await?;
+        client
+            .execute(
+                "UPDATE aiops.refresh_tokens SET user_agent=$2, client_ip=$3 WHERE token_hash=$1",
+                &[&token_hash, &user_agent, &client_ip],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+        Ok(())
+    }
+
+    async fn list_active_sessions(
+        &self,
+        user_id: Uuid,
+        current_token_hash: Option<&str>,
+    ) -> Result<Vec<ActiveSessionRecord>, AuthError> {
+        let client = self.client().await?;
+        let rows = client
+            .query(
+                "SELECT active.family_id,
+                        to_char(MIN(all_t.issued_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS started_at,
+                        to_char(MAX(active.issued_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_active_at,
+                        to_char(MAX(active.expires_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at,
+                        MAX(active.user_agent) AS user_agent,
+                        MAX(active.client_ip) AS client_ip,
+                        BOOL_OR(active.token_hash = $2) AS is_current
+                 FROM aiops.refresh_tokens active
+                 JOIN aiops.refresh_tokens all_t ON all_t.family_id = active.family_id
+                 WHERE active.user_id = $1
+                   AND active.revoked_at IS NULL
+                   AND active.consumed_at IS NULL
+                   AND active.expires_at > statement_timestamp()
+                 GROUP BY active.family_id
+                 ORDER BY BOOL_OR(active.token_hash = $2) DESC, MAX(active.issued_at) DESC",
+                &[&user_id, &current_token_hash.unwrap_or("")],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| ActiveSessionRecord {
+                family_id: row.get(0),
+                started_at: row.get(1),
+                last_active_at: row.get(2),
+                expires_at: row.get(3),
+                user_agent: row.get(4),
+                client_ip: row.get(5),
+                is_current: row.get(6),
+            })
+            .collect())
+    }
+
+    async fn revoke_session_family(
+        &self,
+        user_id: Uuid,
+        family_id: Uuid,
+        revoked_at_unix_ms: u64,
+    ) -> Result<bool, AuthError> {
+        let client = self.client().await?;
+        let revoked = millis(revoked_at_unix_ms)?;
+        let updated = client
+            .execute(
+                "UPDATE aiops.refresh_tokens
+                 SET revoked_at = to_timestamp($3)
+                 WHERE user_id = $1 AND family_id = $2 AND revoked_at IS NULL",
+                &[&user_id, &family_id, &revoked],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+        Ok(updated > 0)
     }
 }
 

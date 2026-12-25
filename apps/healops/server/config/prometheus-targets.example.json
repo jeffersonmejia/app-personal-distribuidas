@@ -1,0 +1,47 @@
+{
+  "services": [
+    {
+      "id": "aiops-app",
+      "name": "HealOps",
+      "job": "aiops-app",
+      "application": "aiops-app",
+      "kind": "APPLICATION",
+      "containerMonitored": false
+    },
+    {
+      "id": "microservices-auth",
+      "name": "Auth",
+      "job": "microservices-auth",
+      "application": "microservices-auth",
+      "kind": "SERVICE",
+      "containerMonitored": true
+    },
+    {
+      "id": "microservices-products",
+      "name": "Products",
+      "job": "microservices-products",
+      "application": "microservices-products",
+      "kind": "SERVICE",
+      "containerMonitored": true
+    },
+    {
+      "id": "microservices-orders",
+      "name": "Orders",
+      "job": "microservices-orders",
+      "application": "microservices-orders",
+      "kind": "SERVICE",
+      "containerMonitored": true
+    }
+  ],
+  "queries": {
+    "serviceUp": "up{{job_selector}}",
+    "requestsPerSecond": "sum by (application) (rate(http_server_requests_seconds_count{{application_selector}}[1m]))",
+    "latencyQuantile": "histogram_quantile({quantile}, sum by (application,le) (rate(http_server_requests_seconds_bucket{{application_selector}}[5m])))",
+    "processCpu": "process_cpu_usage{{application_selector}}",
+    "systemMemory": "system_memory_usage_ratio{{application_selector}}",
+    "heapUsed": "aiops_jvm_heap_used_bytes{{application_selector}}",
+    "heapMax": "aiops_jvm_heap_max_bytes{{application_selector}}",
+    "containerRunning": "aiops_container_running{{container_selector}}",
+    "containerObservedAt": "aiops_container_observed_at_seconds{{container_selector}}"
+  }
+}

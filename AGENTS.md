@@ -23,10 +23,13 @@ Keep changes within the component that owns them. Before changing a boundary, AP
 | <img src="https://api.iconify.design/lucide/file-code-2.svg?color=%230078D4" width="20" height="20" alt=""> | HealOps contracts | `apps/healops/contracts/` | Shared API and event contracts |
 | <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Auth | `apps/workloads/microservices/auth/` | Quarkus authentication service |
 | <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices Products and Orders | `apps/workloads/microservices/products/`, `apps/workloads/microservices/orders/` | Spring Boot services |
-| <img src="https://api.iconify.design/lucide/panels-top-left.svg?color=%230078D4" width="20" height="20" alt=""> | Microservices client | `apps/workloads/microservices/client/` | React web client |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | ML workload | `apps/workloads/ml/` | Model training and evaluation |
-| <img src="https://api.iconify.design/lucide/server.svg?color=%230078D4" width="20" height="20" alt=""> | Local infrastructure | `compose.yaml`, `infrastructure/` | Separate PostgreSQL databases and observability configuration |
-| <img src="https://api.iconify.design/lucide/wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Local CLI and quality checks | `tools/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
+| <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | Databases | `compose.yaml`, `infrastructure/database/` | Separate PostgreSQL instances and initialization scripts for HealOps and Microservices |
+| <img src="https://api.iconify.design/lucide-chart-no-axes-combined.svg?color=%230078D4" width="20" height="20" alt=""> | Metrics observability | `infrastructure/observability/` | Its Compose project runs Prometheus and Grafana; local executable commands remain available. This is separate from the database Compose project. |
+| <img src="https://api.iconify.design/lucide-network.svg?color=%230078D4" width="20" height="20" alt=""> | Network gateway | `infrastructure/network/` | Traefik routes local API traffic; the directory contains the Compose project that integrates the protected workload. |
+| <img src="https://api.iconify.design/lucide-shield.svg?color=%230078D4" width="20" height="20" alt=""> | Security detection | `infrastructure/security/` | CrowdSec acquisition configuration for IOC/security-signal detection from gateway logs; its bouncer applies local decisions. |
+| <img src="https://api.iconify.design/lucide/cloud.svg?color=%230078D4" width="20" height="20" alt=""> | AWS lab infrastructure | `infrastructure/terraform/` | EC2 and network foundation for AWS Academy Learner Lab; reuses `LabInstanceProfile` without managing IAM. Application deployment remains pending. |
+| <img src="https://api.iconify.design/lucide-wrench.svg?color=%230078D4" width="20" height="20" alt=""> | Local CLI and quality checks | `tools/`, `quality/`, `.github/workflows/` | Local operations, integration checks, and CI |
 
 ```mermaid
 flowchart LR
@@ -34,12 +37,20 @@ flowchart LR
     HealOps --> Operator[Operator reviews evidence]
     Operator --> Action[Authorized recovery]
     Lab[Microservices: Auth, Products, Orders] --> Databases[(Separate PostgreSQL databases)]
-    Infra[Infrastructure and observability] -. supports .-> HealOps
-    Infra -. supports .-> Lab
+    DB[Database infrastructure<br/>PostgreSQL] -. persists .-> HealOps
+    DB -. persists .-> Lab
+    Metrics[Metrics observability<br/>Prometheus and Grafana] -. observes .-> HealOps
+    Metrics -. observes .-> Lab
+    Gateway[Network gateway<br/>Traefik] -. routes .-> Lab
+    Security[Security detection<br/>CrowdSec] -. analyzes gateway logs .-> Gateway
     Model[Optional ML workload] -. when requested .-> HealOps
 ```
 
-The Compose file provisions the two PostgreSQL databases. Application services and observability tools have their own scripts and configuration; do not assume Compose starts the whole platform.
+Infrastructure is split by responsibility under `infrastructure/`; see its [map](infrastructure/README.md). The root Compose file provisions the two PostgreSQL databases; Prometheus and Grafana provide metrics observability; Traefik handles network routing; and CrowdSec configuration lives under security detection, integrated by the network Compose project. These areas use different technologies and startup workflows. Do not assume one Compose command starts the whole platform. Keep IOC/security detection distinct from metrics dashboards and network routing when changing these components.
+
+### Future work: log observability with Kibana
+
+Evaluate the separate Kibana log pipeline documented in [`infrastructure/observability/kibana/README.md`](infrastructure/observability/kibana/README.md). Prometheus remains in its own metrics directory. Kibana would require a compatible log store such as Elasticsearch or OpenSearch, log collection and retention policies, and resource measurements. Assess storage, memory, and CPU costs before enabling it locally or in CI. Kibana and its log backend are not currently part of the repository infrastructure.
 
 ## <img src="https://api.iconify.design/lucide/layers-3.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Technology map
 
@@ -48,9 +59,9 @@ Use the repository manifests and lockfiles as the source of truth. The following
 | | Component | Project requirement |
 |:-:| --- | --- |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust backend | Stable Rust, MSRV 1.88; Axum 0.8.9 |
-| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Microservices Auth | Java 25; Quarkus 3.40.1.2 |
-| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Microservices Products and Orders | Java 25; Spring Boot 4.1.2 |
-| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | Web clients | React 19.3.1, TypeScript 7.0.2, Vite 8.3.8, pnpm 12.18.0 |
+| <img src="https://api.iconify.design/simple-icons/quarkus.svg?color=%234695EB" width="20" height="20" alt=""> | Microservices Auth | Java 21; Quarkus 3.40.1.2 |
+| <img src="https://api.iconify.design/simple-icons/springboot.svg?color=%236DB33F" width="20" height="20" alt=""> | Microservices Products and Orders | Java 21; Spring Boot 4.1.2 |
+| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | Web client | React 19.3.1, TypeScript 7.0.2, Vite 8.3.8, pnpm 12.18.0 |
 | <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | Persistence | PostgreSQL `18.7-bookworm`; separate HealOps and microservices instances |
 | <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | ML workload | Python `>=3.11,<3.14`; dependencies are managed in `apps/workloads/ml/` |
 
@@ -70,7 +81,7 @@ Check the component's manifest and lockfile before relying on or changing a vers
   | --- | --- |
   | Rust (`apps/healops/server/`) | `cargo fmt --all -- --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` |
   | Java (`apps/`) | `./mvnw --batch-mode --no-transfer-progress test` (PowerShell: `./mvnw.cmd -B -DskipTests package` for a package build) |
-  | Either web client directory | `pnpm lint`; `pnpm test`; `pnpm build` |
+  | HealOps web client (`apps/healops/client/`) | `pnpm lint`; `pnpm test`; `pnpm build` |
   | ML (`apps/workloads/ml/`) | `uv sync --locked`; in PowerShell set `$env:PYTHONPATH = "src"`, then run `uv run --locked python -m unittest discover -s tests -v` |
 
 - Use `rg` and `rg --files` for repository searches. For short reads, use `rg -n` or bounded `Get-Content`; use `Get-Content -Raw` only when the full file is needed. Use `apply_patch` for localized edits, then inspect the diff.
@@ -91,6 +102,12 @@ Check the component's manifest and lockfile before relying on or changing a vers
 - For Rust work in `apps/healops/server/`, start with `rust-router`; follow its routing guidance to any more specific Rust skill needed for ownership, async, errors, performance, or domain design.
 - For Java services, use `quarkus-update` for `apps/workloads/microservices/auth/` and `java-springboot` for `apps/workloads/microservices/products/` and `apps/workloads/microservices/orders/`.
 - For web client work, use `vercel-react-best-practices` for React performance and component patterns, `typescript-advanced-types` for complex type design, and `vite` for Vite configuration or behavior.
+- HealOps web client UI design rules (`apps/healops/client/`):
+  - Primary accent color: Apple iOS System Blue (`#007AFF` in light mode, `#0A84FF` in dark mode) with vivid cyan/sky accents — avoid muted/dull blues or flat gray inputs.
+  - Visual language: iOS 26/27 **Liquid Glass** (translucent blurred glass surfaces with `backdrop-filter: blur() saturate()`, specular top highlights, hairline `0.5px` rims, and soft focus halos — no harsh/thick borders).
+  - Concentric iOS 27 rounding: large rounded cards (`2.35rem` / `1.75rem`), full pill/capsule inputs and buttons (`9999px`), and circular iOS-style checkboxes (`9999px`).
+  - Typography, icons, and copy: `SF Pro Display` / `SF Pro Text` / `SF Mono` stack (with `Inter` fallback on Windows), filled SF Symbols-style SVG icons (`src/shared/ui/SfIcon.tsx`), no stacked eyebrow titles above headings, no middle-dot (`·`) separators, and no icon inside the `Entrar` login button.
+  - Loading states: visible per-section Liquid Glass shimmer skeletons (`src/shared/ui/Skeleton.tsx`) with smooth in-place opacity fades — never bouncy vertical entrance animations.
 - For infrastructure and delivery work, use `docker-compose-patterns` for Compose changes, `prometheus-configuration` or `grafana-dashboards` for observability, and `github-actions-templates` for workflow changes.
 - For the optional model workload, use `ml-pipeline-workflow` for end-to-end ML pipelines and `python-testing-patterns` for Python tests. Do not run the workload unless the user requests it.
 - For edits to `README.md`, `docs/`, or agent guides including this file, use `professional-documentation`: inspect authoritative repository sources first, write concise and verifiable GitHub Markdown, and check changed links, headings, commands, and diagrams where applicable. Do not add unsupported claims or duplicate existing guidance.
@@ -110,7 +127,7 @@ Build from the repository root with `cargo build --manifest-path tools/Cargo.tom
 | `git commit-metrics` | Automation-only; requires `--message`, stages only `README.md`, commits, and pushes to `origin/dev`. | `dev-tools git commit-metrics --message "docs: update staging-to-main lead-time badges"` |
 | `git sync` | Requires a clean working tree on `dev`; fetches, rebases onto `origin/dev`, and pushes. | `dev-tools git sync` |
 | `platform start` | Optional `--readiness-timeout SECONDS` (default 300). | `dev-tools platform start --readiness-timeout 300` |
-| `healops start-java`, `healops start-rust` | None. | `dev-tools healops start-rust` |
+| `healops start-rust` | None; starts the Rust backend (`apps/healops/server/`). | `dev-tools healops start-rust` |
 | `microservices start SERVICE` | `SERVICE`: `auth`, `products`, or `orders`; optional `--postgres-port PORT`. | `dev-tools microservices start products` |
 | `microservices build` | Optional `--wsl-distribution NAME` (default `Ubuntu`). | `dev-tools microservices build` |
 | `microservices deploy` | Optional `--wsl-distribution NAME`, `--postgres-port PORT`, `--container-suffix SUFFIX`, `--port-forward-state PATH`, `--enable-evaluation-faults`. | `dev-tools microservices deploy --postgres-port 55436` |

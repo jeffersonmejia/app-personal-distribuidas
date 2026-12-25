@@ -1,0 +1,88 @@
+openapi: 3.1.1
+info:
+  title: HealOps Network Protection Observations
+  version: 1.0.0
+  description: Authenticated, read-only aggregation of observed Traefik traffic and bouncer health.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - accessToken: []
+tags:
+  - name: network
+    description: Local HTTP protection observations.
+paths:
+  /api/v1/network:
+    get:
+      operationId: getNetworkSnapshot
+      tags: [network]
+      summary: Read recent requests, security-layer blocks, and temporal overlap with server errors.
+      description: >-
+        Samples the last 4 MiB of the current proxy access log within a 15-minute window,
+        every 5 seconds. sampled indicates that the file exceeded this bound; rotated
+        files are not read. At most 100 source IPs are returned, ordered by requests.
+        blocked includes pre-origin 403 and 429 responses, excluding application 403s.
+        IPs are the addresses observed by the proxy; NAT can merge distinct clients.
+        Temporal coincidence is not evidence of causality. No mutation endpoint exists.
+      responses:
+        '200':
+          description: Latest snapshot; availability flags distinguish missing data from zero activity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '401':
+          description: Authentication required.
+        '503':
+          description: Authentication storage unavailable.
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Snapshot:
+      type: object
+      required: [configured, observedAt, windowSeconds, logAvailable, proxyAvailable, bouncerAvailable, activeDecisions, sampled, requests, blocked, rateLimited, serverErrors, uniqueIps, ips, timeline]
+      properties:
+        configured: {type: boolean}
+        observedAt: {type: string, format: date-time}
+        windowSeconds: {type: integer, const: 900}
+        logAvailable: {type: boolean}
+        proxyAvailable: {type: boolean}
+        bouncerAvailable: {type: boolean}
+        activeDecisions: {type: [integer, 'null'], minimum: 0}
+        sampled: {type: boolean}
+        requests: {type: integer, minimum: 0}
+        blocked: {type: integer, minimum: 0}
+        rateLimited: {type: integer, minimum: 0}
+        serverErrors: {type: integer, minimum: 0}
+        uniqueIps: {type: integer, minimum: 0}
+        ips:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/IpActivity'
+        timeline:
+          type: array
+          items:
+            type: object
+            required: [minute, requests, blocked, serverErrors]
+            properties:
+              minute: {type: integer, description: UTC Unix timestamp truncated to a minute.}
+              requests: {type: integer, minimum: 0}
+              blocked: {type: integer, minimum: 0}
+              serverErrors: {type: integer, minimum: 0}
+    IpActivity:
+      type: object
+      required: [ip, requests, blocked, rateLimited, serverErrors, averageLatencyMs, services]
+      properties:
+        ip: {type: string, description: Canonical IPv4 or IPv6 address observed by Traefik.}
+        requests: {type: integer, minimum: 1}
+        blocked: {type: integer, minimum: 0}
+        rateLimited: {type: integer, minimum: 0}
+        serverErrors: {type: integer, minimum: 0}
+        averageLatencyMs: {type: number, minimum: 0}
+        services:
+          type: array
+          items: {type: string, enum: [auth, products, orders]}

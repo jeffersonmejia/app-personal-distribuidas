@@ -31,6 +31,8 @@ agent-grpc = ["dep:tonic", "dep:tonic-prost", "dep:prost", "dep:tokio-stream", "
 agent-executor = ["agent-grpc", "dep:bollard"]
 
 [dependencies]
+async-nats = "0.53.0"
+redis = { version = "=0.32.7", default-features = false, features = ["tokio-comp", "connection-manager"] }
 async-trait = "0.1.92"
 axum = { version = "0.8.9", features = ["json", "ws"] }
 bcrypt = "0.19.3"
@@ -40,10 +42,10 @@ futures-util = "=0.3.34"
 ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["fast", "std", "zeroize"] }
 hex = "=0.4.3"
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
 parking_lot = "=0.12.5"
 prometheus = "=0.14.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+ring = "=0.17.14"
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.154"

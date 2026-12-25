@@ -1,5 +1,7 @@
 # Dashboard Grafana AIOps
 
+For the Docker Compose workflow, use [`../README.md`](../README.md). This guide documents the separate local executable workflow.
+
 En Windows, inicia Grafana OSS y provisiona datasource/dashboard con:
 
 ```powershell

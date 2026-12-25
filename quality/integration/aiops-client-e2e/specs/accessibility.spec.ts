@@ -93,7 +93,7 @@ test('keyboard navigation, contrast tokens and mobile layout cover the five clie
     ['Servicios', 'Servicios'],
     ['Incidentes', 'Incidentes'],
     ['Ajustes', 'Ajustes'],
-    ['IA', 'IA'],
+    ['Reglas', 'Reglas'],
   ] as const) {
     const navigationLink = page.getByRole('link', { name: label, exact: true })
     await navigationLink.focus()
@@ -109,7 +109,7 @@ test('keyboard navigation, contrast tokens and mobile layout cover the five clie
     await expectNoHorizontalOverflow(page)
   }
 
-  await expect(page.getByRole('heading', { name: 'Predicción en los próximos 60 segundos' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Evaluación de riesgo actual' })).toBeVisible()
   const notificationTrigger = page.getByRole('button', { name: /Notificaciones/ })
   await notificationTrigger.focus()
   await page.keyboard.press('Enter')

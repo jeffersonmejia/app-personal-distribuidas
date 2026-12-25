@@ -504,58 +504,26 @@ pub fn start_platform(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
-pub fn start_healops(root: &Path, rust: bool) -> Result<(), Box<dyn std::error::Error>> {
-    apply_env(root, true)?;
+pub fn start_healops(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    apply_env(root, false)?;
     if std::env::var_os("COMPOSE_PROJECT_NAME").is_none() {
         set("COMPOSE_PROJECT_NAME", project_name(root));
     }
-    if rust {
-        util::require_files(root, &["aiops-bootstrap-password", "aiops-jwt-signing-key"])?;
-        set(
-            "AIOPS_BOOTSTRAP_SECRET_FILE",
-            root.join(".secrets/aiops-bootstrap-password"),
-        );
-        set(
-            "AIOPS_JWT_SIGNING_KEY_FILE",
-            root.join(".secrets/aiops-jwt-signing-key"),
-        );
-    } else {
-        util::require_files(
-            root,
-            &[
-                "aiops-bootstrap-password",
-                "aiops-jwt-signing-key",
-                "aiops-app-password",
-            ],
-        )?;
-        set(
-            "AIOPS_BOOTSTRAP_SECRET_FILE",
-            root.join(".secrets/aiops-bootstrap-password"),
-        );
-        set(
-            "AIOPS_JWT_SIGNING_KEY_FILE",
-            root.join(".secrets/aiops-jwt-signing-key"),
-        );
-    }
+    util::require_files(root, &["aiops-bootstrap-password", "aiops-jwt-signing-key"])?;
+    set(
+        "AIOPS_BOOTSTRAP_SECRET_FILE",
+        root.join(".secrets/aiops-bootstrap-password"),
+    );
+    set(
+        "AIOPS_JWT_SIGNING_KEY_FILE",
+        root.join(".secrets/aiops-jwt-signing-key"),
+    );
     let port = port_env("AIOPS_POSTGRES_PORT", 55432)?;
-    if rust {
-        let url = std::env::var("AIOPS_DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://aiops_app@127.0.0.1:55432/aiops_db".into());
-        let updated = replace_local_port(&url, port);
-        set("AIOPS_DATABASE_URL", updated);
-    } else {
-        let url = std::env::var("AIOPS_DB_URL").unwrap_or_default();
-        if !url.starts_with("jdbc:postgresql://127.0.0.1:") {
-            return Err("AIOPS_DB_URL must target the local PostgreSQL listener".into());
-        }
-        let updated = replace_local_port(&url, port);
-        set("AIOPS_DB_URL", updated);
-    }
-    let compose_services = if rust {
-        vec!["aiops-postgres"]
-    } else {
-        vec!["aiops-postgres", "microservices-postgres"]
-    };
+    let url = std::env::var("AIOPS_DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://aiops_app@127.0.0.1:55432/aiops_db".into());
+    let updated = replace_local_port(&url, port);
+    set("AIOPS_DATABASE_URL", updated);
+    let compose_services = vec!["aiops-postgres"];
     let mut compose_args = vec![
         "--env-file",
         ".env",
@@ -576,30 +544,17 @@ pub fn start_healops(root: &Path, rust: bool) -> Result<(), Box<dyn std::error::
     ];
     compose_args.extend(compose_services);
     compose(root, &compose_args)?;
-    if rust {
-        util::run(
-            "cargo",
-            [
-                "run",
-                "--manifest-path",
-                "apps/healops/server/Cargo.toml",
-                "--bin",
-                "aiops-server",
-            ],
-            root,
-        )?;
-    } else {
-        run_maven(
-            root,
-            &[
-                "-f",
-                "apps/pom.xml",
-                "-pl",
-                "healops/legacy",
-                "spring-boot:run",
-            ],
-        )?;
-    }
+    util::run(
+        "cargo",
+        [
+            "run",
+            "--manifest-path",
+            "apps/healops/server/Cargo.toml",
+            "--bin",
+            "aiops-server",
+        ],
+        root,
+    )?;
     Ok(())
 }
 
@@ -668,6 +623,7 @@ pub fn build_microservices(root: &Path, distro: &str) -> Result<(), Box<dyn std:
             )
             .into());
         }
+        let windows_service = service.to_string_lossy().replace('\\', "/");
         let linux_path = util::checked_output(
             util::command(
                 "wsl.exe",
@@ -677,7 +633,7 @@ pub fn build_microservices(root: &Path, distro: &str) -> Result<(), Box<dyn std:
                     "--",
                     "wslpath",
                     "-a",
-                    service.to_str().unwrap_or(""),
+                    &windows_service,
                 ],
                 root,
             )?,
@@ -756,6 +712,7 @@ pub fn deploy_microservices(
             crate::bootstrap::random_secret()?,
         )?;
     }
+    let windows_root = root.to_string_lossy().replace('\\', "/");
     let linux_root = util::checked_output(
         util::command(
             "wsl.exe",
@@ -765,7 +722,7 @@ pub fn deploy_microservices(
                 "--",
                 "wslpath",
                 "-a",
-                root.to_str().ok_or("invalid repo path")?,
+                &windows_root,
             ],
             root,
         )?,
@@ -819,6 +776,7 @@ pub fn deploy_microservices(
     let mut created = Vec::new();
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         for (base, image, port) in containers {
+            let internal_port = crate::rootless::internal_port(port);
             let name = format!("{base}{suffix}");
             let (secret, db, username) = match base {
                 "microservices-auth" => ("auth-db-password", "auth_db", "auth_service"),
@@ -886,10 +844,17 @@ pub fn deploy_microservices(
                 "-e".into(),
                 "LAB_AUTH_QUARKUS_SERVER_ADDRESS=127.0.0.1".into(),
                 "-e".into(),
-                format!("LAB_AUTH_QUARKUS_SERVER_PORT={port}"),
+                format!("LAB_AUTH_QUARKUS_SERVER_PORT={internal_port}"),
                 "-e".into(),
-                format!("LAB_ORDERS_PRODUCTS_BASE_URL=http://127.0.0.1:18082"),
-                image.into(),
+                format!("LAB_ORDERS_PRODUCTS_BASE_URL=http://127.0.0.1:{}", crate::rootless::internal_port(18082)),
+                "-e".into(),
+                format!("LAB_PRODUCTS_SERVER_PORT={internal_port}"),
+                "-e".into(),
+                format!("LAB_ORDERS_SERVER_PORT={internal_port}"),
+                "-e".into(),
+                "LAB_PRODUCTS_JWT_PUBLIC_KEY_FILE=/run/secrets/microservices-auth-public-key.pem".into(),
+                "--health-cmd".into(),
+                format!("curl -fsS http://127.0.0.1:{internal_port}/actuator/health/readiness"),
             ];
             if base.ends_with("auth") {
                 docker_args.extend(["--mount".into(),format!("type=bind,source={linux_secrets}/microservices-auth-bootstrap-key,target=/run/secrets/microservices-auth-bootstrap-key,readonly"),"--mount".into(),format!("type=bind,source={linux_secrets}/microservices-auth-private-key.pem,target=/run/secrets/microservices-auth-private-key.pem,readonly"),"-e".into(),"LAB_AUTH_BOOTSTRAP_SECRET_FILE=/run/secrets/microservices-auth-bootstrap-key".into(),"-e".into(),"LAB_AUTH_JWT_PRIVATE_KEY_FILE=/run/secrets/microservices-auth-private-key.pem".into(),"-e".into(),"LAB_AUTH_JWT_PUBLIC_KEY_FILE=/run/secrets/microservices-auth-public-key.pem".into(),"-e".into(),"LAB_AUTH_JWT_PUBLIC_KEY_LOCATION=file:/run/secrets/microservices-auth-public-key.pem".into(),"-e".into(),"LAB_AUTH_CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173".into()]);
@@ -908,6 +873,7 @@ pub fn deploy_microservices(
                         .into(),
                 ]);
             }
+            docker_args.push(image.into());
             if base.ends_with("products") || base.ends_with("orders") {
                 docker_args.push("--server.address=127.0.0.1".into());
             }
@@ -915,7 +881,7 @@ pub fn deploy_microservices(
                 "wsl.exe",
                 std::iter::once("-d".into())
                     .chain(std::iter::once(args.wsl_distribution.clone()))
-                    .chain(["--".into(), "docker".into(), "run".into()])
+                    .chain(["--exec".into(), "docker".into(), "run".into()])
                     .chain(docker_args),
                 root,
             )?;
@@ -929,13 +895,18 @@ pub fn deploy_microservices(
                 format!("http://127.0.0.1:{port}/actuator/health/readiness")
             };
             let deadline = Instant::now() + Duration::from_secs(120);
+            let container_name = format!("{base}{suffix}");
+            let ready = || {
+                util::command("wsl.exe", ["-d", &args.wsl_distribution, "--exec", "docker", "inspect", "--format", "{{.State.Health.Status}}", &container_name], root)
+                    .is_ok_and(|result| result.status.success() && String::from_utf8_lossy(&result.stdout).trim() == "healthy")
+            };
             while Instant::now() < deadline {
-                if util::is_ready(&url) {
+                if ready() {
                     break;
                 }
                 thread::sleep(Duration::from_secs(2));
             }
-            if !util::is_ready(&url) {
+            if !ready() {
                 return Err(format!("container {base} did not become ready at {url}").into());
             }
         }

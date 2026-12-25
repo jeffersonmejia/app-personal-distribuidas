@@ -54,6 +54,13 @@ lab:
     fault-injection:
       enabled: ${LAB_PRODUCTS_FAULT_INJECTION_ENABLED:false}
       key-file: ${LAB_PRODUCTS_FAULT_INJECTION_KEY_FILE:file:/run/secrets/products-evaluation-key}
+    grpc:
+      enabled: ${LAB_PRODUCTS_GRPC_ENABLED:true}
+      address: ${LAB_PRODUCTS_GRPC_ADDRESS:127.0.0.1}
+      port: ${LAB_PRODUCTS_GRPC_PORT:19082}
+  nats:
+    enabled: ${LAB_NATS_ENABLED:true}
+    url: ${LAB_NATS_URL:nats://127.0.0.1:4222}
 
 management:
   endpoints:

@@ -13,7 +13,7 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
-[![Java](https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Quarkus](https://img.shields.io/badge/Quarkus-3.40.1.2-4695EB?logo=quarkus&logoColor=white)](https://quarkus.io/)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.7-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -56,7 +56,7 @@ This monorepo contains two independent functional areas, plus an optional ML wor
 | | Area | Description |
 |:-:|---|---|
 | <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | **HealOps** | Rust backend and React client for observing services, reviewing incidents, and supporting diagnosis. |
-| <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%230078D4" width="20" height="20" alt=""> | **Microservices** | Auth (Quarkus), Products and Orders (Spring Boot), and a React client. A controlled environment for validating authentication, the product catalog, and order flows. |
+| <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%230078D4" width="20" height="20" alt=""> | **Microservices** | Auth (Quarkus), Products and Orders (Spring Boot). A controlled backend environment for validating authentication, the product catalog, and order flows. |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | **ML workload** | Model training and evaluation. Runs **only when requested** and is not part of the normal startup. |
 
 > [!NOTE]
@@ -75,12 +75,9 @@ flowchart LR
     end
 
     subgraph Microservices
-        LC[Microservices Client<br/>React] --> AUTH[Auth<br/>Quarkus]
-        LC --> PROD[Products<br/>Spring Boot]
-        LC --> ORD[Orders<br/>Spring Boot]
-        AUTH --> LDB[(Microservices DB<br/>PostgreSQL)]
-        PROD --> LDB
-        ORD --> LDB
+        AUTH[Auth<br/>Quarkus] --> LDB[(Microservices DB<br/>PostgreSQL)]
+        PROD[Products<br/>Spring Boot] --> LDB
+        ORD[Orders<br/>Spring Boot] --> LDB
     end
 
     subgraph Observability
@@ -98,11 +95,9 @@ flowchart LR
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | `apps/healops/server/` | HealOps API and services in Rust. |
 | <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | `apps/healops/client/` | HealOps web interface in React. |
 | <img src="https://api.iconify.design/lucide/file-text.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/contracts/` | Shared HealOps contracts, including OpenAPI and events. |
-| <img src="https://api.iconify.design/lucide/archive.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/legacy/` | Previous Spring backend retained as a reference. |
 | <img src="https://api.iconify.design/lucide/lock.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/auth/` | Microservices identity service (Quarkus). |
 | <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/products/` | Products service (Spring Boot). |
 | <img src="https://api.iconify.design/lucide/receipt.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/orders/` | Orders service (Spring Boot). |
-| <img src="https://api.iconify.design/lucide/monitor.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/client/` | Microservices web client. |
 | <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/ml/` | ML model training and evaluation. |
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
 | <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `tools/` | Rust `dev-tools` CLI for bootstrap, startup, quality, Git, observability, and ML operations. |
@@ -116,7 +111,7 @@ flowchart LR
 | | Component | Main technologies |
 |:-:|---|---|
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | **HealOps** | Stable Rust (MSRV 1.88), Axum 0.8.9, React 19, TypeScript 7, Vite 8 |
-| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | **Microservices** | Java 25, Quarkus 3.40.1.2 (Auth), Spring Boot 4.1.2 (Products and Orders) |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | **Microservices** | Java 21, Quarkus 3.40.1.2 (Auth), Spring Boot 4.1.2 (Products and Orders) |
 | <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | **Persistence** | PostgreSQL 18.7, with separate databases for HealOps and the microservices |
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | **Local infrastructure** | Docker Compose, Prometheus, Grafana |
 | <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | **ML workload** | Python `>=3.11,<3.14`; environment and dependencies in `apps/workloads/ml/` |
@@ -128,7 +123,7 @@ flowchart LR
 
 | | Language | Area | Usage |
 |:-:|---|---|---|
-| <img src="https://api.iconify.design/simple-icons/typescript.svg?color=%233178C6" width="20" height="20" alt=""> | TypeScript | Frontend (HealOps and microservices) | React web clients. |
+| <img src="https://api.iconify.design/simple-icons/typescript.svg?color=%233178C6" width="20" height="20" alt=""> | TypeScript | Frontend (HealOps) | React web client. |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust | Backend (HealOps) | Platform API and backend services. |
 | <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java | Backend (microservices) | Auth (Quarkus), Products and Orders (Spring Boot). |
 | <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | SQL | Databases (HealOps and microservices) | PostgreSQL schemas, migrations, and database scripts. |
@@ -145,9 +140,9 @@ flowchart LR
 | <img src="https://api.iconify.design/lucide/app-window.svg?color=%230078D4" width="20" height="20" alt=""> | Windows 11 | Local operations CLI |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Stable Rust and Cargo | Build the `dev-tools` CLI |
 | <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | Docker Desktop (running) | Local infrastructure |
-| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java 25 | Building the Java services |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java 21 | Building the Java services |
 | <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Stable Rust | HealOps backend |
-| <img src="https://api.iconify.design/simple-icons/nodedotjs.svg?color=%235FA04E" width="20" height="20" alt=""> | Node.js and pnpm | Web clients |
+| <img src="https://api.iconify.design/simple-icons/nodedotjs.svg?color=%235FA04E" width="20" height="20" alt=""> | Node.js and pnpm | HealOps web client |
 | <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | A compatible Python version | ML workload only (optional) |
 
 ---
@@ -192,31 +187,13 @@ dev-tools platform start
 
 Run `dev-tools --help` for all commands. Examples: `dev-tools microservices start products`, `dev-tools observability prometheus --executable <path>`, and `dev-tools quality contracts`.
 
-### Part 3. <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the web clients
-
-Each client is developed from its own directory.
-
-<details open>
-<summary><img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="18" height="18" align="center" alt=""> <strong>HealOps client</strong></summary>
+### Part 3. <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the HealOps web client
 
 ```powershell
 Set-Location apps\healops\client
 pnpm install
 pnpm dev
 ```
-
-</details>
-
-<details open>
-<summary><img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="18" height="18" align="center" alt=""> <strong>Microservices client</strong></summary>
-
-```powershell
-Set-Location apps\workloads\microservices\client
-pnpm install
-pnpm dev
-```
-
-</details>
 
 ### Part 4. <img src="https://api.iconify.design/lucide/hammer.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 4: Build the Java services
 
@@ -286,7 +263,7 @@ The p90 uses the nearest-rank method. Both figures include checks and review in 
 
 <!-- LEAD_TIME_START -->
 
-[![Staging-to-main promotion time p50](https://img.shields.io/badge/staging%20to%20main-p50%20no%20data-lightgrey)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging) [![Staging-to-main promotion time p90](https://img.shields.io/badge/staging%20to%20main-p90%20no%20data-lightgrey)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging)
+[![Staging-to-main promotion time p50](https://img.shields.io/badge/staging%20to%20main-p50%2016m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging) [![Staging-to-main promotion time p90](https://img.shields.io/badge/staging%20to%20main-p90%2030m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging)
 
 <!-- LEAD_TIME_END -->
 

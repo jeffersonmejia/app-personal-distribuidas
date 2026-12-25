@@ -52,6 +52,9 @@ lab:
     jwt-issuer: ${LAB_ORDERS_JWT_ISSUER:microservices-auth}
     cors-allowed-origins: ${LAB_ORDERS_CORS_ALLOWED_ORIGINS:}
     products:
+      transport: ${LAB_ORDERS_PRODUCTS_TRANSPORT:grpc}
+      grpc-host: ${LAB_ORDERS_PRODUCTS_GRPC_HOST:127.0.0.1}
+      grpc-port: ${LAB_ORDERS_PRODUCTS_GRPC_PORT:19082}
       base-url: ${LAB_ORDERS_PRODUCTS_BASE_URL:http://127.0.0.1:18082}
       connect-timeout: ${LAB_ORDERS_PRODUCTS_CONNECT_TIMEOUT:2s}
       read-timeout: ${LAB_ORDERS_PRODUCTS_READ_TIMEOUT:3s}
@@ -63,6 +66,9 @@ lab:
         minimum-calls: ${LAB_ORDERS_PRODUCTS_CB_MINIMUM_CALLS:5}
         failure-rate-percent: ${LAB_ORDERS_PRODUCTS_CB_FAILURE_RATE_PERCENT:50}
         open-state-seconds: ${LAB_ORDERS_PRODUCTS_CB_OPEN_STATE_SECONDS:10}
+  nats:
+    enabled: ${LAB_NATS_ENABLED:true}
+    url: ${LAB_NATS_URL:nats://127.0.0.1:4222}
 
 management:
   endpoints:
