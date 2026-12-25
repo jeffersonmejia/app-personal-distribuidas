@@ -1031,7 +1031,12 @@ mod tests {
             resolve_probe_target("microservices-orders", None).await,
             Some(ProbeTarget::Http(ref url)) if url == "http://127.0.0.1:18083/actuator/health"
         ));
-        for db_id in ["auth_db", "products_db", "orders_db", "microservices-postgres"] {
+        for db_id in [
+            "auth_db",
+            "products_db",
+            "orders_db",
+            "microservices-postgres",
+        ] {
             assert!(
                 matches!(
                     resolve_probe_target(db_id, None).await,
