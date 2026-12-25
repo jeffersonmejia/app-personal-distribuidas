@@ -166,12 +166,12 @@ export function TrainingPage() {
   }, [loadState])
 
   useEffect(() => {
-    if (data?.activeRun?.status !== 'running') return
+    if (step !== 3 && data?.activeRun?.status !== 'running') return
     const id = window.setInterval(() => {
       void loadState(true)
-    }, 8000)
+    }, 6000)
     return () => window.clearInterval(id)
-  }, [data?.activeRun?.status, loadState])
+  }, [step, data?.activeRun?.status, loadState])
 
   const runPrepareStep = async () => {
     if (!session || preparing) return

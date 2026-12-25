@@ -637,6 +637,7 @@ async fn get_training_state(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> impl IntoResponse {
+    sync_from_google_drive_if_configured(&state).await;
     let guard = state.inner.read();
     let is_admin = actor.role == AioPsRole::Admin;
     let response = TrainingStateResponse {
@@ -659,6 +660,113 @@ async fn get_training_state(
         last_generated_dataset: guard.last_generated_dataset.clone(),
     };
     (StatusCode::OK, Json(response))
+}
+
+async fn find_drive_file_id(
+    client: &Client,
+    token: &str,
+    folder_id: &str,
+    file_name: &str,
+) -> Option<String> {
+    let safe_name = file_name.replace('\'', "\\'");
+    let query = format!("name = '{safe_name}' and '{folder_id}' in parents and trashed = false");
+    let list_url = format!(
+        "https://www.googleapis.com/drive/v3/files?q={}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true",
+        percent_encode_query(&query)
+    );
+    let resp = client.get(&list_url).bearer_auth(token).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val = resp.json::<serde_json::Value>().await.ok()?;
+    val.get("files")?
+        .as_array()?
+        .first()?
+        .get("id")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+async fn download_drive_file_bytes(client: &Client, token: &str, file_id: &str) -> Option<Vec<u8>> {
+    let url = format!(
+        "https://www.googleapis.com/drive/v3/files/{file_id}?alt=media&supportsAllDrives=true"
+    );
+    let resp = client.get(&url).bearer_auth(token).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.bytes().await.ok().map(|b| b.to_vec())
+}
+
+async fn sync_from_google_drive_if_configured(state: &TrainingHttpState) {
+    let cfg = state.inner.read().integrations.clone();
+    if !cfg.drive_configured() {
+        return;
+    }
+    let Some(raw_sa) = cfg.drive_service_account_json.as_deref() else {
+        return;
+    };
+    let Ok(token) = mint_google_drive_token(&state.http_client, raw_sa).await else {
+        return;
+    };
+    let folder_id = cfg.drive_folder_id.trim();
+
+    if let Some(status_id) = find_drive_file_id(
+        &state.http_client,
+        &token,
+        folder_id,
+        "healops_training_status.json",
+    )
+    .await
+        && let Some(bytes) = download_drive_file_bytes(&state.http_client, &token, &status_id).await
+        && let Ok(remote_run) = serde_json::from_slice::<TrainingRunState>(&bytes)
+    {
+        let should_pull_artifacts = remote_run.status == "completed";
+        {
+            let mut guard = state.inner.write();
+            guard.active_run = Some(remote_run);
+            state.persist(&guard);
+        }
+
+        if should_pull_artifacts {
+            let now = Utc::now().to_rfc3339();
+            let mut pulled = Vec::new();
+            for name in [
+                "diagnosis_rf_healops.onnx",
+                "prediction_rf_healops.onnx",
+                "manifest.json",
+            ] {
+                if let Some(fid) =
+                    find_drive_file_id(&state.http_client, &token, folder_id, name).await
+                    && let Some(art_bytes) =
+                        download_drive_file_bytes(&state.http_client, &token, &fid).await
+                    && !art_bytes.is_empty()
+                {
+                    let target = state.artifacts_dir.join(name);
+                    if fs::write(&target, &art_bytes).is_ok() {
+                        pulled.push(UploadedArtifactInfo {
+                            filename: name.to_owned(),
+                            kind: classify_artifact_kind(name),
+                            size_bytes: art_bytes.len(),
+                            sha256: hex::encode(Sha256::digest(&art_bytes)),
+                            uploaded_at: now.clone(),
+                            source: "colab-sync".to_owned(),
+                        });
+                    }
+                }
+            }
+            if !pulled.is_empty() {
+                let mut guard = state.inner.write();
+                for info in pulled {
+                    guard
+                        .active_artifacts
+                        .retain(|existing| existing.filename != info.filename);
+                    guard.active_artifacts.push(info);
+                }
+                state.persist(&guard);
+            }
+        }
+    }
 }
 
 fn build_integrations_response(store: &TrainingStore) -> TrainingIntegrationsResponse {

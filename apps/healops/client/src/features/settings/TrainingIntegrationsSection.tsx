@@ -29,8 +29,11 @@ interface TrainingIntegrationsResponse {
   lastDriveUpload: DriveUploadResult | null
 }
 
+type IntegrationSubtab = 'drive' | 'github'
+
 export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
   const { session, csrfToken } = useAuth()
+  const [subtab, setSubtab] = useState<IntegrationSubtab>('drive')
   const [config, setConfig] = useState<TrainingIntegrationsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -44,7 +47,6 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
   const [driveJsonDraft, setDriveJsonDraft] = useState('')
   const [githubRepo, setGithubRepo] = useState('')
   const [githubBranch, setGithubBranch] = useState('dev')
-  const [githubTokenDraft, setGithubTokenDraft] = useState('')
   const [publicHealopsUrl, setPublicHealopsUrl] = useState('')
   const jsonInputRef = useRef<HTMLInputElement>(null)
 
@@ -102,7 +104,6 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
           publicHealopsUrl,
           githubRepo,
           githubBranch,
-          ...(githubTokenDraft.trim() ? { githubToken: githubTokenDraft.trim() } : {}),
           driveFolderId,
           driveFileName,
           ...(driveJsonDraft.trim() ? { driveServiceAccountJson: driveJsonDraft.trim() } : {}),
@@ -110,7 +111,6 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
       })
       setConfig(res)
       setDriveJsonDraft('')
-      setGithubTokenDraft('')
       setStatusMessage('Integraciones de entrenamiento guardadas correctamente.')
       window.dispatchEvent(
         new CustomEvent('healops:island', {
@@ -177,6 +177,36 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <form className="training-cfg-stack" onSubmit={(e) => void handleSave(e)}>
+      <div className="training-cfg-subbar">
+        <div className="ios-segmented-control" role="tablist" aria-label="Subsecciones de entrenamiento">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subtab === 'drive'}
+            className={`ios-segment${subtab === 'drive' ? ' is-active' : ''}`}
+            onClick={() => setSubtab('drive')}
+          >
+            <SfIcon name="server" size={14} />
+            <span>Google Drive</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subtab === 'github'}
+            className={`ios-segment${subtab === 'github' ? ' is-active' : ''}`}
+            onClick={() => setSubtab('github')}
+          >
+            <SfIcon name="cpu" size={14} />
+            <span>GitHub y servidor</span>
+          </button>
+        </div>
+
+        <span className="status-traffic-pill">
+          <span className={`traffic-dot tone-${config.driveConfigured ? 'green' : 'amber'}`} aria-hidden="true" />
+          <span>{config.driveConfigured ? 'Drive conectado' : 'Drive pendiente'}</span>
+        </span>
+      </div>
+
       {error && (
         <div className="inline-alert inline-alert-error" role="alert">
           <SfIcon name="exclamation" size={16} />
@@ -190,54 +220,82 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
         </div>
       )}
 
-      <div className="training-cfg-grid">
-        <article className="detail-card training-cfg-card">
-          <div className="training-cfg-head">
-            <div>
-              <h3>Google Drive (Google Cloud)</h3>
-              <p>Sube el CSV automáticamente a tu carpeta de Drive para que Colab lo lea sin túneles.</p>
+      {subtab === 'drive' && (
+        <div className="training-cfg-section-grid">
+          <article className="detail-card training-cfg-card">
+            <div className="training-cfg-title-row">
+              <span className="health-icon-badge" aria-hidden="true">
+                <SfIcon name="server" size={16} />
+              </span>
+              <div>
+                <h3>Carpeta de destino</h3>
+                <p>Ubicación en Google Drive donde HealOps guarda el CSV para Colab.</p>
+              </div>
             </div>
-            <span className="status-traffic-pill">
-              <span className={`traffic-dot tone-${config.driveConfigured ? 'green' : 'amber'}`} aria-hidden="true" />
-              <span>{config.driveConfigured ? 'Conectado' : 'Pendiente'}</span>
-            </span>
-          </div>
 
-          <label className="field">
-            <span>ID de carpeta en Google Drive</span>
-            <input
-              type="text"
-              value={driveFolderId}
-              disabled={!isAdmin}
-              placeholder="Ej: 1AbCdEfGhIjKlMnOpQrStUvWxYz"
-              onChange={(e) => setDriveFolderId(e.target.value)}
-            />
-          </label>
+            <div className="training-cfg-fields">
+              <label className="training-cfg-field">
+                <span className="training-cfg-label">
+                  <SfIcon name="pin" size={14} />
+                  <span>ID de carpeta en Google Drive</span>
+                </span>
+                <input
+                  type="text"
+                  value={driveFolderId}
+                  disabled={!isAdmin}
+                  placeholder="Ej: 1idX9YhwIGx17AvnK_r7R_-C1KhaWTBZ2"
+                  onChange={(e) => setDriveFolderId(e.target.value)}
+                />
+              </label>
 
-          <label className="field">
-            <span>Nombre del archivo CSV</span>
-            <input
-              type="text"
-              value={driveFileName}
-              disabled={!isAdmin}
-              placeholder="healops_latest.csv"
-              onChange={(e) => setDriveFileName(e.target.value)}
-            />
-          </label>
+              <label className="training-cfg-field">
+                <span className="training-cfg-label">
+                  <SfIcon name="waveform" size={14} />
+                  <span>Nombre del archivo CSV</span>
+                </span>
+                <input
+                  type="text"
+                  value={driveFileName}
+                  disabled={!isAdmin}
+                  placeholder="healops_latest.csv"
+                  onChange={(e) => setDriveFileName(e.target.value)}
+                />
+              </label>
+            </div>
+          </article>
 
-          <div className="field">
-            <span>Credenciales Service Account (JSON)</span>
-            <textarea
-              rows={4}
-              value={driveJsonDraft}
-              disabled={!isAdmin}
-              placeholder={
-                config.hasDriveCredentials
-                  ? 'Credenciales guardadas. Pega un JSON nuevo solo si deseas reemplazarlas.'
-                  : 'Pega aquí el contenido del archivo .json descargado desde Google Cloud Console…'
-              }
-              onChange={(e) => setDriveJsonDraft(e.target.value)}
-            />
+          <article className="detail-card training-cfg-card">
+            <div className="training-cfg-title-row">
+              <span className="health-icon-badge" aria-hidden="true">
+                <SfIcon name="shieldCheck" size={16} />
+              </span>
+              <div>
+                <h3>Credenciales de Google Cloud</h3>
+                <p>Cuenta de servicio con permiso de Editor sobre tu carpeta.</p>
+              </div>
+            </div>
+
+            {config.hasDriveCredentials && !driveJsonDraft ? (
+              <div className="training-upload-ok">
+                <SfIcon name="checkmarkCircle" size={16} />
+                <span>Archivo JSON cargado y protegido en el servidor</span>
+              </div>
+            ) : (
+              <label className="training-cfg-field">
+                <span className="training-cfg-label">
+                  <SfIcon name="lock" size={14} />
+                  <span>Contenido del archivo Service Account (.json)</span>
+                </span>
+                <textarea
+                  rows={4}
+                  value={driveJsonDraft}
+                  disabled={!isAdmin}
+                  placeholder="Pega aquí el contenido del archivo .json descargado desde Google Cloud Console…"
+                  onChange={(e) => setDriveJsonDraft(e.target.value)}
+                />
+              </label>
+            )}
+
             {isAdmin && (
               <div className="training-cfg-inline">
                 <input
@@ -249,99 +307,123 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
                 />
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="button button-secondary training-pill-btn"
                   onClick={() => jsonInputRef.current?.click()}
                 >
-                  Cargar archivo .json
+                  <SfIcon name="plus" size={15} />
+                  <span>{config.hasDriveCredentials ? 'Reemplazar .json' : 'Cargar .json'}</span>
                 </button>
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="button button-secondary training-pill-btn"
                   disabled={testingDrive || !config.driveConfigured}
                   onClick={() => void handleTestDrive()}
                 >
-                  {testingDrive ? 'Probando…' : 'Probar conexión Drive'}
+                  <SfIcon name="bolt" size={15} />
+                  <span>{testingDrive ? 'Probando…' : 'Probar conexión Drive'}</span>
                 </button>
               </div>
             )}
-          </div>
 
-          {config.driveServiceAccountEmail && (
-            <div className="training-cfg-email">
-              <div>
-                <small>Comparte tu carpeta de Drive como Editor con:</small>
-                <code>{config.driveServiceAccountEmail}</code>
+            {config.driveServiceAccountEmail && (
+              <div className="training-cfg-email">
+                <div className="training-cfg-email-copy">
+                  <small>Cuenta de servicio compartida como Editor:</small>
+                  <code>{config.driveServiceAccountEmail}</code>
+                </div>
+                <button
+                  type="button"
+                  className="button button-quiet training-pill-btn"
+                  onClick={() => void copyServiceEmail()}
+                >
+                  <SfIcon name={copiedEmail ? 'checkmark' : 'copy'} size={14} />
+                  <span>{copiedEmail ? 'Copiado' : 'Copiar'}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                className="button button-quiet"
-                onClick={() => void copyServiceEmail()}
-              >
-                <SfIcon name={copiedEmail ? 'checkmark' : 'copy'} size={14} />
-                <span>{copiedEmail ? 'Copiado' : 'Copiar'}</span>
-              </button>
+            )}
+          </article>
+        </div>
+      )}
+
+      {subtab === 'github' && (
+        <div className="training-cfg-section-grid">
+          <article className="detail-card training-cfg-card">
+            <div className="training-cfg-title-row">
+              <span className="health-icon-badge" aria-hidden="true">
+                <SfIcon name="play" size={16} />
+              </span>
+              <div>
+                <h3>Cuaderno en GitHub</h3>
+                <p>Repositorio público desde donde Google Colab abre notebook.ipynb.</p>
+              </div>
             </div>
-          )}
-        </article>
 
-        <article className="detail-card training-cfg-card">
-          <div className="training-cfg-head">
-            <div>
-              <h3>GitHub y servidor público</h3>
-              <p>Define de qué repositorio abre Colab el cuaderno y la URL pública si despliegas fuera de local.</p>
+            <div className="training-cfg-fields">
+              <label className="training-cfg-field">
+                <span className="training-cfg-label">
+                  <SfIcon name="server" size={14} />
+                  <span>Repositorio GitHub</span>
+                </span>
+                <input
+                  type="text"
+                  value={githubRepo}
+                  disabled={!isAdmin}
+                  placeholder="usuario/repositorio"
+                  onChange={(e) => setGithubRepo(e.target.value)}
+                />
+              </label>
+
+              <label className="training-cfg-field">
+                <span className="training-cfg-label">
+                  <SfIcon name="sliders" size={14} />
+                  <span>Rama del cuaderno</span>
+                </span>
+                <input
+                  type="text"
+                  value={githubBranch}
+                  disabled={!isAdmin}
+                  placeholder="dev"
+                  onChange={(e) => setGithubBranch(e.target.value)}
+                />
+              </label>
             </div>
-          </div>
+          </article>
 
-          <label className="field">
-            <span>Repositorio GitHub</span>
-            <input
-              type="text"
-              value={githubRepo}
-              disabled={!isAdmin}
-              placeholder="usuario/repositorio"
-              onChange={(e) => setGithubRepo(e.target.value)}
-            />
-          </label>
+          <article className="detail-card training-cfg-card">
+            <div className="training-cfg-title-row">
+              <span className="health-icon-badge" aria-hidden="true">
+                <SfIcon name="waveform" size={16} />
+              </span>
+              <div>
+                <h3>Servidor público (opcional)</h3>
+                <p>Solo necesario si despliegas HealOps fuera de local para recibir fases desde Colab.</p>
+              </div>
+            </div>
 
-          <label className="field">
-            <span>Rama del cuaderno</span>
-            <input
-              type="text"
-              value={githubBranch}
-              disabled={!isAdmin}
-              placeholder="dev"
-              onChange={(e) => setGithubBranch(e.target.value)}
-            />
-          </label>
-
-          <label className="field">
-            <span>Token de GitHub (opcional si el repo es privado)</span>
-            <input
-              type="password"
-              value={githubTokenDraft}
-              disabled={!isAdmin}
-              placeholder={config.hasGithubToken ? 'Token guardado (deja vacío para conservar)' : 'ghp_... (opcional)'}
-              onChange={(e) => setGithubTokenDraft(e.target.value)}
-            />
-          </label>
-
-          <label className="field">
-            <span>URL pública de HealOps (opcional)</span>
-            <input
-              type="url"
-              value={publicHealopsUrl}
-              disabled={!isAdmin}
-              placeholder="https://healops.tudominio.com"
-              onChange={(e) => setPublicHealopsUrl(e.target.value)}
-            />
-          </label>
-        </article>
-      </div>
+            <div className="training-cfg-fields">
+              <label className="training-cfg-field">
+                <span className="training-cfg-label">
+                  <SfIcon name="bolt" size={14} />
+                  <span>URL pública de HealOps</span>
+                </span>
+                <input
+                  type="url"
+                  value={publicHealopsUrl}
+                  disabled={!isAdmin}
+                  placeholder="Déjalo vacío si trabajas en local con Google Drive"
+                  onChange={(e) => setPublicHealopsUrl(e.target.value)}
+                />
+              </label>
+            </div>
+          </article>
+        </div>
+      )}
 
       {isAdmin && (
         <div className="training-cfg-footer">
-          <button type="submit" className="button button-primary" disabled={saving}>
-            {saving ? 'Guardando…' : 'Guardar integraciones'}
+          <button type="submit" className="button button-primary training-pill-btn" disabled={saving}>
+            <SfIcon name="checkmark" size={15} />
+            <span>{saving ? 'Guardando…' : 'Guardar cambios'}</span>
           </button>
         </div>
       )}
