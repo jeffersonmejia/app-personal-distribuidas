@@ -25,17 +25,20 @@ use crate::features::{
     },
 };
 
+use crate::runtime::training::TrainingHttpState;
+
 pub fn spawn(
     collector: PrometheusHttpAdapter,
     context: Arc<dyn DiagnosisContextSource>,
     writer: Arc<dyn DiagnosisEvidenceWriter>,
+    training: TrainingHttpState,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3));
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
-            evaluate_once(&collector, context.as_ref(), writer.as_ref()).await;
+            evaluate_once(&collector, context.as_ref(), writer.as_ref(), &training).await;
         }
     })
 }
@@ -44,6 +47,7 @@ async fn evaluate_once(
     collector: &PrometheusHttpAdapter,
     context: &dyn DiagnosisContextSource,
     writer: &dyn DiagnosisEvidenceWriter,
+    training: &TrainingHttpState,
 ) {
     let Ok(incidents) = context.active_incidents().await else {
         return;
@@ -166,11 +170,17 @@ async fn evaluate_once(
             .filter(|incident| incident.incident_id != target_id)
             .cloned()
             .collect();
+        let model = snapshot
+            .topology
+            .nodes
+            .iter()
+            .find(|node| node.id == target.service_id)
+            .and_then(|node| training.diagnosis_model_evidence(node));
         let input = HybridDiagnosisInput {
             target,
             related_observations,
             window: window.clone(),
-            model: None,
+            model,
             call_graph: call_graph.clone(),
         };
         let Ok(outcome) = diagnose_rules(
