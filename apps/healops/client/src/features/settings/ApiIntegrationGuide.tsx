@@ -2,43 +2,151 @@ import { useMemo, useState } from 'react'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 
+type DocSection = 'quickstart' | 'generator' | 'metrics' | 'endpoints'
 type StackKey = 'springboot' | 'quarkus' | 'node' | 'python' | 'rust'
+type CodeTab = 'service' | 'prometheus' | 'payload'
+type MethodFilter = 'ALL' | 'GET' | 'POST' | 'PUT' | 'DELETE'
 
 interface ApiEndpointDoc {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE'
   path: string
   auth: string
   summary: string
+  headers: string[]
+  exampleBody?: string
 }
 
 const API_ENDPOINTS: ApiEndpointDoc[] = [
-  { method: 'POST', path: '/api/v1/auth/login', auth: 'Público + CSRF', summary: 'Inicia sesión y devuelve accessToken (JWT Bearer).' },
-  { method: 'GET', path: '/api/v1/auth/csrf', auth: 'Público', summary: 'Emite la cookie XSRF-TOKEN y el header X-CSRF-TOKEN para escrituras.' },
-  { method: 'GET', path: '/api/v1/applications', auth: 'Bearer', summary: 'Lista las aplicaciones supervisadas y su resumen.' },
-  { method: 'POST', path: '/api/v1/applications', auth: 'Admin + CSRF', summary: 'Registra una nueva aplicación con servicios, Prometheus y umbrales.' },
-  { method: 'PUT', path: '/api/v1/applications/{id}/secrets/{key}', auth: 'Admin + CSRF', summary: 'Cifra (AES-256-GCM) y guarda un secreto asociado a la aplicación.' },
-  { method: 'GET', path: '/api/v1/observability/topology', auth: 'Bearer', summary: 'Devuelve nodos, métricas en vivo y relaciones de dependencia.' },
-  { method: 'POST', path: '/api/v1/services/{id}/actions', auth: 'Admin + CSRF', summary: 'Ejecuta acciones START, RESTART o STOP sobre un servicio.' },
-  { method: 'POST', path: '/api/v1/rules', auth: 'Admin + CSRF', summary: 'Crea una regla personalizada en el catálogo PostgreSQL.' },
-  { method: 'POST', path: '/api/v1/rules/evaluate', auth: 'Bearer + CSRF', summary: 'Evalúa una muestra de telemetría contra el motor determinista.' },
-  { method: 'GET', path: '/api/v1/incidents', auth: 'Bearer', summary: 'Consulta incidentes deduplicados, severidad y cronología.' },
+  {
+    method: 'POST',
+    path: '/api/v1/auth/login',
+    auth: 'Público + CSRF',
+    summary: 'Autentica un usuario y devuelve accessToken (JWT Bearer) en memoria.',
+    headers: ['Content-Type: application/json', 'X-CSRF-TOKEN: <token>'],
+    exampleBody: '{\n  "username": "admin",\n  "password": "********"\n}',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/auth/csrf',
+    auth: 'Público',
+    summary: 'Emite la cookie XSRF-TOKEN y el header X-CSRF-TOKEN requerido para escrituras.',
+    headers: ['Accept: application/json'],
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/applications',
+    auth: 'Bearer',
+    summary: 'Lista todas las aplicaciones supervisadas, su color y conteo de servicios.',
+    headers: ['Authorization: Bearer <accessToken>'],
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/applications',
+    auth: 'Admin + CSRF',
+    summary: 'Registra una aplicación con su URL de Prometheus, servicios y umbrales.',
+    headers: ['Authorization: Bearer <accessToken>', 'X-CSRF-TOKEN: <token>', 'Content-Type: application/json'],
+    exampleBody: '{\n  "slug": "pagos-app",\n  "name": "Pagos",\n  "environment": "LOCAL",\n  "prometheusBaseUrl": "http://127.0.0.1:9090"\n}',
+  },
+  {
+    method: 'PUT',
+    path: '/api/v1/applications/{id}/secrets/{key}',
+    auth: 'Admin + CSRF',
+    summary: 'Cifra con AES-256-GCM y guarda un secreto asociado a la aplicación.',
+    headers: ['Authorization: Bearer <accessToken>', 'X-CSRF-TOKEN: <token>', 'Content-Type: application/json'],
+    exampleBody: '{\n  "value": "sk_live_...",\n  "description": "Token de pasarela"\n}',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/observability/topology',
+    auth: 'Bearer',
+    summary: 'Devuelve nodos supervisados, métricas en vivo y relaciones de dependencia.',
+    headers: ['Authorization: Bearer <accessToken>'],
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/services/{id}/actions',
+    auth: 'Admin + CSRF',
+    summary: 'Ejecuta START, RESTART o STOP sobre un servicio supervisado.',
+    headers: ['Authorization: Bearer <accessToken>', 'X-CSRF-TOKEN: <token>', 'Content-Type: application/json'],
+    exampleBody: '{\n  "action": "RESTART"\n}',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/rules',
+    auth: 'Admin + CSRF',
+    summary: 'Crea una regla personalizada en el catálogo persistido en PostgreSQL.',
+    headers: ['Authorization: Bearer <accessToken>', 'X-CSRF-TOKEN: <token>', 'Content-Type: application/json'],
+    exampleBody: '{\n  "name": "Latencia crítica",\n  "category": "HEALTH",\n  "severity": "CRITICAL",\n  "conditionSummary": "p95 > 800 ms durante 60 s"\n}',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/rules/evaluate',
+    auth: 'Bearer + CSRF',
+    summary: 'Simula una muestra de telemetría contra el motor determinista de reglas.',
+    headers: ['Authorization: Bearer <accessToken>', 'X-CSRF-TOKEN: <token>', 'Content-Type: application/json'],
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/rules/{rule_id}',
+    auth: 'Admin + CSRF',
+    summary: 'Elimina una regla personalizada del catálogo.',
+    headers: ['Authorization: Bearer <accessToken>', 'X-CSRF-TOKEN: <token>'],
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/incidents',
+    auth: 'Bearer',
+    summary: 'Consulta incidentes deduplicados con severidad, estado y cronología.',
+    headers: ['Authorization: Bearer <accessToken>'],
+  },
 ]
 
-const EXPECTED_METRICS: Array<{ name: string; label: string; icon: SfIconName; detail: string }> = [
-  { name: 'up{job="<servicio>"}', label: 'Disponibilidad', icon: 'checkmarkCircle', detail: '1 = Saludable, 0 = Caído (dispara alerta crítica y Telegram).' },
-  { name: 'http_server_requests_seconds_count', label: 'RPS y errores 5xx', icon: 'waveform', detail: 'Calcula tráfico por segundo y proporción de respuestas 5xx.' },
-  { name: 'http_server_requests_seconds_bucket', label: 'Latencia p50 / p95 / p99', icon: 'clock', detail: 'Histograma para medir degradación de respuesta.' },
-  { name: 'process_cpu_usage / jvm_memory_used_bytes', label: 'CPU y RAM', icon: 'cpu', detail: 'Detecta saturación de cómputo o presión de memoria.' },
+const EXPECTED_METRICS: Array<{
+  name: string
+  label: string
+  type: 'Gauge' | 'Counter' | 'Histogram'
+  icon: SfIconName
+  detail: string
+}> = [
+  {
+    name: 'up{job="<servicio>"}',
+    label: 'Disponibilidad del servicio',
+    type: 'Gauge',
+    icon: 'checkmarkCircle',
+    detail: '1 marca el nodo como Saludable; 0 lo marca Caído y dispara alerta crítica en HealOps y Telegram.',
+  },
+  {
+    name: 'http_server_requests_seconds_count',
+    label: 'Tráfico (RPS) y errores 5xx',
+    type: 'Counter',
+    icon: 'waveform',
+    detail: 'Alimenta las gráficas de solicitudes/s y calcula la proporción de respuestas HTTP 5xx.',
+  },
+  {
+    name: 'http_server_requests_seconds_bucket',
+    label: 'Latencia p50, p95 y p99',
+    type: 'Histogram',
+    icon: 'clock',
+    detail: 'Calcula percentiles de respuesta para detectar degradación antes de una caída total.',
+  },
+  {
+    name: 'process_cpu_usage / jvm_memory_used_bytes',
+    label: 'Uso de CPU y RAM',
+    type: 'Gauge',
+    icon: 'cpu',
+    detail: 'Supervisa saturación de cómputo y presión de memoria en cada tarjeta de servicio.',
+  },
 ]
 
-function buildStackSnippet(stack: StackKey, serviceKey: string, port: string): { title: string; code: string } {
+function buildStackSnippet(stack: StackKey, serviceKey: string, port: string): { file: string; lang: string; code: string } {
   const safeKey = serviceKey.trim() || 'pagos-api'
   const safePort = port.trim() || '8081'
 
   switch (stack) {
     case 'springboot':
       return {
-        title: 'application.yml (Spring Boot 3/4 + Actuator + Micrometer)',
+        file: 'application.yml',
+        lang: 'Spring Boot',
         code: `server:
   port: ${safePort}
 
@@ -57,7 +165,8 @@ management:
       }
     case 'quarkus':
       return {
-        title: 'application.properties (Quarkus + Micrometer Prometheus)',
+        file: 'application.properties',
+        lang: 'Quarkus',
         code: `quarkus.application.name=${safeKey}
 quarkus.http.port=${safePort}
 quarkus.http.host-validation.allowed-hosts=localhost,127.0.0.1,host.docker.internal
@@ -67,7 +176,8 @@ quarkus.micrometer.export.prometheus.path=/actuator/prometheus`,
       }
     case 'node':
       return {
-        title: 'metrics.ts (Node.js / Express + prom-client)',
+        file: 'metrics.ts',
+        lang: 'Node.js',
         code: `import express from 'express'
 import client from 'prom-client'
 
@@ -86,7 +196,8 @@ app.listen(${safePort})`,
       }
     case 'python':
       return {
-        title: 'main.py (FastAPI + prometheus-fastapi-instrumentator)',
+        file: 'main.py',
+        lang: 'FastAPI',
         code: `from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
 
@@ -99,7 +210,8 @@ def health():
       }
     case 'rust':
       return {
-        title: 'main.rs (Rust + Axum + metrics-exporter-prometheus)',
+        file: 'main.rs',
+        lang: 'Rust / Axum',
         code: `use axum::{routing::get, Json, Router};
 use serde_json::json;
 
@@ -136,10 +248,14 @@ function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }
 }
 
 export function ApiIntegrationGuide({ onStartCreateApp, isAdmin }: { onStartCreateApp: () => void; isAdmin: boolean }) {
+  const [docSection, setDocSection] = useState<DocSection>('quickstart')
   const [stack, setStack] = useState<StackKey>('springboot')
+  const [codeTab, setCodeTab] = useState<CodeTab>('service')
   const [serviceKey, setServiceKey] = useState('pagos-api')
   const [port, setPort] = useState('8081')
   const [promUrl, setPromUrl] = useState('http://127.0.0.1:9090')
+  const [methodFilter, setMethodFilter] = useState<MethodFilter>('ALL')
+  const [expandedEndpoint, setExpandedEndpoint] = useState<string | null>(null)
 
   const safeKey = serviceKey.trim() || 'pagos-api'
   const safePort = port.trim() || '8081'
@@ -189,178 +305,326 @@ export function ApiIntegrationGuide({ onStartCreateApp, isAdmin }: { onStartCrea
     [safeKey, safePort, promUrl, healthPath, metricsPath],
   )
 
+  const activeCode = codeTab === 'service'
+    ? { file: stackSnippet.file, lang: stackSnippet.lang, code: stackSnippet.code }
+    : codeTab === 'prometheus'
+      ? { file: 'prometheus.yml', lang: 'YAML', code: prometheusSnippet }
+      : { file: 'POST /api/v1/applications', lang: 'JSON', code: registerPayload }
+
+  const filteredEndpoints = useMemo(
+    () => (methodFilter === 'ALL' ? API_ENDPOINTS : API_ENDPOINTS.filter((ep) => ep.method === methodFilter)),
+    [methodFilter],
+  )
+
   return (
-    <div className="page-stack">
-      <section className="detail-card">
-        <div className="matched-rule-header">
-          <div>
-            <h3>Cómo conectar cualquier aplicación en 3 pasos</h3>
-            <p>Tu servicio solo necesita exponer salud y métricas Prometheus; luego registras sus datos en HealOps y se conecta al instante.</p>
-          </div>
-          {isAdmin && (
-            <button type="button" className="button button-primary profile-save-btn" onClick={onStartCreateApp}>
-              + Registrar aplicación ahora
-            </button>
-          )}
+    <div className="page-stack docc-root">
+      <div className="docc-nav-bar">
+        <div className="ios-segmented-control" role="tablist" aria-label="Secciones de documentación API">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={docSection === 'quickstart'}
+            className={`ios-segment${docSection === 'quickstart' ? ' is-active' : ''}`}
+            onClick={() => setDocSection('quickstart')}
+          >
+            Inicio rápido
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={docSection === 'generator'}
+            className={`ios-segment${docSection === 'generator' ? ' is-active' : ''}`}
+            onClick={() => setDocSection('generator')}
+          >
+            Generador
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={docSection === 'metrics'}
+            className={`ios-segment${docSection === 'metrics' ? ' is-active' : ''}`}
+            onClick={() => setDocSection('metrics')}
+          >
+            Métricas
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={docSection === 'endpoints'}
+            className={`ios-segment${docSection === 'endpoints' ? ' is-active' : ''}`}
+            onClick={() => setDocSection('endpoints')}
+          >
+            Endpoints
+          </button>
         </div>
 
-        <div className="api-steps-grid">
-          <article className="api-step-card">
-            <span className="api-step-badge">1</span>
-            <h4>Exponer salud y métricas</h4>
-            <p>Publica un endpoint de salud (<code>200 OK</code>) y métricas en formato Prometheus con la etiqueta <code>application</code>.</p>
-          </article>
-          <article className="api-step-card">
-            <span className="api-step-badge">2</span>
-            <h4>Agregar target en Prometheus</h4>
-            <p>Apunta Prometheus al puerto de tu servicio (si Prometheus corre en Docker, usa <code>host.docker.internal</code>).</p>
-          </article>
-          <article className="api-step-card">
-            <span className="api-step-badge">3</span>
-            <h4>Registrar en HealOps</h4>
-            <p>En <strong>Aplicaciones &rarr; + Nueva aplicación</strong> (o vía <code>POST /api/v1/applications</code>) pega la URL de Prometheus y el servicio.</p>
-          </article>
-        </div>
-      </section>
+        {isAdmin && (
+          <button type="button" className="button button-primary profile-save-btn" onClick={onStartCreateApp}>
+            + Registrar aplicación
+          </button>
+        )}
+      </div>
 
-      <section className="detail-card">
-        <div>
-          <h3>Generador listo para copiar</h3>
-          <p>Elige tu tecnología, nombre de servicio y puerto para generar el código y la configuración exacta.</p>
-        </div>
-
-        <div className="form-grid">
-          <div className="form-field">
-            <label htmlFor="api-doc-stack">Tecnología</label>
-            <IosSelect
-              id="api-doc-stack"
-              ariaLabel="Tecnología del servicio"
-              icon="server"
-              fullWidth
-              value={stack}
-              options={[
-                { value: 'springboot', label: 'Spring Boot (Java)' },
-                { value: 'quarkus', label: 'Quarkus (Java)' },
-                { value: 'node', label: 'Node.js / Express' },
-                { value: 'python', label: 'FastAPI (Python)' },
-                { value: 'rust', label: 'Rust (Axum)' },
-              ]}
-              onChange={setStack}
-            />
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="api-doc-service">Clave del servicio</label>
-            <input
-              id="api-doc-service"
-              type="text"
-              value={serviceKey}
-              onChange={(e) => setServiceKey(e.target.value)}
-              placeholder="Ej. pagos-api"
-            />
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="api-doc-port">Puerto local</label>
-            <input
-              id="api-doc-port"
-              type="text"
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-              placeholder="8081"
-            />
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="api-doc-prom">URL de Prometheus</label>
-            <input
-              id="api-doc-prom"
-              type="url"
-              value={promUrl}
-              onChange={(e) => setPromUrl(e.target.value)}
-              placeholder="http://127.0.0.1:9090"
-            />
-          </div>
-        </div>
-
-        <div className="api-code-grid">
-          <div className="api-code-card">
-            <div className="api-code-header">
-              <strong>{stackSnippet.title}</strong>
-              <CopyButton text={stackSnippet.code} />
+      {docSection === 'quickstart' && (
+        <section className="detail-card docc-article section-fade-in">
+          <div className="docc-hero">
+            <span className="docc-hero-icon" aria-hidden="true">
+              <SfIcon name="shieldCheck" size={22} />
+            </span>
+            <div>
+              <h3>Conecta tu servicio en 3 pasos</h3>
+              <p>HealOps descubre salud, latencia, errores y reglas automáticamente sin instalar agentes propietarios.</p>
             </div>
-            <pre className="api-code-block"><code>{stackSnippet.code}</code></pre>
           </div>
 
-          <div className="api-code-card">
-            <div className="api-code-header">
-              <strong>prometheus.yml (scrape config)</strong>
-              <CopyButton text={prometheusSnippet} />
-            </div>
-            <pre className="api-code-block"><code>{prometheusSnippet}</code></pre>
-          </div>
-        </div>
-
-        <div className="api-code-card">
-          <div className="api-code-header">
-            <strong>Registro vía API — POST /api/v1/applications</strong>
-            <CopyButton text={registerPayload} label="Copiar JSON" />
-          </div>
-          <pre className="api-code-block"><code>{registerPayload}</code></pre>
-        </div>
-      </section>
-
-      <section className="detail-card">
-        <div>
-          <h3>Métricas que HealOps interpreta automáticamente</h3>
-          <p>Si tu servicio exporta estas series estándar de Micrometer / Prometheus, Inicio, Reglas e Incidentes funcionan sin configuración extra.</p>
-        </div>
-        <div className="api-metrics-grid">
-          {EXPECTED_METRICS.map((item) => (
-            <article key={item.name} className="api-metric-card">
-              <div className="api-metric-head">
-                <span className="health-icon-badge" aria-hidden="true">
-                  <SfIcon name={item.icon} size={14} />
-                </span>
-                <strong>{item.label}</strong>
-              </div>
-              <code className="api-metric-expr">{item.name}</code>
-              <p>{item.detail}</p>
+          <div className="api-steps-grid">
+            <article className="api-step-card">
+              <span className="api-step-badge">1</span>
+              <h4>Expón salud y métricas</h4>
+              <p>Publica un endpoint <code>/health</code> (<code>200 OK</code>) y métricas Prometheus etiquetadas con <code>application</code>.</p>
             </article>
-          ))}
-        </div>
-      </section>
+            <article className="api-step-card">
+              <span className="api-step-badge">2</span>
+              <h4>Añade el target en Prometheus</h4>
+              <p>Apunta Prometheus al puerto local de tu servicio. Desde Docker usa <code>host.docker.internal</code>.</p>
+            </article>
+            <article className="api-step-card">
+              <span className="api-step-badge">3</span>
+              <h4>Registra los datos en HealOps</h4>
+              <p>Pega la URL de Prometheus y cada servicio en <strong>+ Registrar aplicación</strong> o vía <code>POST /api/v1/applications</code>.</p>
+            </article>
+          </div>
 
-      <section className="detail-card">
-        <div>
-          <h3>Referencia rápida de endpoints HealOps</h3>
-          <p>Todas las peticiones autenticadas usan <code>Authorization: Bearer &lt;token&gt;</code>; las escrituras incluyen además <code>X-CSRF-TOKEN</code>.</p>
-        </div>
-        <div className="table-scroll">
-          <table className="crud-table api-ref-table">
-            <thead>
-              <tr>
-                <th>Método</th>
-                <th>Endpoint</th>
-                <th>Autenticación</th>
-                <th>Descripción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {API_ENDPOINTS.map((ep) => (
-                <tr key={`${ep.method}-${ep.path}`}>
-                  <td>
-                    <span className={`api-method-badge method-${ep.method.toLowerCase()}`}>{ep.method}</span>
-                  </td>
-                  <td><code>{ep.path}</code></td>
-                  <td><span className="pill-badge">{ep.auth}</span></td>
-                  <td>{ep.summary}</td>
-                </tr>
+          <aside className="docc-callout">
+            <span className="docc-callout-title">
+              <SfIcon name="bolt" size={14} />
+              <span>Consejo de integración</span>
+            </span>
+            <p>
+              Usa la subsección <strong>Generador</strong> para obtener el archivo exacto de tu framework, la configuración de <code>prometheus.yml</code> y el JSON listo para copiar.
+            </p>
+          </aside>
+        </section>
+      )}
+
+      {docSection === 'generator' && (
+        <section className="detail-card docc-article section-fade-in">
+          <div>
+            <h3>Generador de configuración</h3>
+            <p>Personaliza tu stack y copia los fragmentos exactos listos para conectar.</p>
+          </div>
+
+          <div className="form-grid">
+            <div className="form-field">
+              <label htmlFor="api-doc-stack">Tecnología</label>
+              <IosSelect
+                id="api-doc-stack"
+                ariaLabel="Tecnología del servicio"
+                icon="server"
+                fullWidth
+                value={stack}
+                options={[
+                  { value: 'springboot', label: 'Spring Boot (Java)' },
+                  { value: 'quarkus', label: 'Quarkus (Java)' },
+                  { value: 'node', label: 'Node.js / Express' },
+                  { value: 'python', label: 'FastAPI (Python)' },
+                  { value: 'rust', label: 'Rust (Axum)' },
+                ]}
+                onChange={setStack}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="api-doc-service">Clave del servicio</label>
+              <input
+                id="api-doc-service"
+                type="text"
+                value={serviceKey}
+                onChange={(e) => setServiceKey(e.target.value)}
+                placeholder="Ej. pagos-api"
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="api-doc-port">Puerto local</label>
+              <input
+                id="api-doc-port"
+                type="text"
+                value={port}
+                onChange={(e) => setPort(e.target.value)}
+                placeholder="8081"
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="api-doc-prom">URL de Prometheus</label>
+              <input
+                id="api-doc-prom"
+                type="url"
+                value={promUrl}
+                onChange={(e) => setPromUrl(e.target.value)}
+                placeholder="http://127.0.0.1:9090"
+              />
+            </div>
+          </div>
+
+          <div className="docc-code-window">
+            <div className="docc-code-toolbar">
+              <div className="ios-segmented-control docc-code-tabs" role="tablist" aria-label="Archivo generado">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={codeTab === 'service'}
+                  className={`ios-segment${codeTab === 'service' ? ' is-active' : ''}`}
+                  onClick={() => setCodeTab('service')}
+                >
+                  Servicio
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={codeTab === 'prometheus'}
+                  className={`ios-segment${codeTab === 'prometheus' ? ' is-active' : ''}`}
+                  onClick={() => setCodeTab('prometheus')}
+                >
+                  Prometheus
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={codeTab === 'payload'}
+                  className={`ios-segment${codeTab === 'payload' ? ' is-active' : ''}`}
+                  onClick={() => setCodeTab('payload')}
+                >
+                  JSON API
+                </button>
+              </div>
+              <div className="docc-code-meta">
+                <span className="pill-badge">{activeCode.lang}</span>
+                <code className="docc-code-filename">{activeCode.file}</code>
+                <CopyButton text={activeCode.code} />
+              </div>
+            </div>
+            <pre className="api-code-block docc-code-pre"><code>{activeCode.code}</code></pre>
+          </div>
+        </section>
+      )}
+
+      {docSection === 'metrics' && (
+        <section className="detail-card docc-article section-fade-in">
+          <div>
+            <h3>Métricas reconocidas automáticamente</h3>
+            <p>Cualquier servicio que exporte estas series estándar alimenta Inicio, Reglas, Incidentes y Telegram sin mapeo manual.</p>
+          </div>
+
+          <div className="api-metrics-grid">
+            {EXPECTED_METRICS.map((item) => (
+              <article key={item.name} className="api-metric-card docc-symbol-card">
+                <div className="docc-symbol-top">
+                  <div className="api-metric-head">
+                    <span className="health-icon-badge" aria-hidden="true">
+                      <SfIcon name={item.icon} size={14} />
+                    </span>
+                    <strong>{item.label}</strong>
+                  </div>
+                  <span className="pill-badge">{item.type}</span>
+                </div>
+                <code className="api-metric-expr">{item.name}</code>
+                <p>{item.detail}</p>
+              </article>
+            ))}
+          </div>
+
+          <aside className="docc-callout">
+            <span className="docc-callout-title">
+              <SfIcon name="exclamation" size={14} />
+              <span>Nota para Quarkus + Docker</span>
+            </span>
+            <p>
+              Si Prometheus corre en contenedor y scrapea un servicio Quarkus local, agrega <code>quarkus.http.host-validation.allowed-hosts=localhost,127.0.0.1,host.docker.internal</code> para evitar respuestas <code>400 Bad Request</code>.
+            </p>
+          </aside>
+        </section>
+      )}
+
+      {docSection === 'endpoints' && (
+        <section className="detail-card docc-article section-fade-in">
+          <div className="docc-endpoints-header">
+            <div>
+              <h3>Referencia de endpoints</h3>
+              <p>Toca cualquier endpoint para ver cabeceras y ejemplo de cuerpo.</p>
+            </div>
+            <div className="ios-segmented-control" role="tablist" aria-label="Filtrar por método HTTP">
+              {(['ALL', 'GET', 'POST', 'PUT', 'DELETE'] as const).map((method) => (
+                <button
+                  key={method}
+                  type="button"
+                  role="tab"
+                  aria-selected={methodFilter === method}
+                  className={`ios-segment${methodFilter === method ? ' is-active' : ''}`}
+                  onClick={() => setMethodFilter(method)}
+                >
+                  {method === 'ALL' ? 'Todos' : method}
+                </button>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            </div>
+          </div>
+
+          <div className="docc-endpoint-list">
+            {filteredEndpoints.map((ep) => {
+              const key = `${ep.method}:${ep.path}`
+              const isOpen = expandedEndpoint === key
+              const curlCmd = [
+                `curl -X ${ep.method} "http://127.0.0.1:8080${ep.path}"`,
+                ...ep.headers.map((h) => `  -H "${h}"`),
+                ...(ep.exampleBody ? [`  -d '${ep.exampleBody.replace(/\s+/g, ' ')}'`] : []),
+              ].join(' \\\n')
+
+              return (
+                <article key={key} className={`docc-endpoint-card${isOpen ? ' is-open' : ''}`}>
+                  <button
+                    type="button"
+                    className="docc-endpoint-trigger"
+                    aria-expanded={isOpen}
+                    onClick={() => setExpandedEndpoint(isOpen ? null : key)}
+                  >
+                    <span className={`api-method-badge method-${ep.method.toLowerCase()}`}>{ep.method}</span>
+                    <code className="docc-endpoint-path">{ep.path}</code>
+                    <span className="pill-badge">{ep.auth}</span>
+                    <span className="docc-endpoint-summary">{ep.summary}</span>
+                  </button>
+
+                  {isOpen && (
+                    <div className="docc-endpoint-detail section-fade-in">
+                      <div className="docc-detail-row">
+                        <strong>Cabeceras</strong>
+                        <div className="docc-header-chips">
+                          {ep.headers.map((h) => (
+                            <code key={h} className="api-metric-expr">{h}</code>
+                          ))}
+                        </div>
+                      </div>
+                      {ep.exampleBody && (
+                        <div className="docc-detail-row">
+                          <strong>Cuerpo JSON</strong>
+                          <pre className="api-code-block"><code>{ep.exampleBody}</code></pre>
+                        </div>
+                      )}
+                      <div className="docc-detail-row">
+                        <div className="api-code-header">
+                          <strong>Ejemplo cURL</strong>
+                          <CopyButton text={curlCmd} label="Copiar cURL" />
+                        </div>
+                        <pre className="api-code-block"><code>{curlCmd}</code></pre>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

@@ -344,6 +344,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     let _telegram_bot =
         super::telegram::spawn_if_configured(pool.clone(), telemetry_source.clone());
+    let _nats_bus = super::nats_bus::spawn_if_available();
     tracing::info!(address = %bind, "AIOps Rust control-plane server listening");
 
     #[cfg(feature = "agent-grpc")]

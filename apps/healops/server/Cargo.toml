@@ -31,6 +31,7 @@ agent-grpc = ["dep:tonic", "dep:tonic-prost", "dep:prost", "dep:tokio-stream", "
 agent-executor = ["agent-grpc", "dep:bollard"]
 
 [dependencies]
+async-nats = "0.40.0"
 async-trait = "0.1.92"
 axum = { version = "0.8.9", features = ["json", "ws"] }
 bcrypt = "0.19.3"

@@ -2,6 +2,7 @@ use std::io;
 
 mod hybrid_diagnosis;
 pub mod migrations;
+mod nats_bus;
 #[cfg(feature = "agent-grpc")]
 mod recovery_runtime;
 mod retention;

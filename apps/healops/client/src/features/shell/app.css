@@ -359,6 +359,43 @@ html[data-color-scheme='dark'] .api-method-badge.method-get { color: #30D158; }
 html[data-color-scheme='dark'] .api-method-badge.method-post { color: #5AC8FA; }
 html[data-color-scheme='dark'] .api-method-badge.method-put { color: #FFD60A; }
 html[data-color-scheme='dark'] .api-method-badge.method-delete { color: #FF6961; }
+
+/* Apple DocC-style documentation polish */
+.docc-nav-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.docc-article { display: grid; gap: 1rem; }
+.docc-hero { display: flex; align-items: center; gap: 0.9rem; }
+.docc-hero h3, .docc-hero p { margin: 0; }
+.docc-hero-icon { display: inline-flex; align-items: center; justify-content: center; width: 2.9rem; height: 2.9rem; flex-shrink: 0; border-radius: 1rem; background: rgb(var(--app-accent-rgb, 0 122 255) / 14%); color: var(--app-accent, #007AFF); box-shadow: inset 0 1px 0 rgb(255 255 255 / 55%); }
+.docc-callout { display: grid; gap: 0.35rem; padding: 0.9rem 1.05rem; border-radius: 1.2rem; border-left: 3px solid var(--app-accent, #007AFF); background: rgb(var(--app-accent-rgb, 0 122 255) / 8%); }
+.docc-callout p { margin: 0; font-size: 0.82rem; color: var(--md-sys-color-on-surface-variant); line-height: 1.5; }
+.docc-callout-title { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; font-weight: 700; color: var(--app-accent, #007AFF); }
+.docc-code-window { display: grid; gap: 0.65rem; padding: 0.9rem; border-radius: 1.35rem; background: rgb(255 255 255 / 44%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 76%), 0 6px 18px rgb(0 28 76 / 5%); }
+html[data-color-scheme='dark'] .docc-code-window { background: rgb(255 255 255 / 4%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%); }
+.docc-code-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem; }
+.docc-code-tabs .ios-segment { min-height: 1.95rem; padding: 0.28rem 0.82rem; font-size: 0.78rem; }
+.docc-code-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.docc-code-filename { font-size: 0.76rem; color: var(--md-sys-color-on-surface-variant); }
+.docc-code-pre { border-radius: 1rem; }
+.docc-symbol-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.docc-endpoints-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.docc-endpoints-header h3, .docc-endpoints-header p { margin: 0; }
+.docc-endpoint-list { display: grid; gap: 0.55rem; }
+.docc-endpoint-card { border-radius: 1.25rem; background: rgb(255 255 255 / 50%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 78%), 0 2px 10px rgb(0 28 76 / 4%); overflow: hidden; transition: box-shadow 180ms ease; }
+html[data-color-scheme='dark'] .docc-endpoint-card { background: rgb(255 255 255 / 5%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 11%); }
+.docc-endpoint-card.is-open { box-shadow: inset 0 0 0 1.25px rgb(var(--app-accent-rgb, 0 122 255) / 55%), 0 8px 24px rgb(var(--app-accent-rgb, 0 122 255) / 10%); }
+.docc-endpoint-trigger { display: grid; grid-template-columns: auto minmax(12rem, auto) auto minmax(0, 1fr); align-items: center; gap: 0.65rem; width: 100%; padding: 0.78rem 0.95rem; border: 0; background: transparent; color: var(--md-sys-color-on-surface); text-align: left; cursor: pointer; }
+.docc-endpoint-trigger:hover { background: rgb(255 255 255 / 35%); }
+html[data-color-scheme='dark'] .docc-endpoint-trigger:hover { background: rgb(255 255 255 / 5%); }
+.docc-endpoint-path { font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.docc-endpoint-summary { font-size: 0.8rem; color: var(--md-sys-color-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docc-endpoint-detail { display: grid; gap: 0.75rem; padding: 0.85rem 0.95rem 1rem; border-top: 1px solid rgb(15 23 42 / 7%); }
+html[data-color-scheme='dark'] .docc-endpoint-detail { border-top-color: rgb(255 255 255 / 8%); }
+.docc-detail-row { display: grid; gap: 0.35rem; font-size: 0.78rem; }
+.docc-header-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+@media (max-width: 820px) {
+  .docc-endpoint-trigger { grid-template-columns: auto minmax(0, 1fr); }
+  .docc-endpoint-summary { grid-column: 1 / -1; white-space: normal; }
+}
 .chart-heading { justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
 .chart-heading-left { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.55rem; }
 .chart-heading h3 { margin: 0; font-size: 0.95rem; }
