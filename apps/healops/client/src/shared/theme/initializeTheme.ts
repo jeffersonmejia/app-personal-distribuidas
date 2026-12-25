@@ -49,6 +49,15 @@ export function applyAccentColor(hex: string): void {
   root.style.setProperty('--app-accent-rgb', hexToRgbChannels(displayHex))
   root.style.setProperty('--md-sys-color-primary', displayHex)
   root.style.setProperty('--md-sys-color-on-primary', '#FFFFFF')
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]')
+  if (themeMeta) themeMeta.setAttribute('content', displayHex)
+
+  const favicon = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null
+  if (favicon) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8.5" fill="${displayHex}"/><path d="M8.75 8.5v15M23.25 8.5v15M8.75 16h3.8l1.85-4.1 2.75 8.2 1.8-4.1h4.3" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    favicon.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
+  }
 }
 
 export function applyColorScheme(scheme: ColorScheme): void {

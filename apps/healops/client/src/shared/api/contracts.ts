@@ -64,6 +64,27 @@ export interface ServiceTopology {
   edges: ServiceEdge[]
 }
 
+export type ServiceLifecycleAction = 'START' | 'STOP' | 'RESTART'
+
+export interface ServiceActionResponse {
+  serviceId: string
+  action: ServiceLifecycleAction
+  status: string
+  message: string
+}
+
+export interface ServiceRuntimeInfo {
+  serviceId: string
+  runtime: string
+  framework: string
+  port: number | null
+  detectionSource: 'live' | 'manifest'
+}
+
+export interface ServiceRuntimeInfoList {
+  items: ServiceRuntimeInfo[]
+}
+
 export interface Page<T> {
   items: T[]
   page: number

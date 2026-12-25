@@ -10,7 +10,7 @@ import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
 
-type HealthTone = 'blue' | 'red' | 'indigo' | 'cyan' | 'purple' | 'orange' | 'green' | 'teal' | 'pink'
+type HealthTone = 'accent' | 'blue' | 'red' | 'indigo' | 'cyan' | 'purple' | 'orange' | 'green' | 'teal' | 'pink'
 type OverviewSection = 'summary' | 'traffic' | 'resources' | 'operations'
 
 const TRAFFIC_LIGHT_STATES = [
@@ -230,19 +230,19 @@ export function OverviewPage() {
                     <>
                       <section className="health-section" aria-label="Indicadores clave">
                         <div className="metric-grid">
-                          <HealthMetric label="Solicitudes por segundo" value={overview.requestsPerSecond} unit=" / s" icon="waveform" tone="blue" />
+                          <HealthMetric label="Solicitudes por segundo" value={overview.requestsPerSecond} unit=" / s" icon="waveform" tone="accent" />
                           <HealthMetric label="Respuestas HTTP 5xx" value={overview.http5xxRate === null ? null : overview.http5xxRate * 100} unit="%" icon="exclamation" tone="red" />
-                          <HealthMetric label="Latencia p95" value={overview.httpP95Milliseconds} unit=" ms" icon="clock" tone="indigo" />
-                          <HealthMetric label="CPU del proceso" value={overview.processCpuUsageRatio === null ? null : overview.processCpuUsageRatio * 100} unit="%" icon="cpu" tone="orange" />
-                          <HealthMetric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" icon="memory" tone="green" />
-                          <HealthMetric label="Incidentes activos" value={overview.activeIncidentCount} unit="" icon="bolt" tone="pink" />
+                          <HealthMetric label="Latencia p95" value={overview.httpP95Milliseconds} unit=" ms" icon="clock" tone="accent" />
+                          <HealthMetric label="CPU del proceso" value={overview.processCpuUsageRatio === null ? null : overview.processCpuUsageRatio * 100} unit="%" icon="cpu" tone="accent" />
+                          <HealthMetric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" icon="memory" tone="accent" />
+                          <HealthMetric label="Incidentes activos" value={overview.activeIncidentCount} unit="" icon="bolt" tone="red" />
                         </div>
                       </section>
 
                       <section className="health-section" aria-label="Tendencias principales">
                         <div className="chart-grid chart-grid-2">
-                          <MetricChart title="Solicitudes" points={overview.requestHistory} suffix=" req/s" accentColor="#007AFF" />
-                          <MetricChart title="Latencia p95" points={overview.latencyHistory} suffix=" ms" accentColor="#5856D6" />
+                          <MetricChart title="Solicitudes" points={overview.requestHistory} suffix=" req/s" />
+                          <MetricChart title="Latencia p95" points={overview.latencyHistory} suffix=" ms" />
                         </div>
                       </section>
                     </>
@@ -252,21 +252,21 @@ export function OverviewPage() {
                     <>
                       <section className="health-section" aria-label="Tráfico y latencia">
                         <div className="metric-grid">
-                          <HealthMetric label="Solicitudes por segundo" value={overview.requestsPerSecond} unit=" / s" icon="waveform" tone="blue" />
+                          <HealthMetric label="Solicitudes por segundo" value={overview.requestsPerSecond} unit=" / s" icon="waveform" tone="accent" />
                           <HealthMetric label="Respuestas HTTP 5xx" value={overview.http5xxRate === null ? null : overview.http5xxRate * 100} unit="%" icon="exclamation" tone="red" />
-                          <HealthMetric label="Latencia p95" value={overview.httpP95Milliseconds} unit=" ms" icon="clock" tone="indigo" />
-                          <HealthMetric label="Latencia p50" value={overview.httpP50Milliseconds} unit=" ms" icon="clock" tone="cyan" />
-                          <HealthMetric label="Latencia p99" value={overview.httpP99Milliseconds} unit=" ms" icon="clock" tone="purple" />
+                          <HealthMetric label="Latencia p95" value={overview.httpP95Milliseconds} unit=" ms" icon="clock" tone="accent" />
+                          <HealthMetric label="Latencia p50" value={overview.httpP50Milliseconds} unit=" ms" icon="clock" tone="accent" />
+                          <HealthMetric label="Latencia p99" value={overview.httpP99Milliseconds} unit=" ms" icon="clock" tone="accent" />
                         </div>
                       </section>
 
                       <section className="health-section" aria-label="Historial de tráfico y latencia">
                         <div className="chart-grid">
-                          <MetricChart title="Solicitudes" points={overview.requestHistory} suffix=" req/s" accentColor="#007AFF" />
-                          <MetricChart title="Errores HTTP 5xx" points={overview.errorHistory.map((point) => ({ ...point, value: point.value * 100 }))} suffix="%" accentColor="#FF3B30" />
-                          <MetricChart title="Latencia p95" points={overview.latencyHistory} suffix=" ms" accentColor="#5856D6" />
-                          <MetricChart title="Latencia p50" points={overview.latencyP50History} suffix=" ms" accentColor="#30B0C7" />
-                          <MetricChart title="Latencia p99" points={overview.latencyP99History} suffix=" ms" accentColor="#AF52DE" />
+                          <MetricChart title="Solicitudes" points={overview.requestHistory} suffix=" req/s" />
+                          <MetricChart title="Errores HTTP 5xx" points={overview.errorHistory.map((point) => ({ ...point, value: point.value * 100 }))} suffix="%" />
+                          <MetricChart title="Latencia p95" points={overview.latencyHistory} suffix=" ms" />
+                          <MetricChart title="Latencia p50" points={overview.latencyP50History} suffix=" ms" />
+                          <MetricChart title="Latencia p99" points={overview.latencyP99History} suffix=" ms" />
                         </div>
                       </section>
                     </>
@@ -275,9 +275,9 @@ export function OverviewPage() {
                   {section === 'resources' && (
                     <section className="health-section" aria-label="Recursos del sistema">
                       <div className="metric-grid">
-                        <HealthMetric label="CPU del proceso" value={overview.processCpuUsageRatio === null ? null : overview.processCpuUsageRatio * 100} unit="%" icon="cpu" tone="orange" />
-                        <HealthMetric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" icon="memory" tone="green" />
-                        <HealthMetric label="Heap JVM" value={overview.jvmHeapUsageRatio === null ? null : overview.jvmHeapUsageRatio * 100} unit="%" icon="server" tone="teal" />
+                        <HealthMetric label="CPU del proceso" value={overview.processCpuUsageRatio === null ? null : overview.processCpuUsageRatio * 100} unit="%" icon="cpu" tone="accent" />
+                        <HealthMetric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" icon="memory" tone="accent" />
+                        <HealthMetric label="Heap JVM" value={overview.jvmHeapUsageRatio === null ? null : overview.jvmHeapUsageRatio * 100} unit="%" icon="server" tone="accent" />
                       </div>
                     </section>
                   )}
@@ -288,7 +288,7 @@ export function OverviewPage() {
                         <div className="metric-grid">
                           <HealthMetric label="Incidentes activos" value={overview.activeIncidentCount} unit="" icon="bolt" tone="pink" />
                           <HealthMetric label="Incidentes resueltos (24 h)" value={overview.resolvedIncidentCount24h} unit="" icon="checkmarkCircle" tone="green" />
-                          <HealthMetric label="Recuperaciones (24 h)" value={overview.recoveryCount24h} unit="" icon="shieldCheck" tone="blue" unavailableText={overview.recoveryDataStatus === 'NOT_IMPLEMENTED' ? 'No implementado' : undefined} />
+                          <HealthMetric label="Recuperaciones (24 h)" value={overview.recoveryCount24h} unit="" icon="shieldCheck" tone="accent" unavailableText={overview.recoveryDataStatus === 'NOT_IMPLEMENTED' ? 'No implementado' : undefined} />
                         </div>
                       </section>
                       {overview.recoveryDataStatus === 'NOT_IMPLEMENTED' && (

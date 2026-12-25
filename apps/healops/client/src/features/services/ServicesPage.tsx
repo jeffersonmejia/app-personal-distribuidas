@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, Controls, Handle, Position, ReactFlow, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { getTopology } from '../../shared/api/client'
-import type { ObservationState, ServiceNode } from '../../shared/api/contracts'
+import { executeServiceAction, getServicesRuntimeInfo, getTopology, loadCsrfToken } from '../../shared/api/client'
+import type { ObservationState, ServiceLifecycleAction, ServiceNode, ServiceRuntimeInfo } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
-import { EmptyState, ResourceMessage } from '../../shared/ui/ResourceMessage'
+import { EmptyState, getApiErrorMessage, ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, OverviewSkeleton, ServicesTopologySkeleton } from '../../shared/ui/Skeleton'
@@ -15,7 +15,8 @@ import { TopologyTextAlternative } from './TopologyTextAlternative'
 import { sourceHandleId, targetHandleId, toFlowEdges } from './topology'
 
 type ServicesSection = 'summary' | 'topology' | 'dependencies'
-type HealthTone = 'blue' | 'red' | 'indigo' | 'orange' | 'green' | 'teal' | 'pink'
+type ServiceStateFilter = 'ALL' | 'UP' | 'DEGRADED' | 'DOWN'
+type HealthTone = 'accent' | 'blue' | 'red' | 'indigo' | 'orange' | 'green' | 'teal' | 'pink'
 type ServiceNodeData = Record<string, unknown> & { service: ServiceNode }
 export type FlowNode = Node<ServiceNodeData, 'serviceNode'>
 
@@ -52,14 +53,23 @@ function ServiceSummaryKpi({
   value,
   icon,
   tone,
+  active,
+  onClick,
 }: {
   label: string
   value: number
   icon: SfIconName
   tone: HealthTone
+  active: boolean
+  onClick: () => void
 }) {
   return (
-    <article className={`metric-card health-card health-tone-${tone}`}>
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`metric-card health-card health-tone-${tone} kpi-filter-card${active ? ' is-selected' : ''}`}
+    >
       <div className="health-card-top">
         <span className="health-icon-badge" aria-hidden="true">
           <SfIcon name={icon} size={15} />
@@ -69,7 +79,7 @@ function ServiceSummaryKpi({
       <strong className="health-value">
         <span>{value}</span>
       </strong>
-    </article>
+    </button>
   )
 }
 
@@ -102,16 +112,126 @@ export function ServiceNodeCard({ data, selected }: NodeProps<FlowNode>) {
 
 const nodeTypes = { serviceNode: ServiceNodeCard }
 
+interface ServiceActivityState {
+  serviceId: string
+  serviceName: string
+  action: ServiceLifecycleAction
+  phase: 'sending' | 'verifying' | 'done' | 'warning' | 'error'
+  summary: string
+  hint: string
+  startedAtMs: number
+  steps: Array<{ at: string; text: string }>
+}
+
+function nowTimeLabel(): string {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
+function actionVerbLabel(action: ServiceLifecycleAction): string {
+  if (action === 'START') return 'Levantar'
+  if (action === 'RESTART') return 'Reiniciar'
+  return 'Apagar'
+}
+
+function genericActionHint(action: ServiceLifecycleAction, phase: ServiceActivityState['phase']): string {
+  if (phase === 'error') {
+    return 'Causas frecuentes: servicio protegido del plano de control, falta de permisos ADMIN, puerto ocupado o Docker detenido.'
+  }
+  if (phase === 'warning') {
+    return 'El proceso sigue en marcha o puede estar bloqueado por arranque lento de JVM, base de datos detenida o intervalo de scrape de Prometheus.'
+  }
+  if (action === 'STOP') {
+    return 'El plano de control libera el puerto del servicio. Prometheus reflejará el cambio en el próximo ciclo de recolección.'
+  }
+  return 'Los microservicios Java (Spring Boot / Quarkus) suelen tardar entre 10 y 25 segundos en iniciar la JVM, conectar a PostgreSQL y exponer /actuator/prometheus.'
+}
+
+function ServiceStackBadges({ info }: { info?: ServiceRuntimeInfo }) {
+  if (!info) return null
+  return (
+    <div className="service-stack-badges" aria-label="Tecnologías y versiones detectadas">
+      <span className="service-tech-pill">{info.runtime}</span>
+      <span className="service-tech-pill">{info.framework}</span>
+      {info.port !== null && <span className="service-tech-pill">:{info.port}</span>}
+      <span className={`service-tech-source ${info.detectionSource === 'live' ? 'is-live' : ''}`}>
+        {info.detectionSource === 'live' ? 'En vivo' : 'Manifiesto'}
+      </span>
+    </div>
+  )
+}
+
+function ServiceLifecycleControls({
+  service,
+  isAdmin,
+  busyKey,
+  onAction,
+}: {
+  service: ServiceNode
+  isAdmin: boolean
+  busyKey: string | null
+  onAction: (service: ServiceNode, action: ServiceLifecycleAction) => void
+}) {
+  const isBusy = busyKey?.startsWith(`${service.id}:`) ?? false
+  const actions: Array<{ action: ServiceLifecycleAction; label: string; icon: SfIconName; toneClass: string }> = [
+    { action: 'START', label: 'Levantar', icon: 'play', toneClass: 'svc-action-start' },
+    { action: 'RESTART', label: 'Reiniciar', icon: 'refresh', toneClass: 'svc-action-restart' },
+    { action: 'STOP', label: 'Apagar', icon: 'power', toneClass: 'svc-action-stop' },
+  ]
+
+  return (
+    <div className="service-action-bar" role="group" aria-label={`Acciones de ${service.name}`}>
+      {actions.map((item) => {
+        const currentBusy = busyKey === `${service.id}:${item.action}`
+        return (
+          <button
+            key={item.action}
+            type="button"
+            className={`service-action-btn service-action-icon-btn ${item.toneClass}${currentBusy ? ' is-busy' : ''}`}
+            disabled={!isAdmin || isBusy}
+            aria-label={`${item.label} ${service.name}`}
+            title={!isAdmin ? 'Solo un administrador puede controlar servicios' : `${item.label} ${service.name}`}
+            onClick={() => onAction(service, item.action)}
+          >
+            <SfIcon name={item.icon} size={15} className={currentBusy && item.icon === 'refresh' ? 'icon-spin' : undefined} />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export function ServicesPage() {
   const { session } = useAuth()
   const { refreshMs } = useActiveApplication()
   const { lastEvent } = useLiveEvents()
   const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
   const [section, setSection] = useState<ServicesSection>('summary')
+  const [stateFilter, setStateFilter] = useState<ServiceStateFilter>('ALL')
   const [sectionLoading, setSectionLoading] = useState(false)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [busyActionKey, setBusyActionKey] = useState<string | null>(null)
+  const [activity, setActivity] = useState<ServiceActivityState | null>(null)
+  const [runtimeMap, setRuntimeMap] = useState<Record<string, ServiceRuntimeInfo>>({})
   const sectionTimerRef = useRef<number | null>(null)
+  const verifyTimerRef = useRef<number | null>(null)
+  const isAdmin = session?.role === 'ADMIN'
+
+  const loadRuntimeInfo = useCallback(async () => {
+    if (!session) return
+    try {
+      const res = await getServicesRuntimeInfo(session.accessToken)
+      const next: Record<string, ServiceRuntimeInfo> = {}
+      for (const item of res.items) next[item.serviceId] = item
+      setRuntimeMap(next)
+    } catch {
+      // Non-blocking if runtime-info is temporarily unavailable.
+    }
+  }, [session])
+
+  useEffect(() => {
+    void loadRuntimeInfo()
+  }, [loadRuntimeInfo])
 
   const load = useCallback(async () => {
     const data = await getTopology(session!.accessToken)
@@ -125,6 +245,7 @@ export function ServicesPage() {
     return () => {
       window.clearTimeout(initialTimer)
       if (sectionTimerRef.current !== null) window.clearTimeout(sectionTimerRef.current)
+      if (verifyTimerRef.current !== null) window.clearInterval(verifyTimerRef.current)
     }
   }, [])
 
@@ -137,6 +258,113 @@ export function ServicesPage() {
       setSectionLoading(false)
       sectionTimerRef.current = null
     }, SECTION_SKELETON_MS)
+  }
+
+  const handleServiceAction = async (service: ServiceNode, action: ServiceLifecycleAction) => {
+    if (!session || !isAdmin || busyActionKey) return
+    if (verifyTimerRef.current !== null) {
+      window.clearInterval(verifyTimerRef.current)
+      verifyTimerRef.current = null
+    }
+    const key = `${service.id}:${action}`
+    const verb = actionVerbLabel(action)
+    const startedAtMs = Date.now()
+    setBusyActionKey(key)
+    setActivity({
+      serviceId: service.id,
+      serviceName: service.name,
+      action,
+      phase: 'sending',
+      summary: `Enviando orden «${verb}» a ${service.name}…`,
+      hint: genericActionHint(action, 'sending'),
+      startedAtMs,
+      steps: [{ at: nowTimeLabel(), text: `Solicitud enviada: ${verb} ${service.name} (${service.id}).` }],
+    })
+
+    try {
+      const csrf = await loadCsrfToken()
+      const res = await executeServiceAction(session.accessToken, csrf, service.id, action)
+      setActivity((prev) => prev ? {
+        ...prev,
+        phase: 'verifying',
+        summary: `${res.message} Verificando estado en vivo…`,
+        hint: genericActionHint(action, 'verifying'),
+        steps: [
+          ...prev.steps,
+          { at: nowTimeLabel(), text: `Plano de control respondió: ${res.message}` },
+          { at: nowTimeLabel(), text: action === 'STOP' ? 'Esperando confirmación de apagado en telemetría…' : 'Esperando arranque del proceso y respuesta de salud…' },
+        ],
+      } : null)
+
+      let attempts = 0
+      verifyTimerRef.current = window.setInterval(() => {
+        attempts += 1
+        void getTopology(session.accessToken).then((topo) => {
+          const target = topo.nodes.find((n) => n.id === service.id)
+          const elapsedSec = Math.max(1, Math.round((Date.now() - startedAtMs) / 1_000))
+          const reachedTarget = action === 'STOP'
+            ? (target?.state === 'DOWN' || target?.state === 'UNKNOWN')
+            : target?.state === 'UP'
+
+          if (reachedTarget) {
+            if (verifyTimerRef.current !== null) {
+              window.clearInterval(verifyTimerRef.current)
+              verifyTimerRef.current = null
+            }
+            setBusyActionKey(null)
+            resource.reload()
+            void loadRuntimeInfo()
+            setActivity((prev) => prev ? {
+              ...prev,
+              phase: 'done',
+              summary: action === 'STOP'
+                ? `${service.name} detenido y confirmado en ${elapsedSec} s.`
+                : `${service.name} ya está en línea y respondiendo (${elapsedSec} s).`,
+              hint: action === 'STOP'
+                ? 'El servicio ya no escucha en su puerto. Puedes levantarlo de nuevo cuando lo necesites.'
+                : 'Las métricas y el estado del servicio ya se están actualizando con normalidad.',
+              steps: [
+                ...prev.steps,
+                { at: nowTimeLabel(), text: `Estado confirmado en telemetría: ${target?.state ?? 'ACTUALIZADO'} (${elapsedSec} s).` },
+              ],
+            } : null)
+          } else if (attempts >= 18) {
+            if (verifyTimerRef.current !== null) {
+              window.clearInterval(verifyTimerRef.current)
+              verifyTimerRef.current = null
+            }
+            setBusyActionKey(null)
+            resource.reload()
+            void loadRuntimeInfo()
+            setActivity((prev) => prev ? {
+              ...prev,
+              phase: 'warning',
+              summary: `${service.name} aún figura como ${target?.state ?? 'SIN SEÑAL'} tras ${elapsedSec} s.`,
+              hint: genericActionHint(action, 'warning'),
+              steps: [
+                ...prev.steps,
+                { at: nowTimeLabel(), text: `Tiempo de espera alcanzado (${elapsedSec} s); estado observado: ${target?.state ?? 'DESCONOCIDO'}.` },
+              ],
+            } : null)
+          } else {
+            setActivity((prev) => prev ? {
+              ...prev,
+              summary: `${res.message} Verificando estado (${elapsedSec} s, actual: ${target?.state ?? '…'})…`,
+            } : null)
+          }
+        }).catch(() => { /* retry on next tick */ })
+      }, 2_500)
+    } catch (error) {
+      const errText = getApiErrorMessage(error)
+      setBusyActionKey(null)
+      setActivity((prev) => prev ? {
+        ...prev,
+        phase: 'error',
+        summary: `No se pudo ${verb.toLowerCase()} ${service.name}: ${errText}`,
+        hint: genericActionHint(action, 'error'),
+        steps: [...prev.steps, { at: nowTimeLabel(), text: `Error: ${errText}` }],
+      } : null)
+    }
   }
 
   const nodes = useMemo<FlowNode[]>(() => resource.status !== 'ready' ? [] : resource.data.nodes.map((service, index) => ({
@@ -231,6 +459,44 @@ export function ServicesPage() {
                   </div>
                 </div>
 
+                {activity && (
+                  <section
+                    className={`detail-card service-activity-card phase-${activity.phase}`}
+                    role={activity.phase === 'error' ? 'alert' : 'status'}
+                    aria-live="polite"
+                  >
+                    <div className="matched-rule-header">
+                      <div className="health-card-top">
+                        <span className={`status-traffic-pill service-node-pill tone-${
+                          activity.phase === 'done' ? 'green'
+                            : activity.phase === 'error' ? 'red'
+                              : activity.phase === 'warning' ? 'amber' : 'gray'
+                        }`}>
+                          <i className="traffic-dot" aria-hidden="true" />
+                          <span>{actionVerbLabel(activity.action)} {activity.serviceName}</span>
+                        </span>
+                        <strong>{activity.summary}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="button button-secondary service-activity-close"
+                        onClick={() => setActivity(null)}
+                      >
+                        Cerrar
+                      </button>
+                    </div>
+                    <p className="settings-helper">{activity.hint}</p>
+                    <ul className="service-activity-steps">
+                      {activity.steps.map((step, idx) => (
+                        <li key={`${step.at}-${idx}`}>
+                          <time>{step.at}</time>
+                          <span>{step.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
                 {topology.nodes.length === 0 ? (
                   <EmptyState>No hay servicios observados. La ausencia de datos no significa que estén saludables.</EmptyState>
                 ) : sectionLoading ? (
@@ -241,69 +507,118 @@ export function ServicesPage() {
                   )
                 ) : (
                   <div key={section} className="section-fade-in">
-                    {section === 'summary' && (
-                      <>
-                        <section className="health-section" aria-label="Resumen de estado">
-                          <div className="metric-grid services-kpi-grid">
-                            <ServiceSummaryKpi label="Total observados" value={topology.nodes.length} icon="server" tone="blue" />
-                            <ServiceSummaryKpi label="Saludables" value={healthyCount} icon="checkmarkCircle" tone="green" />
-                            <ServiceSummaryKpi label="Degradados" value={degradedCount} icon="exclamation" tone="orange" />
-                            <ServiceSummaryKpi label="Caídos" value={downCount} icon="bolt" tone="red" />
-                          </div>
-                        </section>
+                    {section === 'summary' && (() => {
+                      const filteredNodes = stateFilter === 'ALL'
+                        ? topology.nodes
+                        : topology.nodes.filter((item) => item.state === stateFilter)
+                      const toggleFilter = (next: ServiceStateFilter) => {
+                        setStateFilter((current) => (current === next && next !== 'ALL' ? 'ALL' : next))
+                      }
+                      return (
+                        <>
+                          <section className="health-section" aria-label="Filtrar servicios por estado">
+                            <div className="metric-grid services-kpi-grid">
+                              <ServiceSummaryKpi
+                                label="Total observados"
+                                value={topology.nodes.length}
+                                icon="server"
+                                tone="accent"
+                                active={stateFilter === 'ALL'}
+                                onClick={() => toggleFilter('ALL')}
+                              />
+                              <ServiceSummaryKpi
+                                label="Saludables"
+                                value={healthyCount}
+                                icon="checkmarkCircle"
+                                tone="green"
+                                active={stateFilter === 'UP'}
+                                onClick={() => toggleFilter('UP')}
+                              />
+                              <ServiceSummaryKpi
+                                label="Degradados"
+                                value={degradedCount}
+                                icon="exclamation"
+                                tone="orange"
+                                active={stateFilter === 'DEGRADED'}
+                                onClick={() => toggleFilter('DEGRADED')}
+                              />
+                              <ServiceSummaryKpi
+                                label="Caídos"
+                                value={downCount}
+                                icon="bolt"
+                                tone="red"
+                                active={stateFilter === 'DOWN'}
+                                onClick={() => toggleFilter('DOWN')}
+                              />
+                            </div>
+                          </section>
 
-                        <section className="health-section" aria-label="Servicios monitoreados">
-                          <div className="services-card-grid">
-                            {topology.nodes.map((service) => {
-                              const traffic = getTrafficState(service.state)
-                              const tone: HealthTone =
-                                service.state === 'UP' ? 'green'
-                                  : service.state === 'DEGRADED' ? 'orange'
-                                    : service.state === 'DOWN' ? 'red'
-                                      : 'indigo'
-                              return (
-                                <article key={service.id} className={`metric-card health-card health-tone-${tone} service-health-card`}>
-                                  <div className="service-health-head">
-                                    <div className="health-card-top">
-                                      <span className="health-icon-badge" aria-hidden="true">
-                                        <SfIcon name="server" size={15} />
-                                      </span>
-                                      <div>
-                                        <p>{service.name}</p>
-                                        <small className="service-kind-caption">{kindLabel(service.kind)}</small>
+                          <section className="health-section" aria-label="Servicios monitoreados">
+                            {filteredNodes.length === 0 ? (
+                              <EmptyState>No hay servicios en este estado.</EmptyState>
+                            ) : (
+                              <div className="services-card-grid">
+                                {filteredNodes.map((service) => {
+                                  const traffic = getTrafficState(service.state)
+                                  const tone: HealthTone =
+                                    service.state === 'UP' ? 'green'
+                                      : service.state === 'DEGRADED' ? 'orange'
+                                        : service.state === 'DOWN' ? 'red'
+                                          : 'indigo'
+                                  return (
+                                    <article key={service.id} className={`metric-card health-card health-tone-${tone} service-health-card`}>
+                                      <div className="service-health-head">
+                                        <div className="health-card-top">
+                                          <span className="health-icon-badge" aria-hidden="true">
+                                            <SfIcon name="server" size={15} />
+                                          </span>
+                                          <div>
+                                            <p>{service.name}</p>
+                                            <small className="service-kind-caption">{kindLabel(service.kind)}</small>
+                                          </div>
+                                        </div>
+                                        <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
+                                          <i className="traffic-dot" aria-hidden="true" />
+                                          <span>{traffic.label}</span>
+                                        </span>
                                       </div>
-                                    </div>
-                                    <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
-                                      <i className="traffic-dot" aria-hidden="true" />
-                                      <span>{traffic.label}</span>
-                                    </span>
-                                  </div>
 
-                                  <dl className="service-health-metrics">
-                                    <div>
-                                      <dt>Solicitudes</dt>
-                                      <dd>{service.requestsPerSecond === null ? 'Desconocido' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
-                                    </div>
-                                    <div>
-                                      <dt>Latencia p95</dt>
-                                      <dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
-                                    </div>
-                                    <div>
-                                      <dt>Errores 5xx</dt>
-                                      <dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
-                                    </div>
-                                    <div>
-                                      <dt>RAM</dt>
-                                      <dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
-                                    </div>
-                                  </dl>
-                                </article>
-                              )
-                            })}
-                          </div>
-                        </section>
-                      </>
-                    )}
+                                      <ServiceStackBadges info={runtimeMap[service.id]} />
+
+                                      <dl className="service-health-metrics">
+                                        <div>
+                                          <dt>Solicitudes</dt>
+                                          <dd>{service.requestsPerSecond === null ? 'Desconocido' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
+                                        </div>
+                                        <div>
+                                          <dt>Latencia p95</dt>
+                                          <dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
+                                        </div>
+                                        <div>
+                                          <dt>Errores 5xx</dt>
+                                          <dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
+                                        </div>
+                                        <div>
+                                          <dt>RAM</dt>
+                                          <dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
+                                        </div>
+                                      </dl>
+
+                                      <ServiceLifecycleControls
+                                        service={service}
+                                        isAdmin={isAdmin}
+                                        busyKey={busyActionKey}
+                                        onAction={(svc, act) => void handleServiceAction(svc, act)}
+                                      />
+                                    </article>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </section>
+                        </>
+                      )
+                    })()}
 
                     {section === 'topology' && (
                       <section className="topology-layout" aria-label="Grafo interactivo de dependencias">
@@ -338,12 +653,19 @@ export function ServicesPage() {
                                 </span>
                                 <p>{kindLabel(selected.kind)}</p>
                                 <p>ID <code>{selected.id}</code></p>
+                                <ServiceStackBadges info={runtimeMap[selected.id]} />
                                 <dl className="service-health-metrics service-detail-metrics">
                                   <div><dt>CPU</dt><dd>{selected.processCpuUsageRatio === null ? 'Desconocido' : `${(selected.processCpuUsageRatio * 100).toFixed(1)}%`}</dd></div>
                                   <div><dt>RAM</dt><dd>{selected.systemMemoryUsageRatio === null ? 'Desconocido' : `${(selected.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd></div>
                                   <div><dt>Heap JVM</dt><dd>{selected.jvmHeapUsageRatio === null ? 'Desconocido' : `${(selected.jvmHeapUsageRatio * 100).toFixed(1)}%`}</dd></div>
                                   <div><dt>Latencia p95</dt><dd>{selected.httpP95Milliseconds === null ? 'Desconocido' : `${selected.httpP95Milliseconds.toFixed(1)} ms`}</dd></div>
                                 </dl>
+                                <ServiceLifecycleControls
+                                  service={selected}
+                                  isAdmin={isAdmin}
+                                  busyKey={busyActionKey}
+                                  onAction={(svc, act) => void handleServiceAction(svc, act)}
+                                />
                               </>
                             )
                           })() : (
@@ -354,12 +676,32 @@ export function ServicesPage() {
                     )}
 
                     {section === 'dependencies' && (
-                      <TopologyTextAlternative
-                        nodes={topology.nodes}
-                        edges={topology.edges}
-                        selectedId={selected?.id ?? null}
-                        onSelect={(node) => setSelectedId(node.id)}
-                      />
+                      <div className="page-stack">
+                        {selected && (
+                          <section className="detail-card">
+                            <div className="matched-rule-header">
+                              <h3>{selected.name}</h3>
+                              <span className={`status-traffic-pill service-node-pill tone-${getTrafficState(selected.state).tone}`}>
+                                <i className="traffic-dot" aria-hidden="true" />
+                                <span>{getTrafficState(selected.state).label}</span>
+                              </span>
+                            </div>
+                            <ServiceStackBadges info={runtimeMap[selected.id]} />
+                            <ServiceLifecycleControls
+                              service={selected}
+                              isAdmin={isAdmin}
+                              busyKey={busyActionKey}
+                              onAction={(svc, act) => void handleServiceAction(svc, act)}
+                            />
+                          </section>
+                        )}
+                        <TopologyTextAlternative
+                          nodes={topology.nodes}
+                          edges={topology.edges}
+                          selectedId={selected?.id ?? null}
+                          onSelect={(node) => setSelectedId(node.id)}
+                        />
+                      </div>
                     )}
                   </div>
                 )}

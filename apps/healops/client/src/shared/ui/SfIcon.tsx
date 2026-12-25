@@ -25,6 +25,10 @@ export type SfIconName =
   | 'plus'
   | 'chevronUpDown'
   | 'checkmark'
+  | 'healopsMark'
+  | 'play'
+  | 'refresh'
+  | 'power'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -232,6 +236,35 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
       return (
         <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
           <path d="m5.5 12.5 4.25 4.25 8.75-9.5" />
+        </svg>
+      )
+    case 'healopsMark':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.5 5.25v13.5M18.5 5.25v13.5M5.5 12h3.4l1.65-3.6 2.45 7.2 1.6-3.6h3.9" />
+        </svg>
+      )
+    // SF Symbol: play.fill
+    case 'play':
+      return (
+        <svg {...shared} fill="currentColor">
+          <path d="M7.5 5.65c0-1.08 1.18-1.74 2.1-1.18l9.8 6.02a1.38 1.38 0 0 1 0 2.36l-9.8 6.02c-.92.56-2.1-.1-2.1-1.18V5.65Z" />
+        </svg>
+      )
+    // SF Symbol: arrow.clockwise
+    case 'refresh':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M19.25 12a7.25 7.25 0 1 1-2.12-5.13L19.5 9.25" />
+          <path d="M19.5 4.75v4.5h-4.5" />
+        </svg>
+      )
+    // SF Symbol: power
+    case 'power':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3.75v7.5" />
+          <path d="M16.95 6.45a7.25 7.25 0 1 1-9.9 0" />
         </svg>
       )
   }

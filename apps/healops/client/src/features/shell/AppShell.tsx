@@ -210,7 +210,7 @@ export function AppShell() {
         <div className="header-left">
           <div className="brand-lockup">
             <span className="brand-mark" aria-hidden="true">
-              <SfIcon name="shieldCheck" size={18} />
+              <SfIcon name="healopsMark" size={18} />
             </span>
             <h1 className="brand-title">HealOps</h1>
           </div>

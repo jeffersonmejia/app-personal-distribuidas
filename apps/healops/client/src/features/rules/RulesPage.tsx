@@ -162,12 +162,8 @@ function categoryIcon(category: RuleDefinition['category']): SfIconName {
   }
 }
 
-function categoryTone(category: RuleDefinition['category']): 'blue' | 'orange' | 'purple' {
-  switch (category) {
-    case 'HEALTH': return 'blue'
-    case 'DIAGNOSIS': return 'orange'
-    case 'RISK_ASSESSMENT': return 'purple'
-  }
+function categoryTone(_category: RuleDefinition['category']): 'accent' {
+  return 'accent'
 }
 
 function MatchedRuleList({ rules }: { rules: MatchedRuleResult[] }) {
@@ -240,16 +236,35 @@ function RuleCard({ rule }: { rule: RuleDefinition }) {
         </div>
         <div className="inline-pills">
           <span className="pill-tag">{formatCategory(rule.category)}</span>
-          <span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span>
+          <span className={`status-traffic-pill service-node-pill ${rule.enabled ? 'tone-green' : 'tone-gray'}`}>
+            <i className="traffic-dot" aria-hidden="true" />
+            <span>{rule.enabled ? 'Activa' : 'Inactiva'}</span>
+          </span>
         </div>
       </div>
       <p>{rule.description}</p>
-      <dl>
-        <div><dt>ID</dt><dd><code>{rule.id}</code></dd></div>
-        <div><dt>Estado</dt><dd>{rule.enabled ? 'Activa' : 'Inactiva'}</dd></div>
-        <div><dt>Condición</dt><dd>{rule.conditionSummary}</dd></div>
-        <div><dt>Decisión</dt><dd>{rule.eligibleForDecision ? 'Elegible' : 'Informativa'}</dd></div>
-      </dl>
+      <div className="rule-meta-table-wrap">
+        <table className="rule-meta-table" aria-label={`Detalles de ${rule.name}`}>
+          <tbody>
+            <tr>
+              <th><SfIcon name="sliders" size={13} className="rule-meta-icon" /> ID</th>
+              <td><code>{rule.id}</code></td>
+            </tr>
+            <tr>
+              <th><SfIcon name="exclamation" size={13} className="rule-meta-icon" /> Severidad</th>
+              <td><span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span></td>
+            </tr>
+            <tr>
+              <th><SfIcon name="waveform" size={13} className="rule-meta-icon" /> Condición</th>
+              <td>{rule.conditionSummary}</td>
+            </tr>
+            <tr>
+              <th><SfIcon name="shieldCheck" size={13} className="rule-meta-icon" /> Decisión</th>
+              <td>{rule.eligibleForDecision ? 'Elegible' : 'Informativa'}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </article>
   )
 }
@@ -446,7 +461,7 @@ export function RulesPage() {
                               </div>
                               <strong className="health-value"><span>{formatRiskScore(result.riskScore)}</span></strong>
                             </article>
-                            <article className="metric-card health-card health-tone-indigo">
+                            <article className="metric-card health-card health-tone-accent">
                               <div className="health-card-top">
                                 <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
                                 <p>Nivel y estado</p>

@@ -15,6 +15,9 @@ import type {
   RuleCatalog,
   RuleEvaluationRequest,
   RuleEvaluationResult,
+  ServiceActionResponse,
+  ServiceLifecycleAction,
+  ServiceRuntimeInfoList,
   ServiceTopology,
   SupervisedApplicationDetail,
   SupervisedApplicationList,
@@ -122,6 +125,24 @@ export function getOverview(token: string): Promise<ObservabilityOverview> {
 
 export function getTopology(token: string): Promise<ServiceTopology> {
   return request('/api/v1/services', { token })
+}
+
+export function getServicesRuntimeInfo(token: string): Promise<ServiceRuntimeInfoList> {
+  return request('/api/v1/services/runtime-info', { token })
+}
+
+export function executeServiceAction(
+  token: string,
+  csrf: string,
+  serviceId: string,
+  action: ServiceLifecycleAction,
+): Promise<ServiceActionResponse> {
+  return request(`/api/v1/services/${encodeURIComponent(serviceId)}/actions`, {
+    method: 'POST',
+    token,
+    csrf,
+    body: { action },
+  })
 }
 
 export function getIncidents(token: string, page: number, status?: IncidentStatus): Promise<IncidentPage> {

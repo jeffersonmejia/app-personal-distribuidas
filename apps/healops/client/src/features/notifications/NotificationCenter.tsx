@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { getNotifications, markNotificationRead } from '../../shared/api/client'
+import { getNotifications, loadCsrfToken, markNotificationRead } from '../../shared/api/client'
 import type { NotificationItem } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { useAuth } from '../auth/AuthContext'
@@ -34,6 +34,7 @@ export function NotificationCenter() {
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState(0)
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+  const [localReadIds, setLocalReadIds] = useState<Set<string>>(() => new Set())
   const [actionError, setActionError] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const load = useCallback(() => getNotifications(session!.accessToken, page), [session, page])
@@ -53,13 +54,60 @@ export function NotificationCenter() {
   }, [open])
 
   const markRead = async (id: string) => {
-    if (!session || !csrfToken) return
+    if (!session) return
+    setLocalReadIds((prev) => {
+      if (prev.has(id)) return prev
+      const next = new Set(prev)
+      next.add(id)
+      return next
+    })
     try {
-      await markNotificationRead(session.accessToken, csrfToken, id)
+      const csrf = csrfToken ?? await loadCsrfToken()
+      await markNotificationRead(session.accessToken, csrf, id)
+      setActionError(false)
+      resource.reload()
+    } catch {
+      setLocalReadIds((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+      setActionError(true)
+    }
+  }
+
+  const effectiveItems = useMemo(() => {
+    if (resource.status !== 'ready') return []
+    return resource.data.items.map((item) => (
+      localReadIds.has(item.id) ? { ...item, read: true } : item
+    ))
+  }, [resource, localReadIds])
+
+  const effectiveUnreadCount = useMemo(() => {
+    if (resource.status !== 'ready') return 0
+    const optimisticallyReadOnPage = resource.data.items.filter(
+      (item) => !item.read && localReadIds.has(item.id),
+    ).length
+    return Math.max(0, resource.data.unreadCount - optimisticallyReadOnPage)
+  }, [resource, localReadIds])
+
+  const markAllVisibleRead = async () => {
+    if (!session || resource.status !== 'ready') return
+    const unreadIds = effectiveItems.filter((item) => !item.read).map((item) => item.id)
+    if (unreadIds.length === 0) return
+    setLocalReadIds((prev) => {
+      const next = new Set(prev)
+      for (const id of unreadIds) next.add(id)
+      return next
+    })
+    try {
+      const csrf = csrfToken ?? await loadCsrfToken()
+      await Promise.all(unreadIds.map((id) => markNotificationRead(session.accessToken, csrf, id)))
       setActionError(false)
       resource.reload()
     } catch {
       setActionError(true)
+      resource.reload()
     }
   }
 
@@ -71,7 +119,7 @@ export function NotificationCenter() {
     if (resource.status !== 'ready') return []
     const order: NotificationItem['severity'][] = ['CRITICAL', 'WARNING', 'INFO']
     const map = new Map<NotificationItem['severity'], NotificationItem[]>()
-    for (const item of resource.data.items) {
+    for (const item of effectiveItems) {
       const bucket = map.get(item.severity) ?? []
       bucket.push(item)
       map.set(item.severity, bucket)
@@ -83,11 +131,18 @@ export function NotificationCenter() {
         items: map.get(severity) ?? [],
       }))
       .filter((group) => group.items.length > 0)
-  }, [resource])
+  }, [resource.status, effectiveItems])
 
   const renderCard = (item: NotificationItem) => (
     <li key={item.id} className={`ios-notif-card ${item.read ? 'is-read' : 'is-unread'}`}>
-      <Link to={`/incidents/${item.incidentId}`} className="ios-notif-link" onClick={() => setOpen(false)}>
+      <Link
+        to={`/incidents/${item.incidentId}`}
+        className="ios-notif-link"
+        onClick={() => {
+          if (!item.read) void markRead(item.id)
+          setOpen(false)
+        }}
+      >
         <span className={`ios-notif-avatar severity-${item.severity.toLowerCase()}`} aria-hidden="true">
           <SfIcon name={severityIcon(item.severity)} size={15} />
         </span>
@@ -120,22 +175,29 @@ export function NotificationCenter() {
         type="button"
         aria-expanded={open}
         aria-controls="notification-panel"
-        aria-label={`Notificaciones${resource.status === 'ready' ? `, ${resource.data.unreadCount} sin leer` : ''}`}
+        aria-label={`Notificaciones${resource.status === 'ready' ? `, ${effectiveUnreadCount} sin leer` : ''}`}
         title="Notificaciones"
         onClick={() => setOpen((value) => !value)}
       >
         <SfIcon name="bell" size={17} />
-        {resource.status === 'ready' && resource.data.unreadCount > 0 && (
-          <span className="notification-count">{resource.data.unreadCount > 99 ? '99+' : resource.data.unreadCount}</span>
+        {resource.status === 'ready' && effectiveUnreadCount > 0 && (
+          <span className="notification-count">{effectiveUnreadCount > 99 ? '99+' : effectiveUnreadCount}</span>
         )}
       </button>
 
       <section className="notification-panel" id="notification-panel" aria-label="Historial de notificaciones" hidden={!open}>
         <div className="notification-heading">
           <h2>Notificaciones</h2>
-          <span className="ios-notif-summary-pill">
-            {resource.status === 'ready' ? `${resource.data.unreadCount} sin leer` : 'Conteo desconocido'}
-          </span>
+          <div className="inline-pills">
+            {resource.status === 'ready' && effectiveUnreadCount > 0 && (
+              <button type="button" className="ios-notif-collapse-btn" onClick={() => void markAllVisibleRead()}>
+                Leer todas
+              </button>
+            )}
+            <span className="ios-notif-summary-pill">
+              {resource.status === 'ready' ? `${effectiveUnreadCount} sin leer` : 'Conteo desconocido'}
+            </span>
+          </div>
         </div>
 
         {resource.status === 'loading' && (

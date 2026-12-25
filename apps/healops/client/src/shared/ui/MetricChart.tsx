@@ -120,7 +120,7 @@ export function MetricChart({
     <section className="chart-card" aria-label={title}>
       <div className="chart-heading">
         <div className="chart-heading-left">
-          <h3 style={accentColor ? { color: accentColor } : undefined}>{title}</h3>
+          <h3 style={{ color: strokeColor }}>{title}</h3>
           {activePoint ? (
             <span className="chart-hover-readout">
               <strong>{activePoint.point.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}{suffix}</strong>

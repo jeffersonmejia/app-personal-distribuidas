@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   listActiveSessions,
-  listApplications,
   loadCsrfToken,
   revokeActiveSession,
   updateApplicationAccentColor,
@@ -17,11 +16,12 @@ import {
 } from '../../shared/theme/initializeTheme'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { ProfileSectionSkeleton } from '../../shared/ui/Skeleton'
+import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
 
 type ProfileSection = 'personal' | 'contact' | 'security' | 'account' | 'preferences'
-type HealthTone = 'blue' | 'indigo' | 'green' | 'orange' | 'purple' | 'teal' | 'red'
+type HealthTone = 'accent' | 'blue' | 'indigo' | 'green' | 'orange' | 'purple' | 'teal' | 'red'
 
 const SECTION_SKELETON_MS = 220
 const REMEMBERED_USERNAME_KEY = 'srap.rememberedUsername'
@@ -83,6 +83,63 @@ function formatRelativeTime(iso: string): string {
   return `Hace ${days} d`
 }
 
+interface GroupedDeviceSessions {
+  key: string
+  browser: string
+  os: string
+  deviceType: string
+  clientIp: string
+  hasCurrent: boolean
+  latestActiveAt: string
+  earliestStartedAt: string
+  sessions: ActiveSession[]
+}
+
+function groupSessionsByDevice(sessions: ActiveSession[]): GroupedDeviceSessions[] {
+  const map = new Map<string, GroupedDeviceSessions>()
+  for (const item of sessions) {
+    const parsed = parseDeviceFromUserAgent(item.userAgent)
+    const ip = item.clientIp || '127.0.0.1'
+    const key = `${parsed.browser}|${parsed.os}|${parsed.deviceType}|${ip}`
+    const existing = map.get(key)
+    if (!existing) {
+      map.set(key, {
+        key,
+        browser: parsed.browser,
+        os: parsed.os,
+        deviceType: parsed.deviceType,
+        clientIp: ip,
+        hasCurrent: item.current,
+        latestActiveAt: item.lastActiveAt,
+        earliestStartedAt: item.startedAt,
+        sessions: [item],
+      })
+    } else {
+      existing.sessions.push(item)
+      if (item.current) existing.hasCurrent = true
+      if (new Date(item.lastActiveAt).getTime() > new Date(existing.latestActiveAt).getTime()) {
+        existing.latestActiveAt = item.lastActiveAt
+      }
+      if (new Date(item.startedAt).getTime() < new Date(existing.earliestStartedAt).getTime()) {
+        existing.earliestStartedAt = item.startedAt
+      }
+    }
+  }
+  return Array.from(map.values())
+    .map((group) => ({
+      ...group,
+      sessions: [...group.sessions].sort((a, b) => {
+        const activeDiff = new Date(b.lastActiveAt).getTime() - new Date(a.lastActiveAt).getTime()
+        if (activeDiff !== 0) return activeDiff
+        return new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+      }),
+    }))
+    .sort((a, b) => {
+      if (a.hasCurrent !== b.hasCurrent) return a.hasCurrent ? -1 : 1
+      return new Date(b.latestActiveAt).getTime() - new Date(a.latestActiveAt).getTime()
+    })
+}
+
 function ProfileStatCard({
   label,
   value,
@@ -109,6 +166,7 @@ function ProfileStatCard({
 
 export function ProfilePage() {
   const { session, signOut } = useAuth()
+  const { apps, activeApp, setActiveAppAccentColor, reloadApps } = useActiveApplication()
   const { profile, saveProfile } = useUserProfile(session?.userId)
   const [section, setSection] = useState<ProfileSection>('personal')
   const [sectionLoading, setSectionLoading] = useState(true)
@@ -128,10 +186,10 @@ export function ProfilePage() {
       return ''
     }
   })
-  const [apps, setApps] = useState<SupervisedApplicationSummary[]>([])
   const [savingColorId, setSavingColorId] = useState<string | null>(null)
   const [sessions, setSessions] = useState<ActiveSession[]>([])
   const [sessionsPage, setSessionsPage] = useState(1)
+  const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({})
   const [sessionsError, setSessionsError] = useState<string | null>(null)
   const [revokingId, setRevokingId] = useState<string | null>(null)
   const timerRef = useRef<number | null>(null)
@@ -156,12 +214,7 @@ export function ProfilePage() {
 
   useEffect(() => {
     if (!session) return
-    let active = true
-    void listApplications(session.accessToken)
-      .then((res) => { if (active) setApps(res.items) })
-      .catch(() => { /* ignore */ })
     void loadSessions()
-    return () => { active = false }
   }, [session, loadSessions])
 
   useEffect(() => {
@@ -169,16 +222,9 @@ export function ProfilePage() {
       const next = (event as CustomEvent<ColorScheme>).detail
       if (next === 'light' || next === 'dark') setScheme(next)
     }
-    const onAccentUpdated = (event: Event) => {
-      const updated = (event as CustomEvent<SupervisedApplicationSummary>).detail
-      if (!updated?.id) return
-      setApps((prev) => prev.map((item) => (item.id === updated.id ? { ...item, accentColor: updated.accentColor } : item)))
-    }
     window.addEventListener('srap:theme-changed', onThemeChanged)
-    window.addEventListener('srap:app-accent-updated', onAccentUpdated)
     return () => {
       window.removeEventListener('srap:theme-changed', onThemeChanged)
-      window.removeEventListener('srap:app-accent-updated', onAccentUpdated)
     }
   }, [])
 
@@ -222,6 +268,29 @@ export function ProfilePage() {
     setContactFeedback('Datos de contacto guardados.')
   }
 
+  const handleRevokeDeviceGroup = async (group: GroupedDeviceSessions) => {
+    if (!session || revokingId) return
+    setRevokingId(group.key)
+    try {
+      const otherSessions = group.sessions.filter((s) => !s.current)
+      if (otherSessions.length > 0) {
+        const csrf = await loadCsrfToken()
+        for (const item of otherSessions) {
+          await revokeActiveSession(session.accessToken, csrf, item.id)
+        }
+        const removedIds = new Set(otherSessions.map((s) => s.id))
+        setSessions((prev) => prev.filter((s) => !removedIds.has(s.id)))
+      }
+      if (group.hasCurrent && otherSessions.length === 0) {
+        await signOut()
+      }
+    } catch {
+      setSessionsError('No se pudieron cerrar las sesiones de este dispositivo.')
+    } finally {
+      setRevokingId(null)
+    }
+  }
+
   const handleRevokeSession = async (item: ActiveSession) => {
     if (!session || revokingId) return
     setRevokingId(item.id)
@@ -248,23 +317,22 @@ export function ProfilePage() {
 
   const handleAppColorChange = async (app: SupervisedApplicationSummary, hex: string, origin?: HTMLElement | null) => {
     if (!session || session.role !== 'ADMIN' || savingColorId) return
-    const previousColor = app.accentColor
-    const selectedAppId = window.localStorage.getItem('srap.selectedAppId')
-    if (!selectedAppId || selectedAppId === app.id) {
-      applyAccentColorWithCircle(hex, origin)
-    }
-    setApps((prev) => prev.map((item) => (item.id === app.id ? { ...item, accentColor: hex } : item)))
     setSavingColorId(app.id)
     try {
-      const csrf = await loadCsrfToken()
-      const updated = await updateApplicationAccentColor(session.accessToken, csrf, app.id, hex)
-      setApps((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
-      window.dispatchEvent(new CustomEvent('srap:app-accent-updated', { detail: updated }))
-    } catch {
-      if (!selectedAppId || selectedAppId === app.id) {
-        applyAccentColor(previousColor)
+      if (activeApp?.id === app.id) {
+        await setActiveAppAccentColor(hex, origin)
+      } else {
+        const previousColor = activeApp?.accentColor || DEFAULT_ACCENT_COLOR
+        applyAccentColorWithCircle(hex, origin)
+        try {
+          const csrf = await loadCsrfToken()
+          const updated = await updateApplicationAccentColor(session.accessToken, csrf, app.id, hex)
+          window.dispatchEvent(new CustomEvent('srap:app-accent-updated', { detail: updated }))
+          await reloadApps()
+        } catch {
+          applyAccentColor(previousColor)
+        }
       }
-      setApps((prev) => prev.map((item) => (item.id === app.id ? { ...item, accentColor: previousColor } : item)))
     } finally {
       setSavingColorId(null)
     }
@@ -355,9 +423,9 @@ export function ProfilePage() {
             <>
               <section className="health-section" aria-label="Resumen de identidad">
                 <div className="metric-grid">
-                  <ProfileStatCard label="Nombre en barra lateral" value={displayFirstName} icon="personCircle" tone="blue" />
-                  <ProfileStatCard label="Nombre completo" value={fullName} icon="person" tone="indigo" />
-                  <ProfileStatCard label="Rol asignado" value={roleLabel} icon="shieldCheck" tone="green" />
+                  <ProfileStatCard label="Nombre en barra lateral" value={displayFirstName} icon="personCircle" tone="accent" />
+                  <ProfileStatCard label="Nombre completo" value={fullName} icon="person" tone="accent" />
+                  <ProfileStatCard label="Rol asignado" value={roleLabel} icon="shieldCheck" tone="accent" />
                 </div>
               </section>
 
@@ -423,8 +491,8 @@ export function ProfilePage() {
             <>
               <section className="health-section" aria-label="Resumen de contacto">
                 <div className="metric-grid">
-                  <ProfileStatCard label="Correo electrónico" value={email || 'Sin registrar'} icon="bell" tone="blue" />
-                  <ProfileStatCard label="Teléfono" value={phone || 'Sin registrar'} icon="waveform" tone="teal" />
+                  <ProfileStatCard label="Correo electrónico" value={email || 'Sin registrar'} icon="bell" tone="accent" />
+                  <ProfileStatCard label="Teléfono" value={phone || 'Sin registrar'} icon="waveform" tone="accent" />
                 </div>
               </section>
 
@@ -482,115 +550,158 @@ export function ProfilePage() {
             </>
           )}
 
-          {section === 'security' && (
-            <>
-              <section className="health-section" aria-label="Resumen de sesiones">
-                <div className="metric-grid">
-                  <ProfileStatCard label="Sesiones activas" value={String(sessions.length)} icon="shieldCheck" tone="green" />
-                  <ProfileStatCard label="Este dispositivo" value={`${localDevice.os} (${localDevice.deviceType})`} icon="server" tone="blue" />
-                  <ProfileStatCard label="Zona horaria" value={currentTimeZone} icon="clock" tone="indigo" />
-                </div>
-              </section>
+          {section === 'security' && (() => {
+            const groupedDevices = groupSessionsByDevice(sessions)
+            const totalDevicePages = Math.max(1, Math.ceil(groupedDevices.length / SESSIONS_PER_PAGE))
+            const safePage = Math.min(sessionsPage, totalDevicePages)
+            const start = (safePage - 1) * SESSIONS_PER_PAGE
+            const pagedDevices = groupedDevices.slice(start, start + SESSIONS_PER_PAGE)
 
-              <section className="detail-card profile-glass-card" aria-label="Dónde iniciaste sesión">
-                <div className="security-sessions-head">
-                  <div>
-                    <h3>Dónde iniciaste sesión</h3>
-                    <p className="settings-helper">
-                      Dispositivos y navegadores con sesión activa. Puedes cerrar el acceso de cualquiera al instante.
-                    </p>
+            return (
+              <>
+                <section className="health-section" aria-label="Resumen de sesiones">
+                  <div className="metric-grid">
+                    <ProfileStatCard label="Dispositivos activos" value={String(groupedDevices.length)} icon="shieldCheck" tone="accent" />
+                    <ProfileStatCard label="Sesiones totales" value={String(sessions.length)} icon="server" tone="accent" />
+                    <ProfileStatCard label="Zona horaria" value={currentTimeZone} icon="clock" tone="accent" />
                   </div>
-                </div>
+                </section>
 
-                {sessionsError && (
-                  <p className="field-error" role="alert">{sessionsError}</p>
-                )}
+                <section className="detail-card profile-glass-card" aria-label="Dónde iniciaste sesión">
+                  <div className="security-sessions-head">
+                    <div>
+                      <h3>Dónde iniciaste sesión</h3>
+                      <p className="settings-helper">
+                        Sesiones agrupadas por dispositivo, navegador e IP.
+                      </p>
+                    </div>
+                  </div>
 
-                {(() => {
-                  const totalSessionPages = Math.max(1, Math.ceil(sessions.length / SESSIONS_PER_PAGE))
-                  const safePage = Math.min(sessionsPage, totalSessionPages)
-                  const start = (safePage - 1) * SESSIONS_PER_PAGE
-                  const pagedSessions = sessions.slice(start, start + SESSIONS_PER_PAGE)
-                  return (
-                    <>
-                      <ul className="session-device-list">
-                        {pagedSessions.map((item) => {
-                          const parsed = parseDeviceFromUserAgent(item.userAgent)
-                          return (
-                            <li key={item.id} className={`session-device-row${item.current ? ' is-current' : ''}`}>
-                              <div className="session-device-icon" aria-hidden="true">
-                                <SfIcon name={item.current ? 'shieldCheck' : 'server'} size={18} />
+                  {sessionsError && (
+                    <p className="field-error" role="alert">{sessionsError}</p>
+                  )}
+
+                  <ul className="session-device-list">
+                    {pagedDevices.map((group) => {
+                      const otherCount = group.sessions.filter((s) => !s.current).length
+                      const expanded = Boolean(expandedDevices[group.key])
+                      return (
+                        <li key={group.key} className={`session-device-group${group.hasCurrent ? ' is-current' : ''}`}>
+                          <div className="session-device-row-main">
+                            <div className="session-device-icon" aria-hidden="true">
+                              <SfIcon name={group.hasCurrent ? 'shieldCheck' : 'server'} size={18} />
+                            </div>
+                            <div className="session-device-info">
+                              <div className="session-device-title">
+                                <strong>{group.browser} en {group.os}</strong>
+                                {group.hasCurrent && (
+                                  <span className="status-traffic-pill service-node-pill tone-green">
+                                    <i className="traffic-dot" aria-hidden="true" />
+                                    <span>Este dispositivo</span>
+                                  </span>
+                                )}
+                                {group.sessions.length > 1 && (
+                                  <span className="pill-tag">{group.sessions.length} sesiones</span>
+                                )}
                               </div>
-                              <div className="session-device-info">
-                                <div className="session-device-title">
-                                  <strong>{parsed.browser} en {parsed.os}</strong>
-                                  {item.current && (
-                                    <span className="status-traffic-pill service-node-pill tone-green">
-                                      <i className="traffic-dot" aria-hidden="true" />
-                                      <span>Este dispositivo</span>
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="session-device-meta">
-                                  <span>{parsed.deviceType}</span>
-                                  <span>IP {item.clientIp || '127.0.0.1'}</span>
-                                  <span>{formatRelativeTime(item.lastActiveAt)}</span>
-                                  <span>Inicio {new Date(item.startedAt).toLocaleString()}</span>
-                                  {item.current && <span>Pantalla {currentScreen}</span>}
-                                  {item.current && <span>{navigator.language}</span>}
-                                </div>
+                              <div className="session-device-meta">
+                                <span>{group.deviceType}</span>
+                                <span>IP {group.clientIp}</span>
+                                <span>{formatRelativeTime(group.latestActiveAt)}</span>
+                                <span>Desde {new Date(group.earliestStartedAt).toLocaleString()}</span>
+                                {group.hasCurrent && <span>Pantalla {currentScreen}</span>}
+                                {group.hasCurrent && <span>{navigator.language}</span>}
                               </div>
+                            </div>
+                            <div className="inline-actions">
+                              {group.sessions.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="button button-secondary session-revoke-btn"
+                                  onClick={() => setExpandedDevices((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
+                                >
+                                  {expanded ? 'Ocultar' : `Ver (${group.sessions.length})`}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="button button-secondary button-danger session-revoke-btn"
-                                disabled={revokingId === item.id}
-                                onClick={() => void handleRevokeSession(item)}
+                                disabled={revokingId === group.key}
+                                onClick={() => void handleRevokeDeviceGroup(group)}
                               >
-                                {revokingId === item.id ? 'Cerrando…' : 'Cerrar sesión'}
+                                {revokingId === group.key
+                                  ? 'Cerrando…'
+                                  : group.hasCurrent && otherCount > 0
+                                    ? `Cerrar otras (${otherCount})`
+                                    : group.sessions.length > 1
+                                      ? `Cerrar todas (${group.sessions.length})`
+                                      : 'Cerrar sesión'}
                               </button>
-                            </li>
-                          )
-                        })}
-                      </ul>
-
-                      {totalSessionPages > 1 && (
-                        <div className="pagination">
-                          <span>
-                            Mostrando {start + 1}–{Math.min(start + SESSIONS_PER_PAGE, sessions.length)} de {sessions.length} sesiones, página {safePage} de {totalSessionPages}
-                          </span>
-                          <div>
-                            <button
-                              type="button"
-                              className="button button-secondary"
-                              disabled={safePage <= 1}
-                              onClick={() => setSessionsPage((p) => Math.max(1, p - 1))}
-                            >
-                              Anterior
-                            </button>
-                            <button
-                              type="button"
-                              className="button button-secondary"
-                              disabled={safePage >= totalSessionPages}
-                              onClick={() => setSessionsPage((p) => Math.min(totalSessionPages, p + 1))}
-                            >
-                              Siguiente
-                            </button>
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </>
-                  )
-                })()}
-              </section>
-            </>
-          )}
+
+                          {expanded && group.sessions.length > 1 && (
+                            <ul className="session-sublist">
+                              {group.sessions.map((item) => (
+                                <li key={item.id} className="session-subitem">
+                                  <div className="session-device-meta">
+                                    <strong>{item.current ? 'Sesión actual' : 'Sesión anterior'}</strong>
+                                    <span>Inicio {new Date(item.startedAt).toLocaleString()}</span>
+                                    <span>{formatRelativeTime(item.lastActiveAt)}</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="button button-quiet button-danger session-revoke-btn"
+                                    disabled={revokingId === item.id}
+                                    onClick={() => void handleRevokeSession(item)}
+                                  >
+                                    {revokingId === item.id ? 'Cerrando…' : 'Cerrar'}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+
+                  {totalDevicePages > 1 && (
+                    <div className="pagination">
+                      <span>
+                        Mostrando {start + 1}–{Math.min(start + SESSIONS_PER_PAGE, groupedDevices.length)} de {groupedDevices.length} dispositivos, página {safePage} de {totalDevicePages}
+                      </span>
+                      <div>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safePage <= 1}
+                          onClick={() => setSessionsPage((p) => Math.max(1, p - 1))}
+                        >
+                          Anterior
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safePage >= totalDevicePages}
+                          onClick={() => setSessionsPage((p) => Math.min(totalDevicePages, p + 1))}
+                        >
+                          Siguiente
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </>
+            )
+          })()}
 
           {section === 'account' && (
             <section className="health-section" aria-label="Información de cuenta">
               <div className="metric-grid">
-                <ProfileStatCard label="Usuario de acceso" value={session?.username ?? '—'} icon="person" tone="blue" />
-                <ProfileStatCard label="Rol asignado" value={roleLabel} icon="shieldCheck" tone="green" />
-                <ProfileStatCard label="Permisos" value={permissionsLabel} icon="lock" tone="purple" />
+                <ProfileStatCard label="Usuario de acceso" value={session?.username ?? '—'} icon="person" tone="accent" />
+                <ProfileStatCard label="Rol asignado" value={roleLabel} icon="shieldCheck" tone="accent" />
+                <ProfileStatCard label="Permisos" value={permissionsLabel} icon="lock" tone="accent" />
               </div>
             </section>
           )}
@@ -603,13 +714,13 @@ export function ProfilePage() {
                     label="Apariencia"
                     value={scheme === 'dark' ? 'Modo oscuro' : 'Modo claro'}
                     icon={scheme === 'dark' ? 'moon' : 'sun'}
-                    tone="orange"
+                    tone="accent"
                   />
                   <ProfileStatCard
                     label="Usuario recordado"
                     value={rememberedUsername || 'Ninguno'}
                     icon="lock"
-                    tone="teal"
+                    tone="accent"
                   />
                 </div>
               </section>

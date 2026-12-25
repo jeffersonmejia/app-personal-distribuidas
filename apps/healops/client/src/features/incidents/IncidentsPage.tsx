@@ -132,7 +132,7 @@ export function IncidentsPage() {
                   <div key={`${status}-${page}`} className="section-fade-in">
                     <section className="health-section" aria-label="Resumen de incidentes">
                       <div className="metric-grid">
-                        <article className="metric-card health-card health-tone-blue">
+                        <article className="metric-card health-card health-tone-accent">
                           <div className="health-card-top">
                             <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={15} /></span>
                             <p>Total en vista</p>

@@ -1152,21 +1152,21 @@ export function SettingsPage() {
             <>
               <section className="health-section" aria-label="Resumen de aplicaciones">
                 <div className="metric-grid">
-                  <article className="metric-card health-card health-tone-blue">
+                  <article className="metric-card health-card health-tone-accent">
                     <div className="health-card-top">
                       <span className="health-icon-badge" aria-hidden="true"><SfIcon name="server" size={15} /></span>
                       <p>Aplicaciones activas</p>
                     </div>
                     <strong className="health-value"><span>{totals.activeApps} / {totals.apps}</span></strong>
                   </article>
-                  <article className="metric-card health-card health-tone-indigo">
+                  <article className="metric-card health-card health-tone-accent">
                     <div className="health-card-top">
                       <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
                       <p>Servicios registrados</p>
                     </div>
                     <strong className="health-value"><span>{totals.services}</span></strong>
                   </article>
-                  <article className="metric-card health-card health-tone-green">
+                  <article className="metric-card health-card health-tone-accent">
                     <div className="health-card-top">
                       <span className="health-icon-badge" aria-hidden="true"><SfIcon name="lock" size={15} /></span>
                       <p>Secretos cifrados</p>
