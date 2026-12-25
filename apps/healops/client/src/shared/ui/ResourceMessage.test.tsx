@@ -5,8 +5,8 @@ import { EmptyState, ResourceMessage, StatePill } from './ResourceMessage'
 describe('data states', () => {
   it('keeps unavailable collection state explicit instead of treating it as healthy', () => {
     render(<StatePill state="UNKNOWN" />)
-    expect(screen.getByText('UNKNOWN')).toBeTruthy()
-    expect(screen.queryByText('UP')).toBeNull()
+    expect(screen.getByText('Sin señal')).toBeTruthy()
+    expect(screen.queryByText('Saludable')).toBeNull()
   })
 
   it('shows a loading state for real API requests', () => {
@@ -16,7 +16,7 @@ describe('data states', () => {
 
   it('shows a retryable error rather than healthy or empty data', () => {
     render(<ResourceMessage state={{ status: 'error', data: null, error: new Error('offline') }} onRetry={() => {}}>{() => null}</ResourceMessage>)
-    expect(screen.getByRole('alert').textContent).toContain('No se pudo completar la solicitud')
+    expect(screen.getByRole('alert').textContent).toContain('Tuvimos un inconveniente de conexión')
     expect(screen.getByRole('alert').textContent).not.toContain('offline')
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy()
   })

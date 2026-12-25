@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { loadCsrfToken, runFireTest, type FireTestResult } from '../../shared/api/client'
 import type { RuleThresholds } from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
@@ -53,7 +54,7 @@ const FIRE_SCENARIOS: FireScenario[] = [
     label: 'Prueba de carga sostenida k6',
     defaultVus: 25,
     defaultDuration: 8,
-    explanation: 'Simula tráfico constante de usuarios concurrentes para medir estabilidad, velocidad de respuesta y comportamiento de las métricas en vivo.',
+    explanation: 'Simula tráfico constante de usuarios concurrentes para medir estabilidad, velocidad de respuesta y comportamiento de las métricas.',
   },
   {
     id: 'stress',
@@ -93,7 +94,7 @@ const FIRE_SCENARIOS: FireScenario[] = [
     label: 'Saturación de latencia',
     defaultVus: 500,
     defaultDuration: 8,
-    explanation: 'Somete al microservicio a una ráfaga intensa sin pausas para elevar el tiempo de respuesta y disparar las reglas de latencia en vivo.',
+    explanation: 'Somete al microservicio a una ráfaga intensa sin pausas para elevar el tiempo de respuesta y disparar las reglas de latencia.',
   },
   {
     id: 'chaos_http_5xx',
@@ -1113,7 +1114,7 @@ export function FireTestPanel({
                     </div>
                     <div>
                       <dt>Fuente de telemetría</dt>
-                      <dd>Prometheus en vivo (<code>process_cpu_usage</code>, <code>jvm_memory_used_bytes</code>, <code>jvm_threads_live_threads</code>)</dd>
+                      <dd>Prometheus (<code>process_cpu_usage</code>, <code>jvm_memory_used_bytes</code>, <code>jvm_threads_live_threads</code>)</dd>
                     </div>
                     <div>
                       <dt>Criterio de capacidad</dt>
@@ -1150,7 +1151,7 @@ export function FireTestPanel({
         </div>
       )}
 
-      {confirmOpen && (
+      {confirmOpen && createPortal(
         <div
           className="ios-modal-backdrop"
           role="dialog"
@@ -1235,7 +1236,8 @@ export function FireTestPanel({
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </section>
   )

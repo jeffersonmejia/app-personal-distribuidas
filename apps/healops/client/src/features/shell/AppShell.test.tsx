@@ -6,6 +6,10 @@ import { AppShell } from './AppShell'
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ session: null, signOut: vi.fn() }) }))
 vi.mock('../../shared/theme/initializeTheme', () => ({
   applyColorScheme: (scheme: 'light' | 'dark') => { document.documentElement.dataset.colorScheme = scheme },
+  toggleColorSchemeWithCircle: (scheme: 'light' | 'dark') => {
+    document.documentElement.dataset.colorScheme = scheme
+    localStorage.setItem('aiops.color-scheme', scheme)
+  },
 }))
 
 afterEach(() => {

@@ -31,6 +31,13 @@ jobs:
         working-directory: apps
         run: bash ./mvnw --batch-mode --no-transfer-progress verify
 
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build HealOps Rust binaries
+        working-directory: apps/healops/server
+        run: cargo build --release --locked --bins
+
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -64,10 +71,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist/release
+          mkdir -p dist/release/healops-server
+          cp apps/healops/server/target/release/aiops-server dist/release/healops-server/
+          cp apps/healops/server/target/release/aiops-agent dist/release/healops-server/
           cp -R apps/workloads/microservices/auth/target/quarkus-app dist/release/microservices-auth
           find apps/workloads/microservices -path '*/target/*.jar' -type f -exec cp {} dist/release/ \;
           cp -R apps/healops/client/dist dist/release/healops-client
+          test -x dist/release/healops-server/aiops-server
+          test -x dist/release/healops-server/aiops-agent
           test -n "$(find dist/release -maxdepth 1 -name '*.jar' -print -quit)"
           (
             cd dist

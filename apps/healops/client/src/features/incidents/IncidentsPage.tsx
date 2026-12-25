@@ -163,23 +163,60 @@ export function IncidentsPage() {
                   ? supervisedItems.filter((i) => CLOSED_STATUSES.includes(i.status))
                   : supervisedItems
 
-            const criticalCount = groupFiltered.filter((i) => i.severity === 'CRITICAL').length
-            const warningCount = groupFiltered.filter((i) => i.severity === 'WARNING').length
-            const infoCount = groupFiltered.filter((i) => i.severity === 'INFO').length
-
-            const severityFiltered = severityFilter === 'ALL'
-              ? groupFiltered
-              : groupFiltered.filter((i) => i.severity === severityFilter)
-
             const serviceCounts = new Map<string, number>()
-            for (const item of severityFiltered) {
+            for (const item of groupFiltered) {
               serviceCounts.set(item.serviceId, (serviceCounts.get(item.serviceId) ?? 0) + 1)
             }
             const serviceList = Array.from(serviceCounts.entries()).sort((a, b) => b[1] - a[1])
 
-            const visibleItems = serviceFilter === 'ALL'
-              ? severityFiltered
-              : severityFiltered.filter((i) => i.serviceId === serviceFilter)
+            const serviceFiltered = serviceFilter === 'ALL'
+              ? groupFiltered
+              : groupFiltered.filter((i) => i.serviceId === serviceFilter)
+
+            const criticalCount = serviceFiltered.filter((i) => i.severity === 'CRITICAL').length
+            const warningCount = serviceFiltered.filter((i) => i.severity === 'WARNING').length
+            const infoCount = serviceFiltered.filter((i) => i.severity === 'INFO').length
+
+            const visibleItems = severityFilter === 'ALL'
+              ? serviceFiltered
+              : serviceFiltered.filter((i) => i.severity === severityFilter)
+
+            const serviceOptions = [
+              { value: 'ALL', label: `Todos (${groupFiltered.length})` },
+              ...serviceList.map(([svcId, count]) => ({
+                value: svcId,
+                label: `${formatServiceShort(svcId)} (${count})`,
+              })),
+            ]
+
+            const severityOptions = [
+              {
+                value: 'ALL' as SeverityFilter,
+                label: `Todos (${serviceFiltered.length})`,
+                leading: <i className="traffic-dot tone-accent" aria-hidden="true" />,
+              },
+              ...(criticalCount > 0 || severityFilter === 'CRITICAL'
+                ? [{
+                    value: 'CRITICAL' as const,
+                    label: `Críticos (${criticalCount})`,
+                    leading: <i className="traffic-dot tone-red" aria-hidden="true" />,
+                  }]
+                : []),
+              ...(warningCount > 0 || severityFilter === 'WARNING'
+                ? [{
+                    value: 'WARNING' as const,
+                    label: `Advertencias (${warningCount})`,
+                    leading: <i className="traffic-dot tone-amber" aria-hidden="true" />,
+                  }]
+                : []),
+              ...(infoCount > 0 || severityFilter === 'INFO'
+                ? [{
+                    value: 'INFO' as const,
+                    label: `Info (${infoCount})`,
+                    leading: <i className="traffic-dot tone-gray" aria-hidden="true" />,
+                  }]
+                : []),
+            ]
 
             const totalPages = Math.max(1, Math.ceil(visibleItems.length / INCIDENTS_PER_PAGE))
             const safePage = Math.min(page, totalPages)
@@ -232,77 +269,27 @@ export function IncidentsPage() {
                   </div>
 
                   <div className="overview-inline-status">
-                    <div className="services-traffic-legend" role="group" aria-label="Clasificación por severidad">
-                      <button
-                        type="button"
-                        aria-pressed={severityFilter === 'ALL'}
-                        className={`services-traffic-legend-btn${severityFilter === 'ALL' ? ' is-active tone-accent' : ''}`}
-                        onClick={() => selectSeverity('ALL')}
-                      >
-                        <span>Todos({groupFiltered.length})</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={severityFilter === 'CRITICAL'}
-                        className={`services-traffic-legend-btn${severityFilter === 'CRITICAL' ? ' is-active tone-red' : ''}`}
-                        onClick={() => selectSeverity('CRITICAL')}
-                      >
-                        <i className="traffic-dot tone-red" aria-hidden="true" />
-                        <span>Críticos({criticalCount})</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={severityFilter === 'WARNING'}
-                        className={`services-traffic-legend-btn${severityFilter === 'WARNING' ? ' is-active tone-amber' : ''}`}
-                        onClick={() => selectSeverity('WARNING')}
-                      >
-                        <i className="traffic-dot tone-amber" aria-hidden="true" />
-                        <span>Advertencias({warningCount})</span>
-                      </button>
-                      {infoCount > 0 && (
-                        <button
-                          type="button"
-                          aria-pressed={severityFilter === 'INFO'}
-                          className={`services-traffic-legend-btn${severityFilter === 'INFO' ? ' is-active tone-gray' : ''}`}
-                          onClick={() => selectSeverity('INFO')}
-                        >
-                          <i className="traffic-dot tone-gray" aria-hidden="true" />
-                          <span>Info({infoCount})</span>
-                        </button>
-                      )}
-                    </div>
-
+                    {serviceList.length > 0 && (
+                      <IosSelect
+                        ariaLabel="Filtrar por servicio"
+                        icon="server"
+                        value={serviceFilter}
+                        options={serviceOptions}
+                        onChange={(nextSvc) => {
+                          selectService(nextSvc)
+                          selectSeverity('ALL')
+                        }}
+                      />
+                    )}
+                    <IosSelect
+                      ariaLabel="Filtrar por severidad"
+                      value={severityFilter}
+                      options={severityOptions}
+                      onChange={selectSeverity}
+                    />
                     <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
                   </div>
                 </div>
-
-                {serviceList.length > 1 && (
-                  <div className="rules-subbar">
-                    <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Filtrar incidentes por servicio">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={serviceFilter === 'ALL'}
-                        className={`ios-segment${serviceFilter === 'ALL' ? ' is-active' : ''}`}
-                        onClick={() => selectService('ALL')}
-                      >
-                        Todos ({severityFiltered.length})
-                      </button>
-                      {serviceList.map(([svcId, count]) => (
-                        <button
-                          key={svcId}
-                          type="button"
-                          role="tab"
-                          aria-selected={serviceFilter === svcId}
-                          className={`ios-segment${serviceFilter === svcId ? ' is-active' : ''}`}
-                          onClick={() => selectService(svcId)}
-                        >
-                          {formatServiceShort(svcId)} ({count})
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
                 {sectionLoading ? (
                   <OverviewSectionSkeleton cards={3} charts={0} label="Cargando incidentes…" />
@@ -337,7 +324,7 @@ export function IncidentsPage() {
                                 {incident.status === 'RESUELTO'
                                   ? 'Detectado y cerrado automáticamente al recuperarse la telemetría del servicio.'
                                   : incident.severity === 'CRITICAL'
-                                    ? 'Detectado automáticamente por pérdida de respuesta en el monitoreo en vivo.'
+                                    ? 'Detectado automáticamente por pérdida de respuesta en el monitoreo.'
                                     : 'Detectado automáticamente por degradación de latencia y tasa de errores.'}
                               </p>
                               <div className="incident-meta-row">

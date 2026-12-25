@@ -155,7 +155,10 @@ impl IncidentObservationStore for PostgresIncidentObservationStore {
             "servicio sin respuesta"
         } else if observation.http5xx_rate.is_some_and(|r| r >= 0.01) {
             "pico de errores HTTP 5xx"
-        } else if observation.http_p95_milliseconds.is_some_and(|ms| ms >= 500.0) {
+        } else if observation
+            .http_p95_milliseconds
+            .is_some_and(|ms| ms >= 500.0)
+        {
             "latencia p95 por encima de 500 ms"
         } else {
             "degradación operativa"

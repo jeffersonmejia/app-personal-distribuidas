@@ -8,5 +8,10 @@ export default defineConfig({
     setupFiles: ['./src/testSetup.ts'],
     clearMocks: true,
     restoreMocks: true,
+    server: {
+      deps: {
+        inline: ['@material/material-color-utilities'],
+      },
+    },
   },
 })

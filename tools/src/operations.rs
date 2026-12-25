@@ -504,58 +504,26 @@ pub fn start_platform(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
-pub fn start_healops(root: &Path, rust: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub fn start_healops(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     apply_env(root, false)?;
     if std::env::var_os("COMPOSE_PROJECT_NAME").is_none() {
         set("COMPOSE_PROJECT_NAME", project_name(root));
     }
-    if rust {
-        util::require_files(root, &["aiops-bootstrap-password", "aiops-jwt-signing-key"])?;
-        set(
-            "AIOPS_BOOTSTRAP_SECRET_FILE",
-            root.join(".secrets/aiops-bootstrap-password"),
-        );
-        set(
-            "AIOPS_JWT_SIGNING_KEY_FILE",
-            root.join(".secrets/aiops-jwt-signing-key"),
-        );
-    } else {
-        util::require_files(
-            root,
-            &[
-                "aiops-bootstrap-password",
-                "aiops-jwt-signing-key",
-                "aiops-app-password",
-            ],
-        )?;
-        set(
-            "AIOPS_BOOTSTRAP_SECRET_FILE",
-            root.join(".secrets/aiops-bootstrap-password"),
-        );
-        set(
-            "AIOPS_JWT_SIGNING_KEY_FILE",
-            root.join(".secrets/aiops-jwt-signing-key"),
-        );
-    }
+    util::require_files(root, &["aiops-bootstrap-password", "aiops-jwt-signing-key"])?;
+    set(
+        "AIOPS_BOOTSTRAP_SECRET_FILE",
+        root.join(".secrets/aiops-bootstrap-password"),
+    );
+    set(
+        "AIOPS_JWT_SIGNING_KEY_FILE",
+        root.join(".secrets/aiops-jwt-signing-key"),
+    );
     let port = port_env("AIOPS_POSTGRES_PORT", 55432)?;
-    if rust {
-        let url = std::env::var("AIOPS_DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://aiops_app@127.0.0.1:55432/aiops_db".into());
-        let updated = replace_local_port(&url, port);
-        set("AIOPS_DATABASE_URL", updated);
-    } else {
-        let url = std::env::var("AIOPS_DB_URL").unwrap_or_default();
-        if !url.starts_with("jdbc:postgresql://127.0.0.1:") {
-            return Err("AIOPS_DB_URL must target the local PostgreSQL listener".into());
-        }
-        let updated = replace_local_port(&url, port);
-        set("AIOPS_DB_URL", updated);
-    }
-    let compose_services = if rust {
-        vec!["aiops-postgres"]
-    } else {
-        vec!["aiops-postgres", "microservices-postgres"]
-    };
+    let url = std::env::var("AIOPS_DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://aiops_app@127.0.0.1:55432/aiops_db".into());
+    let updated = replace_local_port(&url, port);
+    set("AIOPS_DATABASE_URL", updated);
+    let compose_services = vec!["aiops-postgres"];
     let mut compose_args = vec![
         "--env-file",
         ".env",
@@ -576,30 +544,17 @@ pub fn start_healops(root: &Path, rust: bool) -> Result<(), Box<dyn std::error::
     ];
     compose_args.extend(compose_services);
     compose(root, &compose_args)?;
-    if rust {
-        util::run(
-            "cargo",
-            [
-                "run",
-                "--manifest-path",
-                "apps/healops/server/Cargo.toml",
-                "--bin",
-                "aiops-server",
-            ],
-            root,
-        )?;
-    } else {
-        run_maven(
-            root,
-            &[
-                "-f",
-                "apps/pom.xml",
-                "-pl",
-                "healops/legacy",
-                "spring-boot:run",
-            ],
-        )?;
-    }
+    util::run(
+        "cargo",
+        [
+            "run",
+            "--manifest-path",
+            "apps/healops/server/Cargo.toml",
+            "--bin",
+            "aiops-server",
+        ],
+        root,
+    )?;
     Ok(())
 }
 

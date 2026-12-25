@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import type { ObservationState, ServiceEdge, ServiceNode } from '../../shared/api/contracts'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
+
+type DependenciesTab = 'nodes' | 'relations' | 'protocols'
 
 interface TopologyTextAlternativeProps {
   nodes: ServiceNode[]
@@ -30,7 +33,7 @@ function kindMeta(kind: ServiceNode['kind']): { label: string; icon: SfIconName 
 function relationMeta(edge: ServiceEdge): {
   label: string
   icon: SfIconName
-  transports: Array<{ label: string; tone: 'grpc' | 'nats' | 'sql' | 'http' }>
+  transports: string[]
   detail: string
 } {
   const upper = edge.relation.toUpperCase()
@@ -38,10 +41,7 @@ function relationMeta(edge: ServiceEdge): {
     return {
       label: 'Llama a',
       icon: 'bolt',
-      transports: [
-        { label: 'gRPC HTTP/2 (:19082)', tone: 'grpc' },
-        { label: 'NATS JetStream (lab.orders.created)', tone: 'nats' },
-      ],
+      transports: ['gRPC HTTP/2 (:19082)', 'NATS JetStream (lab.orders.created)'],
       detail: 'Consulta Protobuf síncrona con Resilience4j y eventos durables en HEALOPS_EVENTS.',
     }
   }
@@ -49,7 +49,7 @@ function relationMeta(edge: ServiceEdge): {
     return {
       label: 'Llama a',
       icon: 'bolt',
-      transports: [{ label: 'gRPC / HTTP', tone: 'grpc' }],
+      transports: ['gRPC / HTTP'],
       detail: 'Comunicación directa entre servicios.',
     }
   }
@@ -57,7 +57,7 @@ function relationMeta(edge: ServiceEdge): {
     return {
       label: 'Persiste en',
       icon: 'memory',
-      transports: [{ label: 'JDBC PostgreSQL (:55433)', tone: 'sql' }],
+      transports: ['JDBC PostgreSQL (:55433)'],
       detail: 'Conexión transaccional aislada por esquema.',
     }
   }
@@ -65,14 +65,14 @@ function relationMeta(edge: ServiceEdge): {
     return {
       label: 'Recolecta de',
       icon: 'waveform',
-      transports: [{ label: 'HTTP Prometheus', tone: 'http' }],
-      detail: 'Scraping periódico de métricas en vivo.',
+      transports: ['HTTP Prometheus'],
+      detail: 'Scraping periódico de métricas.',
     }
   }
   return {
     label: edge.relation.replaceAll('_', ' ').toLowerCase(),
     icon: 'sliders',
-    transports: [{ label: 'Interno', tone: 'http' }],
+    transports: ['Interno'],
     detail: 'Relación observada en topología.',
   }
 }
@@ -80,41 +80,37 @@ function relationMeta(edge: ServiceEdge): {
 const COMMUNICATION_CHANNELS: Array<{
   title: string
   transport: string
-  tone: 'grpc' | 'nats' | 'sql' | 'http'
   icon: SfIconName
   flow: string
 }> = [
   {
     title: 'gRPC (Protobuf)',
     transport: 'HTTP/2 :19082',
-    tone: 'grpc',
     icon: 'bolt',
     flow: 'Pedidos consulta catálogo activo en Productos de forma síncrona.',
   },
   {
     title: 'NATS JetStream',
     transport: 'Bus :4222',
-    tone: 'nats',
     icon: 'waveform',
     flow: 'Stream HEALOPS_EVENTS (lab.orders.created y lab.auth.events) con ACK durable.',
   },
   {
     title: 'JWT RS256',
     transport: 'Clave pública',
-    tone: 'http',
     icon: 'shieldCheck',
     flow: 'Auth firma tokens; Productos y Pedidos validan localmente sin llamada por red.',
   },
   {
     title: 'JDBC PostgreSQL',
     transport: 'TCP :55433',
-    tone: 'sql',
     icon: 'memory',
     flow: 'Auth, Productos y Pedidos persisten en esquemas aislados.',
   },
 ]
 
 export function TopologyTextAlternative({ nodes, edges, selectedId, onSelect }: TopologyTextAlternativeProps) {
+  const [activeTab, setActiveTab] = useState<DependenciesTab>('nodes')
   const nodeMap = new Map(nodes.map((node) => [node.id, node]))
 
   return (
@@ -124,89 +120,85 @@ export function TopologyTextAlternative({ nodes, edges, selectedId, onSelect }: 
           <h3 id="topology-text-heading">Mapa de dependencias</h3>
           <p>Selecciona un nodo para abrir su estado, stack y controles operativos.</p>
         </div>
-        <div className="topology-alt-counts">
-          <span className="pill-badge">
-            <SfIcon name="server" size={12} />
-            {nodes.length} nodos
-          </span>
-          <span className="pill-badge">
-            <SfIcon name="bolt" size={12} />
-            {edges.length} relaciones
-          </span>
+        <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Subsecciones de dependencias">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'nodes'}
+            className={`ios-segment${activeTab === 'nodes' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('nodes')}
+          >
+            Nodos ({nodes.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'relations'}
+            className={`ios-segment${activeTab === 'relations' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('relations')}
+          >
+            Relaciones ({edges.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'protocols'}
+            className={`ios-segment${activeTab === 'protocols' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('protocols')}
+          >
+            Protocolos ({COMMUNICATION_CHANNELS.length})
+          </button>
         </div>
       </div>
 
-      <div className="dependencies-split-grid">
-        <div className="dependencies-left-col">
-          <div className="dependencies-panel">
-            <div className="dependencies-panel-title">
-              <span className="health-icon-badge" aria-hidden="true">
-                <SfIcon name="server" size={14} />
-              </span>
-              <h4>Servicios y bases de datos</h4>
-            </div>
-            {nodes.length === 0 ? (
-              <p className="field-hint">No hay servicios disponibles.</p>
-            ) : (
-              <ul className="topology-node-list">
-                {nodes.map((node) => {
-                  const traffic = stateBadge(node.state)
-                  const meta = kindMeta(node.kind)
-                  return (
-                    <li key={node.id}>
-                      <button
-                        type="button"
-                        className="topology-node-button"
-                        aria-label={`${node.name} — ${node.state}`}
-                        aria-pressed={selectedId === node.id}
-                        onClick={() => onSelect(node)}
-                      >
-                        <span className="topology-node-main">
-                          <span className="topology-node-icon" aria-hidden="true">
-                            <SfIcon name={meta.icon} size={15} />
-                          </span>
-                          <span className="topology-node-text">
-                            <strong>{node.name}</strong>
-                            <small>{meta.label}</small>
-                          </span>
-                        </span>
-                        <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
-                          <i className="traffic-dot" aria-hidden="true" />
-                          <span>{traffic.label}</span>
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
+      {activeTab === 'nodes' && (
+        <div className="dependencies-panel section-fade-in">
+          <div className="dependencies-panel-title">
+            <span className="health-icon-badge" aria-hidden="true">
+              <SfIcon name="server" size={14} />
+            </span>
+            <h4>Servicios y bases de datos</h4>
           </div>
-
-          <div className="dependencies-panel">
-            <div className="dependencies-panel-title">
-              <span className="health-icon-badge" aria-hidden="true">
-                <SfIcon name="waveform" size={14} />
-              </span>
-              <h4>Protocolos y canales de comunicación</h4>
-            </div>
-            <div className="comm-channels-grid">
-              {COMMUNICATION_CHANNELS.map((ch) => (
-                <article key={ch.title} className={`comm-channel-card comm-tone-${ch.tone}`}>
-                  <div className="comm-channel-top">
-                    <span className={`comm-channel-icon tone-${ch.tone}`} aria-hidden="true">
-                      <SfIcon name={ch.icon} size={14} />
-                    </span>
-                    <strong>{ch.title}</strong>
-                    <span className={`transport-badge tone-${ch.tone}`}>{ch.transport}</span>
-                  </div>
-                  <p>{ch.flow}</p>
-                </article>
-              ))}
-            </div>
-          </div>
+          {nodes.length === 0 ? (
+            <p className="field-hint">No hay servicios disponibles.</p>
+          ) : (
+            <ul className="topology-node-list">
+              {nodes.map((node) => {
+                const traffic = stateBadge(node.state)
+                const meta = kindMeta(node.kind)
+                return (
+                  <li key={node.id}>
+                    <button
+                      type="button"
+                      className="topology-node-button"
+                      aria-label={`${node.name} — ${node.state}`}
+                      aria-pressed={selectedId === node.id}
+                      onClick={() => onSelect(node)}
+                    >
+                      <span className="topology-node-main">
+                        <span className="topology-node-icon" aria-hidden="true">
+                          <SfIcon name={meta.icon} size={15} />
+                        </span>
+                        <span className="topology-node-text">
+                          <strong>{node.name}</strong>
+                          <small>{meta.label}</small>
+                        </span>
+                      </span>
+                      <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
+                        <i className="traffic-dot" aria-hidden="true" />
+                        <span>{traffic.label}</span>
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
+      )}
 
-        <div className="dependencies-panel">
+      {activeTab === 'relations' && (
+        <div className="dependencies-panel section-fade-in">
           <div className="dependencies-panel-title">
             <span className="health-icon-badge" aria-hidden="true">
               <SfIcon name="bolt" size={14} />
@@ -244,9 +236,9 @@ export function TopologyTextAlternative({ nodes, edges, selectedId, onSelect }: 
                       </span>
                     </div>
                     <div className="topology-edge-transports">
-                      {rel.transports.map((t) => (
-                        <span key={t.label} className={`transport-badge tone-${t.tone}`}>
-                          {t.label}
+                      {rel.transports.map((label) => (
+                        <span key={label} className="transport-badge">
+                          {label}
                         </span>
                       ))}
                     </div>
@@ -257,7 +249,32 @@ export function TopologyTextAlternative({ nodes, edges, selectedId, onSelect }: 
             </ul>
           )}
         </div>
-      </div>
+      )}
+
+      {activeTab === 'protocols' && (
+        <div className="dependencies-panel section-fade-in">
+          <div className="dependencies-panel-title">
+            <span className="health-icon-badge" aria-hidden="true">
+              <SfIcon name="waveform" size={14} />
+            </span>
+            <h4>Protocolos y canales de comunicación</h4>
+          </div>
+          <div className="comm-channels-grid">
+            {COMMUNICATION_CHANNELS.map((ch) => (
+              <article key={ch.title} className="comm-channel-card">
+                <div className="comm-channel-top">
+                  <span className="comm-channel-icon" aria-hidden="true">
+                    <SfIcon name={ch.icon} size={14} />
+                  </span>
+                  <strong>{ch.title}</strong>
+                  <span className="transport-badge">{ch.transport}</span>
+                </div>
+                <p>{ch.flow}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   )
 }

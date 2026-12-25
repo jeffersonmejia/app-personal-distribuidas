@@ -35,6 +35,7 @@ export type SfIconName =
   | 'mail'
   | 'camera'
   | 'pin'
+  | 'trash'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -314,6 +315,13 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
       return (
         <svg {...shared} fill="currentColor">
           <path d="M12 2.5a6.75 6.75 0 0 0-6.75 6.75c0 4.65 5.42 10.67 6.13 11.43a.85.85 0 0 0 1.24 0c.71-.76 6.13-6.78 6.13-11.43A6.75 6.75 0 0 0 12 2.5Zm0 9.25a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z" />
+        </svg>
+      )
+    // SF Symbol: trash.fill
+    case 'trash':
+      return (
+        <svg {...shared} fill="currentColor">
+          <path d="M9.5 3.5a1.5 1.5 0 0 0-1.42 1.03L7.75 5.5H4.5a.9.9 0 0 0 0 1.8h.78l.95 11.9A2.5 2.5 0 0 0 8.72 21.5h6.56a2.5 2.5 0 0 0 2.49-2.3l.95-11.9h.78a.9.9 0 1 0 0-1.8h-3.25l-.33-.97A1.5 1.5 0 0 0 14.5 3.5h-5Zm.7 5.75a.8.8 0 0 1 .8.75l.25 7a.8.8 0 1 1-1.6.06l-.25-7a.8.8 0 0 1 .8-.81Zm3.6 0a.8.8 0 0 1 .8.81l-.25 7a.8.8 0 1 1-1.6-.06l.25-7a.8.8 0 0 1 .8-.75Z" />
         </svg>
       )
   }

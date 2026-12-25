@@ -266,7 +266,7 @@ pub fn default_rule_catalog() -> RuleCatalog {
         items: vec![
             RuleDefinition {
                 id: "rule-telemetry-stale".to_owned(),
-                name: "Telemetría obsoleta o ausente".to_owned(),
+                name: "Telemetría sin señal".to_owned(),
                 category: RuleCategory::Health,
                 description: "Marca el estado como UNKNOWN cuando falta el estado del servicio, la muestra supera staleAfterSeconds o faltan métricas HTTP esenciales.".to_owned(),
                 severity: RuleSeverity::Warning,
@@ -316,7 +316,7 @@ pub fn default_rule_catalog() -> RuleCatalog {
             },
             RuleDefinition {
                 id: "rule-resource-saturation".to_owned(),
-                name: "Saturación de recursos CPU o memoria".to_owned(),
+                name: "Saturación de CPU y memoria".to_owned(),
                 category: RuleCategory::RiskAssessment,
                 description: "Evalúa presión de infraestructura cuando CPU o memoria alcanzan los umbrales de saturación.".to_owned(),
                 severity: RuleSeverity::Warning,
@@ -354,7 +354,7 @@ pub fn evaluate_rules(
         };
         matched_rules.push(MatchedRuleResult {
             rule_id: "rule-telemetry-stale".to_owned(),
-            rule_name: "Telemetría obsoleta o ausente".to_owned(),
+            rule_name: "Telemetría sin señal".to_owned(),
             category: RuleCategory::Health,
             severity: RuleSeverity::Warning,
             triggered: true,
@@ -393,7 +393,7 @@ pub fn evaluate_rules(
             ),
             (
                 "rule-resource-saturation",
-                "Saturación de recursos CPU o memoria",
+                "Saturación de CPU y memoria",
                 RuleCategory::RiskAssessment,
                 RuleSeverity::Warning,
                 Some(
@@ -457,7 +457,7 @@ pub fn evaluate_rules(
 
     matched_rules.push(MatchedRuleResult {
         rule_id: "rule-telemetry-stale".to_owned(),
-        rule_name: "Telemetría obsoleta o ausente".to_owned(),
+        rule_name: "Telemetría sin señal".to_owned(),
         category: RuleCategory::Health,
         severity: RuleSeverity::Warning,
         triggered: stale_rule_triggered,
@@ -575,7 +575,7 @@ pub fn evaluate_rules(
     };
     matched_rules.push(MatchedRuleResult {
         rule_id: "rule-resource-saturation".to_owned(),
-        rule_name: "Saturación de recursos CPU o memoria".to_owned(),
+        rule_name: "Saturación de CPU y memoria".to_owned(),
         category: RuleCategory::RiskAssessment,
         severity: RuleSeverity::Warning,
         triggered: resource_triggered,

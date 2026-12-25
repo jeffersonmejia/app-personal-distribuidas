@@ -20,13 +20,14 @@ export function getApiErrorMessage(error: unknown, context: 'resource' | 'login'
   return 'No se pudo completar la solicitud. Inténtalo de nuevo.'
 }
 
-export function ResourceMessage<T>({ state, onRetry, loadingFallback, children }: {
+export function ResourceMessage<T>({ state, onRetry, loadingFallback, skeleton, children }: {
   state: ResourceState<T>
   onRetry: () => void
   loadingFallback?: ReactNode
+  skeleton?: ReactNode
   children: (data: T) => ReactNode
 }) {
-  if (state.status === 'loading') return <>{loadingFallback ?? <SectionSkeleton label="Cargando información del servicio…" />}</>
+  if (state.status === 'loading') return <>{loadingFallback ?? skeleton ?? <SectionSkeleton label="Cargando información del servicio…" />}</>
   if (state.status === 'error') {
     const info = describeError(state.error)
     return (

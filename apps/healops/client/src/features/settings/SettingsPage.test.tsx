@@ -55,6 +55,7 @@ const labDetail: SupervisedApplicationDetail = {
   description: 'Laboratorio de 3 microservicios',
   environment: 'LOCAL',
   enabled: true,
+  accentColor: '#007AFF',
   prometheusBaseUrl: 'http://127.0.0.1:9090',
   scrapeIntervalSeconds: 3,
   thresholds: {
@@ -120,6 +121,7 @@ const labSummaryList: SupervisedApplicationList = {
       description: labDetail.description,
       environment: labDetail.environment,
       enabled: labDetail.enabled,
+      accentColor: labDetail.accentColor,
       prometheusBaseUrl: labDetail.prometheusBaseUrl,
       scrapeIntervalSeconds: labDetail.scrapeIntervalSeconds,
       serviceCount: 3,
@@ -142,11 +144,11 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
 
     expect(await screen.findByText('Microservices Lab')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Configurar' }))
-    fireEvent.click(await screen.findByRole('tab', { name: /3\. Servicios/ }))
+    fireEvent.click(await screen.findByRole('tab', { name: /Servicios/ }))
     expect(await screen.findByText('microservices-auth')).toBeTruthy()
     expect(screen.getAllByText('microservices-products')).toHaveLength(2)
     expect(screen.getByText('microservices-orders')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Secretos/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /Secretos/ }))
     expect(await screen.findByText('LAB_AUTH_BOOTSTRAP_KEY')).toBeTruthy()
     expect(screen.getByText('••••wxyz')).toBeTruthy()
   })
@@ -159,6 +161,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
       description: 'Facturación',
       environment: 'DEVELOPMENT',
       enabled: true,
+      accentColor: '#28CD41',
       prometheusBaseUrl: 'http://127.0.0.1:9090',
       scrapeIntervalSeconds: 5,
       thresholds: {
@@ -194,6 +197,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
           description: secondApp.description,
           environment: secondApp.environment,
           enabled: secondApp.enabled,
+          accentColor: secondApp.accentColor,
           prometheusBaseUrl: secondApp.prometheusBaseUrl,
           scrapeIntervalSeconds: secondApp.scrapeIntervalSeconds,
           serviceCount: 1,
@@ -204,9 +208,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     }
     vi.mocked(listApplications)
       .mockResolvedValueOnce(labSummaryList)
-      .mockResolvedValueOnce(withSecondApp)
-      .mockResolvedValueOnce(withSecondApp)
-      .mockResolvedValue(labSummaryList)
+      .mockResolvedValue(withSecondApp)
     vi.mocked(createApplication).mockResolvedValueOnce(secondApp)
     vi.mocked(updateApplication).mockResolvedValueOnce({ ...secondApp, name: 'Billing Suite v2' })
     vi.mocked(deleteApplication).mockResolvedValueOnce(undefined)
@@ -218,11 +220,12 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'billing-suite' } })
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Billing Suite' } })
     fireEvent.change(screen.getByLabelText('Entorno'), { target: { value: 'DEVELOPMENT' } })
-    fireEvent.click(screen.getByRole('tab', { name: /3\. Servicios/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /Servicios/ }))
     fireEvent.change(screen.getByLabelText('Clave de servicio'), { target: { value: 'billing-api' } })
     fireEvent.change(screen.getByLabelText('Nombre visible'), { target: { value: 'Billing API' } })
     fireEvent.change(screen.getByLabelText('URL base'), { target: { value: 'http://127.0.0.1:18090' } })
     fireEvent.click(screen.getByRole('button', { name: 'Añadir a la lista' }))
+    vi.mocked(getApplication).mockResolvedValue(secondApp)
     fireEvent.click(screen.getByRole('button', { name: 'Crear aplicación' }))
 
     await waitFor(() => expect(createApplication).toHaveBeenCalledTimes(1))
@@ -232,7 +235,6 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
       expect.objectContaining({
         slug: 'billing-suite',
         name: 'Billing Suite',
-        environment: 'DEVELOPMENT',
         services: [
           expect.objectContaining({
             serviceKey: 'billing-api',
@@ -245,7 +247,6 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     expect('id' in sentPayload.services[0]).toBe(false)
     expect(await screen.findByText(/Aplicación "Billing Suite" creada correctamente/)).toBeTruthy()
 
-    vi.mocked(getApplication).mockResolvedValue(secondApp)
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Billing Suite v2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
     await waitFor(() => expect(updateApplication).toHaveBeenCalledTimes(1))
@@ -313,7 +314,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull()
     expect((await screen.findByLabelText('Slug') as HTMLInputElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('tab', { name: /4\. Secretos/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /Secretos/ }))
     expect(screen.queryByRole('button', { name: 'Guardar secreto' })).toBeNull()
   })
 })

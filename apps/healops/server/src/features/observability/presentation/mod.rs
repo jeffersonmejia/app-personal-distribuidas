@@ -53,7 +53,11 @@ fn build_router(state: ObservabilityState) -> Router {
         .route("/api/v1/observability/overview", get(overview))
         .route("/api/v1/services", get(topology))
         .route("/api/v1/services/runtime-info", get(services_runtime_info))
-        .route("/api/v1/services/{service_id}/actions", post(service_action))
+        .route(
+            "/api/v1/services/{service_id}/actions",
+            post(service_action),
+        )
+        .route("/api/v1/services/{service_id}/probe", post(probe_service))
         .with_state(state)
 }
 
@@ -85,11 +89,11 @@ async fn count_recoveries_24h(pool: &Pool) -> Option<u32> {
 async fn overview(State(state): State<ObservabilityState>) -> Response {
     match state.source.latest_snapshot() {
         Ok(mut snapshot) => {
-            if let Some(pool) = &state.pool {
-                if let Some(count) = count_recoveries_24h(pool).await {
-                    snapshot.overview.recovery_count_24h = Some(count);
-                    snapshot.overview.recovery_data_status = "AVAILABLE".to_owned();
-                }
+            if let Some(pool) = &state.pool
+                && let Some(count) = count_recoveries_24h(pool).await
+            {
+                snapshot.overview.recovery_count_24h = Some(count);
+                snapshot.overview.recovery_data_status = "AVAILABLE".to_owned();
             }
             (
                 StatusCode::OK,
@@ -158,14 +162,14 @@ fn probe_live_jvm_version(port: u16, metrics_path: &str) -> Option<String> {
     }
     let body = String::from_utf8_lossy(&output.stdout);
     for line in body.lines() {
-        if line.starts_with("jvm_info{") {
-            if let Some(idx) = line.find("version=\"") {
-                let rest = &line[idx + 9..];
-                if let Some(end) = rest.find('"') {
-                    let raw = &rest[..end];
-                    if !raw.is_empty() {
-                        return Some(format!("Java {raw}"));
-                    }
+        if line.starts_with("jvm_info{")
+            && let Some(idx) = line.find("version=\"")
+        {
+            let rest = &line[idx + 9..];
+            if let Some(end) = rest.find('"') {
+                let raw = &rest[..end];
+                if !raw.is_empty() {
+                    return Some(format!("Java {raw}"));
                 }
             }
         }
@@ -191,13 +195,25 @@ fn detect_services_runtime_info() -> Vec<ServiceRuntimeInfo> {
 
     if let Some(root) = &repo_root {
         let parent_pom = fs::read_to_string(root.join("apps").join("pom.xml")).unwrap_or_default();
-        let java_ver = extract_xml_tag(&parent_pom, "java.version").unwrap_or_else(|| "21".to_owned());
-        let sb_ver = extract_xml_tag(&parent_pom, "spring-boot.version").unwrap_or_else(|| "4.1.2".to_owned());
-        let quarkus_ver = extract_xml_tag(&parent_pom, "quarkus.platform.version").unwrap_or_else(|| "3.40.1.2".to_owned());
+        let java_ver =
+            extract_xml_tag(&parent_pom, "java.version").unwrap_or_else(|| "21".to_owned());
+        let sb_ver = extract_xml_tag(&parent_pom, "spring-boot.version")
+            .unwrap_or_else(|| "4.1.2".to_owned());
+        let quarkus_ver = extract_xml_tag(&parent_pom, "quarkus.platform.version")
+            .unwrap_or_else(|| "3.40.1.2".to_owned());
 
-        pom_versions.insert("microservices-auth", (format!("Java {java_ver}"), format!("Quarkus {quarkus_ver}")));
-        pom_versions.insert("microservices-products", (format!("Java {java_ver}"), format!("Spring Boot {sb_ver}")));
-        pom_versions.insert("microservices-orders", (format!("Java {java_ver}"), format!("Spring Boot {sb_ver}")));
+        pom_versions.insert(
+            "microservices-auth",
+            (format!("Java {java_ver}"), format!("Quarkus {quarkus_ver}")),
+        );
+        pom_versions.insert(
+            "microservices-products",
+            (format!("Java {java_ver}"), format!("Spring Boot {sb_ver}")),
+        );
+        pom_versions.insert(
+            "microservices-orders",
+            (format!("Java {java_ver}"), format!("Spring Boot {sb_ver}")),
+        );
     }
 
     let mut items = Vec::new();
@@ -213,9 +229,24 @@ fn detect_services_runtime_info() -> Vec<ServiceRuntimeInfo> {
 
     // Java microservices
     for (id, port, path, fallback_fw) in [
-        ("microservices-auth", 18084_u16, "/actuator/prometheus", "Quarkus 3.40.1.2"),
-        ("microservices-products", 18082_u16, "/actuator/prometheus", "Spring Boot 4.1.2"),
-        ("microservices-orders", 18083_u16, "/actuator/prometheus", "Spring Boot 4.1.2"),
+        (
+            "microservices-auth",
+            18084_u16,
+            "/actuator/prometheus",
+            "Quarkus 3.40.1.2",
+        ),
+        (
+            "microservices-products",
+            18082_u16,
+            "/actuator/prometheus",
+            "Spring Boot 4.1.2",
+        ),
+        (
+            "microservices-orders",
+            18083_u16,
+            "/actuator/prometheus",
+            "Spring Boot 4.1.2",
+        ),
     ] {
         let (manifest_rt, manifest_fw) = pom_versions
             .get(id)
@@ -242,8 +273,31 @@ fn detect_services_runtime_info() -> Vec<ServiceRuntimeInfo> {
 
     // PostgreSQL containers
     for (id, container, port) in [
-        ("aiops-postgres", "app-personal-distribuidas-aiops-postgres-1", 55432_u16),
-        ("microservices-postgres", "app-personal-distribuidas-microservices-postgres-1", 55433_u16),
+        (
+            "aiops-postgres",
+            "app-personal-distribuidas-aiops-postgres-1",
+            55432_u16,
+        ),
+        (
+            "microservices-postgres",
+            "app-personal-distribuidas-microservices-postgres-1",
+            55433_u16,
+        ),
+        (
+            "auth_db",
+            "app-personal-distribuidas-microservices-postgres-1",
+            55433_u16,
+        ),
+        (
+            "products_db",
+            "app-personal-distribuidas-microservices-postgres-1",
+            55433_u16,
+        ),
+        (
+            "orders_db",
+            "app-personal-distribuidas-microservices-postgres-1",
+            55433_u16,
+        ),
     ] {
         if let Some(image) = probe_docker_image(container) {
             let ver = image.split(':').nth(1).unwrap_or("18.7-bookworm");
@@ -291,6 +345,219 @@ struct ServiceActionResponse {
     message: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceProbeResponse {
+    service_id: String,
+    reachable: bool,
+    protocol: &'static str,
+    target: String,
+    http_status: Option<u16>,
+    latency_ms: u64,
+    message: String,
+}
+
+enum ProbeTarget {
+    Http(String),
+    Tcp(String),
+}
+
+async fn resolve_probe_target(service_id: &str, pool: Option<&Pool>) -> Option<ProbeTarget> {
+    let lab_pg_port = std::env::var("LAB_POSTGRES_PORT")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "55433".to_owned());
+
+    match service_id {
+        "microservices-auth" => {
+            return Some(ProbeTarget::Http(
+                "http://127.0.0.1:18084/actuator/health".to_owned(),
+            ));
+        }
+        "microservices-products" => {
+            return Some(ProbeTarget::Http(
+                "http://127.0.0.1:18082/actuator/health".to_owned(),
+            ));
+        }
+        "microservices-orders" => {
+            return Some(ProbeTarget::Http(
+                "http://127.0.0.1:18083/actuator/health".to_owned(),
+            ));
+        }
+        "auth_db"
+        | "products_db"
+        | "orders_db"
+        | "auth-postgres"
+        | "products-postgres"
+        | "orders-postgres"
+        | "microservices-postgres"
+        | "laboratory-postgres" => {
+            return Some(ProbeTarget::Tcp(format!("127.0.0.1:{lab_pg_port}")));
+        }
+        _ => {}
+    }
+
+    let pool = pool?;
+    let client = pool.get().await.ok()?;
+    let row = client
+        .query_opt(
+            "SELECT kind, base_url, health_path
+             FROM aiops.supervised_application_services
+             WHERE service_key = $1
+             LIMIT 1",
+            &[&service_id],
+        )
+        .await
+        .ok()??;
+    let kind: String = row.get(0);
+    let base_url: String = row.get(1);
+    let health_path: String = row.get(2);
+    if kind.eq_ignore_ascii_case("DATABASE") {
+        let stripped = base_url
+            .trim()
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .trim_start_matches("tcp://")
+            .trim_start_matches("postgresql://")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .to_owned();
+        if stripped.is_empty() {
+            return None;
+        }
+        return Some(ProbeTarget::Tcp(stripped));
+    }
+    let trimmed_base = base_url.trim().trim_end_matches('/');
+    let trimmed_path = health_path.trim();
+    let full = if trimmed_path.is_empty() {
+        trimmed_base.to_owned()
+    } else if trimmed_path.starts_with('/') {
+        format!("{trimmed_base}{trimmed_path}")
+    } else {
+        format!("{trimmed_base}/{trimmed_path}")
+    };
+    Some(ProbeTarget::Http(full))
+}
+
+async fn probe_service(
+    State(state): State<ObservabilityState>,
+    Path(service_id): Path<String>,
+) -> Response {
+    let key = service_id.trim().to_owned();
+    let Some(target) = resolve_probe_target(&key, state.pool.as_ref()).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ApiError {
+                code: "SERVICE_NOT_FOUND",
+                message: "No se encontró un destino de sondeo para este servicio.",
+            }),
+        )
+            .into_response();
+    };
+
+    let started = std::time::Instant::now();
+    let resp = match target {
+        ProbeTarget::Http(url) => {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(4))
+                .build();
+            match client {
+                Ok(client) => match client.get(&url).send().await {
+                    Ok(response) => {
+                        let code = response.status().as_u16();
+                        let latency_ms =
+                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        let reachable = response.status().is_success();
+                        let message = if reachable {
+                            format!("HTTP {code} en {latency_ms} ms")
+                        } else {
+                            format!("Respuesta HTTP {code} en {latency_ms} ms")
+                        };
+                        ServiceProbeResponse {
+                            service_id: key,
+                            reachable,
+                            protocol: "HTTP",
+                            target: url,
+                            http_status: Some(code),
+                            latency_ms,
+                            message,
+                        }
+                    }
+                    Err(err) => {
+                        let latency_ms =
+                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        let reason = if err.is_timeout() {
+                            "Tiempo de espera agotado"
+                        } else if err.is_connect() {
+                            "Conexión rechazada o puerto cerrado"
+                        } else {
+                            "Sin respuesta del servicio"
+                        };
+                        ServiceProbeResponse {
+                            service_id: key,
+                            reachable: false,
+                            protocol: "HTTP",
+                            target: url,
+                            http_status: None,
+                            latency_ms,
+                            message: format!("{reason} ({latency_ms} ms)"),
+                        }
+                    }
+                },
+                Err(_) => ServiceProbeResponse {
+                    service_id: key,
+                    reachable: false,
+                    protocol: "HTTP",
+                    target: url,
+                    http_status: None,
+                    latency_ms: 0,
+                    message: "No se pudo inicializar el cliente HTTP".to_owned(),
+                },
+            }
+        }
+        ProbeTarget::Tcp(addr) => {
+            let attempt = tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                tokio::net::TcpStream::connect(&addr),
+            )
+            .await;
+            let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            match attempt {
+                Ok(Ok(_stream)) => ServiceProbeResponse {
+                    service_id: key,
+                    reachable: true,
+                    protocol: "TCP",
+                    target: addr.clone(),
+                    http_status: None,
+                    latency_ms,
+                    message: format!("TCP {addr} activo en {latency_ms} ms"),
+                },
+                Ok(Err(_)) => ServiceProbeResponse {
+                    service_id: key,
+                    reachable: false,
+                    protocol: "TCP",
+                    target: addr.clone(),
+                    http_status: None,
+                    latency_ms,
+                    message: format!("Puerto {addr} sin respuesta ({latency_ms} ms)"),
+                },
+                Err(_) => ServiceProbeResponse {
+                    service_id: key,
+                    reachable: false,
+                    protocol: "TCP",
+                    target: addr.clone(),
+                    http_status: None,
+                    latency_ms,
+                    message: format!("Timeout al conectar a {addr}"),
+                },
+            }
+        }
+    };
+
+    (StatusCode::OK, Json(resp)).into_response()
+}
+
 async fn service_action(
     State(state): State<ObservabilityState>,
     Extension(user): Extension<AuthenticatedUser>,
@@ -310,25 +577,27 @@ async fn service_action(
 
     let action = payload.action;
     let service_key = service_id.trim().to_owned();
-    let result = tokio::task::spawn_blocking(move || execute_local_service_action(&service_key, action)).await;
+    let result =
+        tokio::task::spawn_blocking(move || execute_local_service_action(&service_key, action))
+            .await;
 
     match result {
         Ok(Ok(message)) => {
-            if let Some(pool) = &state.pool {
-                if let Ok(client) = pool.get().await {
-                    let action_str = match action {
-                        ServiceLifecycleAction::Start => "START",
-                        ServiceLifecycleAction::Restart => "RESTART",
-                        ServiceLifecycleAction::Stop => "STOP",
-                    };
-                    let _ = client
-                        .execute(
-                            "INSERT INTO aiops.service_recovery_log (id, service_id, action, actor_id, source)
-                             VALUES ($1, $2, $3, $4, 'UI')",
-                            &[&Uuid::new_v4(), &service_id, &action_str, &user.id],
-                        )
-                        .await;
-                }
+            if let Some(pool) = &state.pool
+                && let Ok(client) = pool.get().await
+            {
+                let action_str = match action {
+                    ServiceLifecycleAction::Start => "START",
+                    ServiceLifecycleAction::Restart => "RESTART",
+                    ServiceLifecycleAction::Stop => "STOP",
+                };
+                let _ = client
+                    .execute(
+                        "INSERT INTO aiops.service_recovery_log (id, service_id, action, actor_id, source)
+                         VALUES ($1, $2, $3, $4, 'UI')",
+                        &[&Uuid::new_v4(), &service_id, &action_str, &user.id],
+                    )
+                    .await;
             }
             (
                 StatusCode::ACCEPTED,
@@ -341,11 +610,9 @@ async fn service_action(
             )
                 .into_response()
         }
-        Ok(Err((status, code, message))) => (
-            status,
-            Json(ApiError { code, message }),
-        )
-            .into_response(),
+        Ok(Err((status, code, message))) => {
+            (status, Json(ApiError { code, message })).into_response()
+        }
         Err(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ApiError {
@@ -360,8 +627,18 @@ async fn service_action(
 fn find_repo_root() -> Option<PathBuf> {
     let mut current = std::env::current_dir().ok()?;
     for _ in 0..5 {
-        if current.join("tools").join("target").join("release").join("dev-tools.exe").is_file()
-            || current.join("tools").join("target").join("release").join("dev-tools").is_file()
+        if current
+            .join("tools")
+            .join("target")
+            .join("release")
+            .join("dev-tools.exe")
+            .is_file()
+            || current
+                .join("tools")
+                .join("target")
+                .join("release")
+                .join("dev-tools")
+                .is_file()
         {
             return Some(current);
         }
@@ -390,16 +667,26 @@ fn stop_process_on_port(port: u16) {
     }
 }
 
-fn start_local_microservice(short_name: &str) -> Result<(), (StatusCode, &'static str, &'static str)> {
+fn start_local_microservice(
+    short_name: &str,
+) -> Result<(), (StatusCode, &'static str, &'static str)> {
     let repo_root = find_repo_root().ok_or((
         StatusCode::INTERNAL_SERVER_ERROR,
         "DEV_TOOLS_NOT_FOUND",
         "No se encontró dev-tools para levantar el servicio.",
     ))?;
     let binary = if cfg!(windows) {
-        repo_root.join("tools").join("target").join("release").join("dev-tools.exe")
+        repo_root
+            .join("tools")
+            .join("target")
+            .join("release")
+            .join("dev-tools.exe")
     } else {
-        repo_root.join("tools").join("target").join("release").join("dev-tools")
+        repo_root
+            .join("tools")
+            .join("target")
+            .join("release")
+            .join("dev-tools")
     };
     Command::new(binary)
         .current_dir(&repo_root)
@@ -408,15 +695,20 @@ fn start_local_microservice(short_name: &str) -> Result<(), (StatusCode, &'stati
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|_| (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "START_FAILED",
-            "No se pudo iniciar el proceso del microservicio.",
-        ))?;
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "START_FAILED",
+                "No se pudo iniciar el proceso del microservicio.",
+            )
+        })?;
     Ok(())
 }
 
-fn run_docker_action(container: &str, action: ServiceLifecycleAction) -> Result<(), (StatusCode, &'static str, &'static str)> {
+fn run_docker_action(
+    container: &str,
+    action: ServiceLifecycleAction,
+) -> Result<(), (StatusCode, &'static str, &'static str)> {
     let verb = match action {
         ServiceLifecycleAction::Start => "start",
         ServiceLifecycleAction::Stop => "stop",
@@ -425,11 +717,13 @@ fn run_docker_action(container: &str, action: ServiceLifecycleAction) -> Result<
     let status = Command::new("docker")
         .args([verb, container])
         .status()
-        .map_err(|_| (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "DOCKER_UNAVAILABLE",
-            "No se pudo ejecutar Docker para controlar el servicio.",
-        ))?;
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DOCKER_UNAVAILABLE",
+                "No se pudo ejecutar Docker para controlar el servicio.",
+            )
+        })?;
     if !status.success() {
         return Err((
             StatusCode::BAD_GATEWAY,
@@ -468,7 +762,7 @@ pub(crate) fn execute_local_service_action(
                 }
             }
         }
-        "microservices-postgres" => {
+        "microservices-postgres" | "auth_db" | "products_db" | "orders_db" => {
             run_docker_action("app-personal-distribuidas-microservices-postgres-1", action)?;
             let verb = match action {
                 ServiceLifecycleAction::Start => "iniciada",
@@ -477,7 +771,7 @@ pub(crate) fn execute_local_service_action(
             };
             Ok(format!("Base de datos de microservicios {verb}."))
         }
-        "aiops-app" | "aiops-postgres" => Err((
+        "aiops-app" | "aiops-postgres" | "aiops_db" => Err((
             StatusCode::CONFLICT,
             "PROTECTED_CONTROL_PLANE",
             "Este servicio pertenece al plano de control de HealOps y está protegido.",
@@ -704,7 +998,7 @@ fn format_instant(timestamp_unix_ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_instant, state_name};
+    use super::{ProbeTarget, format_instant, resolve_probe_target, state_name};
     use crate::features::observability::domain::ObservationState;
 
     #[test]
@@ -721,5 +1015,30 @@ mod tests {
     fn observation_state_uses_the_existing_enum_names() {
         assert_eq!(state_name(ObservationState::Up), "UP");
         assert_eq!(state_name(ObservationState::Unknown), "UNKNOWN");
+    }
+
+    #[tokio::test]
+    async fn probe_targets_cover_all_supervised_services_and_databases() {
+        assert!(matches!(
+            resolve_probe_target("microservices-auth", None).await,
+            Some(ProbeTarget::Http(ref url)) if url == "http://127.0.0.1:18084/actuator/health"
+        ));
+        assert!(matches!(
+            resolve_probe_target("microservices-products", None).await,
+            Some(ProbeTarget::Http(ref url)) if url == "http://127.0.0.1:18082/actuator/health"
+        ));
+        assert!(matches!(
+            resolve_probe_target("microservices-orders", None).await,
+            Some(ProbeTarget::Http(ref url)) if url == "http://127.0.0.1:18083/actuator/health"
+        ));
+        for db_id in ["auth_db", "products_db", "orders_db", "microservices-postgres"] {
+            assert!(
+                matches!(
+                    resolve_probe_target(db_id, None).await,
+                    Some(ProbeTarget::Tcp(ref addr)) if addr.starts_with("127.0.0.1:")
+                ),
+                "expected TCP probe target for {db_id}"
+            );
+        }
     }
 }

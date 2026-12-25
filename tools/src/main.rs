@@ -93,7 +93,6 @@ struct HealopsCommand {
 
 #[derive(Subcommand)]
 enum HealopsAction {
-    StartJava,
     StartRust,
 }
 
@@ -355,8 +354,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             }
         },
         Command::Healops(command) => match command.command {
-            HealopsAction::StartJava => operations::start_healops(&repo, false)?,
-            HealopsAction::StartRust => operations::start_healops(&repo, true)?,
+            HealopsAction::StartRust => operations::start_healops(&repo)?,
         },
         Command::Microservices(command) => match command.command {
             MicroservicesAction::Start {

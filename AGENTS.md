@@ -127,7 +127,7 @@ Build from the repository root with `cargo build --manifest-path tools/Cargo.tom
 | `git commit-metrics` | Automation-only; requires `--message`, stages only `README.md`, commits, and pushes to `origin/dev`. | `dev-tools git commit-metrics --message "docs: update staging-to-main lead-time badges"` |
 | `git sync` | Requires a clean working tree on `dev`; fetches, rebases onto `origin/dev`, and pushes. | `dev-tools git sync` |
 | `platform start` | Optional `--readiness-timeout SECONDS` (default 300). | `dev-tools platform start --readiness-timeout 300` |
-| `healops start-java`, `healops start-rust` | None. | `dev-tools healops start-rust` |
+| `healops start-rust` | None; starts the Rust backend (`apps/healops/server/`). | `dev-tools healops start-rust` |
 | `microservices start SERVICE` | `SERVICE`: `auth`, `products`, or `orders`; optional `--postgres-port PORT`. | `dev-tools microservices start products` |
 | `microservices build` | Optional `--wsl-distribution NAME` (default `Ubuntu`). | `dev-tools microservices build` |
 | `microservices deploy` | Optional `--wsl-distribution NAME`, `--postgres-port PORT`, `--container-suffix SUFFIX`, `--port-forward-state PATH`, `--enable-evaluation-faults`. | `dev-tools microservices deploy --postgres-port 55436` |
