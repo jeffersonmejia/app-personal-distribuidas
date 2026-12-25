@@ -5,6 +5,7 @@ mod bootstrap;
 mod colab;
 mod docs_check;
 mod git_tools;
+mod network;
 mod observability;
 mod operations;
 mod quality_changes;
@@ -29,6 +30,7 @@ enum Command {
     Platform(PlatformCommand),
     Healops(HealopsCommand),
     Microservices(MicroservicesCommand),
+    Network(NetworkCommand),
     Observability(ObservabilityCommand),
     Quality(QualityCommand),
     Repo(RepoCommand),
@@ -99,6 +101,23 @@ enum HealopsAction {
 struct MicroservicesCommand {
     #[command(subcommand)]
     command: MicroservicesAction,
+}
+
+#[derive(Args)]
+struct NetworkCommand {
+    #[command(subcommand)]
+    command: NetworkAction,
+}
+
+#[derive(Subcommand)]
+enum NetworkAction {
+    Start {
+        #[arg(long)]
+        database_container: String,
+        #[arg(long, default_value = "Ubuntu")]
+        wsl_distribution: String,
+    },
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -349,6 +368,15 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             }
             MicroservicesAction::Deploy(args) => operations::deploy_microservices(&repo, args)?,
             MicroservicesAction::Ports(args) => rootless::manage_ports(&repo, args)?,
+        },
+        Command::Network(command) => match command.command {
+            NetworkAction::Start {
+                database_container,
+                wsl_distribution,
+            } => {
+                network::start(&repo, &database_container, &wsl_distribution)?;
+            }
+            NetworkAction::Status => network::status(&repo)?,
         },
         Command::Observability(command) => match command.command {
             ObservabilityAction::Prometheus {

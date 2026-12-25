@@ -67,13 +67,21 @@ fn api(
     Ok((status, decoded))
 }
 
+pub(crate) fn internal_port(port: u16) -> u16 {
+    port + 100
+}
+
 fn spec(port: u16) -> Value {
-    json!({"proto":"tcp","parentIP":"127.0.0.1","parentPort":port,"childIP":"127.0.0.1","childPort":port})
+    json!({"proto":"tcp","parentIP":"127.0.0.1","parentPort":port,"childIP":"127.0.0.1","childPort":internal_port(port)})
 }
 fn mappings(distro: &str) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let (status, value) = api(distro, "GET", "/v1/ports", None)?;
     if status != 200 {
         return Err(format!("RootlessKit port listing returned HTTP {status}").into());
+    }
+    // RootlessKit serializes an empty Go slice as JSON null before any mapping exists.
+    if value.is_null() {
+        return Ok(Vec::new());
     }
     Ok(value
         .as_array()

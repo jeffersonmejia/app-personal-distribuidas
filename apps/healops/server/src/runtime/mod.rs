@@ -1,6 +1,7 @@
 use std::io;
 
 mod avatar_files;
+pub mod containers;
 mod fire_tests;
 mod hybrid_diagnosis;
 pub mod migrations;

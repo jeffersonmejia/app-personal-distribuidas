@@ -1,5 +1,6 @@
-//! PostgreSQL adapters for the legacy `aiops.ops_*` incident schema.
+//! Incident persistence and optional cache adapters for the `aiops.ops_*` schema.
 mod postgres;
+pub mod redis_cache;
 
 pub use postgres::{
     InMemoryEventTicketGrantStore, PostgresIncidentObservationStore, PostgresIncidentReader,
