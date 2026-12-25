@@ -1326,7 +1326,7 @@ export function RulesPage() {
                               </div>
                               <strong className="health-value"><span>{formatRiskScore(result.riskScore)}</span></strong>
                             </article>
-                            <article className="metric-card health-card health-tone-accent">
+                            <article className={`metric-card health-card health-tone-${riskTone(result.riskLevel)}`}>
                               <div className="health-card-top">
                                 <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
                                 <p>Nivel y estado</p>

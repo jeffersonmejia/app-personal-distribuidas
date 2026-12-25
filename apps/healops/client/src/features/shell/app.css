@@ -1989,32 +1989,24 @@ html[data-color-scheme='dark'] .crud-count-pill { background: rgb(255 255 255 / 
   .secret-row { grid-template-columns: 1fr; }
 }
 
-/* === EXPERIMENTAL: APP-WIDE LIQUID GLASS WALLPAPER + APPLE HEALTH VIBRANT CARDS (easy 1-block revert) === */
-.app-bg-image {
-  z-index: 0;
-  filter: hue-rotate(var(--app-bg-hue, 0deg)) blur(10px) saturate(1.22);
-  opacity: 0.88;
-  transform: scale(1.05);
-  transition: filter 420ms ease;
-}
-
+/* === EXPERIMENTAL: DYNAMIC ISLAND + APPLE HEALTH CARDS + CLEAN CANVAS === */
+.app-bg-image,
 html[data-color-scheme='dark'] .app-bg-image {
-  filter: hue-rotate(var(--app-bg-hue, 0deg)) blur(12px) saturate(1.26) brightness(0.58);
-  opacity: 0.92;
+  display: none;
 }
 
 .app-frame {
   background:
-    radial-gradient(circle at 14% 10%, rgb(var(--app-accent-rgb, 0 122 255) / 18%), transparent 46%),
-    radial-gradient(circle at 86% 18%, rgb(var(--app-accent-rgb, 0 122 255) / 12%), transparent 44%),
-    rgb(244 247 254 / 42%);
+    radial-gradient(circle at 14% 10%, rgb(var(--app-accent-rgb, 0 122 255) / 10%), transparent 46%),
+    radial-gradient(circle at 86% 18%, rgb(var(--app-accent-rgb, 0 122 255) / 7%), transparent 44%),
+    #F5F7FB;
 }
 
 html[data-color-scheme='dark'] .app-frame {
   background:
-    radial-gradient(circle at 14% 10%, rgb(var(--app-accent-rgb, 10 132 255) / 14%), transparent 48%),
-    radial-gradient(circle at 86% 18%, rgb(var(--app-accent-rgb, 10 132 255) / 10%), transparent 44%),
-    rgb(10 13 20 / 42%);
+    radial-gradient(circle at 14% 10%, rgb(var(--app-accent-rgb, 10 132 255) / 10%), transparent 48%),
+    radial-gradient(circle at 86% 18%, rgb(var(--app-accent-rgb, 10 132 255) / 7%), transparent 44%),
+    #0F1218;
 }
 
 .app-frame > .app-header,
@@ -2295,7 +2287,8 @@ html[data-color-scheme='dark'] .profile-meta-tile {
   border: 0.5px solid rgb(255 255 255 / 14%);
 }
 
-/* Non-traffic-light tones follow the active app theme color; green/orange/amber/red stay semantic */
+/* Non-traffic-light tones follow the active app theme color; green/orange/amber/red stay semantic on KPI cards.
+   Service cards, incident cards, and app cards always follow the active app theme color (their small pill carries traffic-light state). */
 .health-tone-blue,
 .health-tone-indigo,
 .health-tone-cyan,
@@ -2307,46 +2300,53 @@ html[data-color-scheme='dark'] .profile-meta-tile {
 
 .health-tone-amber { --health-accent: #FF9500; }
 
-.health-card,
+.service-health-card,
 .incident-card,
 .app-overview-card {
-  border: 0.5px solid rgb(255 255 255 / 30%);
+  --health-accent: var(--app-accent, #007AFF) !important;
+}
+
+.health-card,
+.incident-card,
+.service-health-card,
+.app-overview-card {
+  border: 0 !important;
   border-radius: 1.55rem;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   background: linear-gradient(
     145deg,
     color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 84%, #FFFFFF) 0%,
     var(--health-accent, var(--app-accent, #007AFF)) 52%,
-    color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 82%, #000000) 100%
-  );
+    color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 80%, #000000) 100%
+  ) !important;
   color: #FFFFFF;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 36%),
-    0 14px 30px -12px color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 48%, transparent);
+  box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 46%, transparent);
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
 }
 
 .health-card:hover,
 .incident-card:hover,
+.service-health-card:hover,
 .app-overview-card:hover {
   transform: translateY(-2px);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 44%),
-    0 18px 36px -10px color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 60%, transparent);
+  box-shadow: 0 18px 36px -10px color-mix(in srgb, var(--health-accent, var(--app-accent, #007AFF)) 58%, transparent);
 }
 
 html[data-color-scheme='dark'] .health-card,
 html[data-color-scheme='dark'] .incident-card,
+html[data-color-scheme='dark'] .service-health-card,
 html[data-color-scheme='dark'] .app-overview-card {
-  border-color: rgb(255 255 255 / 22%);
+  border: 0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 76%, #1C2230) 0%,
+    color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 78%, #1C2230) 0%,
     color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 66%, #0E121A) 58%,
     color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 52%, #07090E) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 28%),
-    0 14px 30px -12px color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 44%, rgb(0 0 0 / 55%));
+  ) !important;
+  box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--health-accent, var(--app-accent, #0A84FF)) 40%, rgb(0 0 0 / 55%));
 }
 
 .health-card .health-card-top p,
@@ -2368,7 +2368,7 @@ html[data-color-scheme='dark'] .health-card .health-card-top p,
 html[data-color-scheme='dark'] .health-card .health-icon-badge {
   background: rgb(255 255 255 / 22%);
   color: #FFFFFF;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 38%);
+  box-shadow: none;
 }
 
 .health-card .health-value,
@@ -2382,38 +2382,49 @@ html[data-color-scheme='dark'] .health-card .health-value {
   opacity: 1;
 }
 
-.service-health-card.health-tone-indigo {
-  --health-accent: #5C6475;
+.health-card::after,
+.incident-card::after,
+.service-health-card::after,
+.app-overview-card::after {
+  display: none !important;
 }
 
 .service-health-card .service-metric-tile,
 html[data-color-scheme='dark'] .service-health-card .service-metric-tile {
-  background: rgb(8 12 20 / 34%);
-  border: 0.5px solid rgb(255 255 255 / 22%);
+  background: rgb(8 12 20 / 26%) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: #FFFFFF;
 }
 
+.service-health-card .service-metric-tile dt,
 .service-health-card .service-metric-tile span {
   color: rgb(255 255 255 / 80%);
 }
 
+.service-health-card .service-metric-tile dd,
 .service-health-card .service-metric-tile strong {
   color: #FFFFFF;
 }
 
 .service-health-card .service-card-tabs {
-  background: rgb(8 12 20 / 30%);
-  border: 0.5px solid rgb(255 255 255 / 18%);
+  background: rgb(8 12 20 / 24%) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .service-health-card .service-card-tab {
-  color: rgb(255 255 255 / 84%);
+  color: rgb(255 255 255 / 86%);
 }
 
 .service-health-card .service-card-tab.is-active {
-  background: rgb(255 255 255 / 92%);
+  background: #FFFFFF;
   color: #0F172A;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 22%);
+  box-shadow: none;
 }
 
 .health-card .status-traffic-pill,
@@ -2423,10 +2434,11 @@ html[data-color-scheme='dark'] .health-card .status-traffic-pill,
 html[data-color-scheme='dark'] .incident-card .status-traffic-pill,
 html[data-color-scheme='dark'] .incident-card .pill-badge {
   background: rgb(10 14 22 / 54%) !important;
-  border: 0.5px solid rgb(255 255 255 / 26%) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: #FFFFFF !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .incident-card .service-metric-icon {
@@ -2434,17 +2446,20 @@ html[data-color-scheme='dark'] .incident-card .pill-badge {
 }
 
 .service-health-card .service-action-icon-btn {
-  background: rgb(10 14 22 / 44%);
-  border: 0.5px solid rgb(255 255 255 / 24%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: #FFFFFF !important;
+  border: 0 !important;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 16%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
 }
 
 .service-health-card .service-action-icon-btn:hover {
-  background: rgb(10 14 22 / 64%);
+  background: #FFFFFF !important;
+  transform: scale(1.08);
 }
 
-.service-health-card .service-action-start { color: #4ADE80; }
-.service-health-card .service-action-restart { color: #FBBF24; }
-.service-health-card .service-action-stop { color: #F87171; }
+.service-health-card .service-action-start { color: #16A34A !important; }
+.service-health-card .service-action-restart { color: #D97706 !important; }
+.service-health-card .service-action-stop { color: #DC2626 !important; }
 /* === END EXPERIMENTAL === */
