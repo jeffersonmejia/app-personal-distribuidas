@@ -2987,18 +2987,28 @@ html[data-color-scheme='dark'] .setup-phase-row, html[data-color-scheme='dark'] 
 .setup-text-btn { text-decoration: none; }
 
 /* === TRAINING INTEGRATIONS IN SETTINGS === */
-.training-cfg-stack { display: grid; gap: 1rem; }
-.training-cfg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-@media (max-width: 60rem) { .training-cfg-grid { grid-template-columns: 1fr; } }
-.training-cfg-card { display: grid; align-content: start; gap: 0.9rem; }
-.training-cfg-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
-.training-cfg-head h3 { margin: 0; font-size: 1.02rem; font-weight: 680; letter-spacing: -0.02em; }
-.training-cfg-head p { margin: 0.2rem 0 0; font-size: 0.82rem; color: var(--md-sys-color-on-surface-variant); }
-.training-cfg-card textarea { width: 100%; padding: 0.75rem 0.95rem; border: 0; border-radius: 1.15rem; background: rgb(15 23 42 / 5.5%); color: var(--md-sys-color-on-surface); font-family: var(--font-mono, 'SF Mono', ui-monospace, monospace); font-size: 0.76rem; resize: vertical; }
-html[data-color-scheme='dark'] .training-cfg-card textarea { background: rgb(255 255 255 / 7%); }
-.training-cfg-inline { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.45rem; }
-.training-cfg-email { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem; padding: 0.75rem 0.95rem; border-radius: 1.2rem; background: rgb(var(--app-accent-rgb, 0 122 255) / 8%); }
-.training-cfg-email small { display: block; font-size: 0.74rem; color: var(--md-sys-color-on-surface-variant); margin-bottom: 0.2rem; }
+.training-cfg-stack { display: grid; gap: 1.15rem; }
+.training-cfg-subbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.training-cfg-subbar .ios-segment { display: inline-flex; align-items: center; gap: 0.42rem; }
+.training-cfg-section-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; }
+@media (max-width: 62rem) { .training-cfg-section-grid { grid-template-columns: 1fr; } }
+.training-cfg-card { display: grid; align-content: start; gap: 1.05rem; padding: 1.35rem 1.45rem !important; }
+.training-cfg-title-row { display: flex; align-items: flex-start; gap: 0.75rem; }
+.training-cfg-title-row h3 { margin: 0; font-size: 1.02rem; font-weight: 680; letter-spacing: -0.02em; color: var(--md-sys-color-on-surface); }
+.training-cfg-title-row p { margin: 0.22rem 0 0; font-size: 0.82rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant); }
+.training-cfg-fields { display: grid; gap: 0.9rem; }
+.training-cfg-field { display: grid; gap: 0.42rem; width: 100%; }
+.training-cfg-label { display: inline-flex; align-items: center; gap: 0.42rem; font-size: 0.8rem; font-weight: 640; color: var(--md-sys-color-on-surface-variant); }
+.training-cfg-label svg { color: var(--app-accent, #007AFF); flex-shrink: 0; }
+.training-cfg-field input { width: 100%; min-height: 2.75rem; padding: 0.55rem 1rem; border: 0; border-radius: 9999px; background: rgb(15 23 42 / 5.5%); color: var(--md-sys-color-on-surface); font-size: 0.88rem; }
+html[data-color-scheme='dark'] .training-cfg-field input { background: rgb(255 255 255 / 7.5%); }
+.training-cfg-field textarea { width: 100%; padding: 0.8rem 1rem; border: 0; border-radius: 1.25rem; background: rgb(15 23 42 / 5.5%); color: var(--md-sys-color-on-surface); font-family: var(--font-mono, 'SF Mono', ui-monospace, monospace); font-size: 0.78rem; resize: vertical; }
+html[data-color-scheme='dark'] .training-cfg-field textarea { background: rgb(255 255 255 / 7.5%); }
+.training-cfg-inline { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.training-pill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; border-radius: 9999px !important; text-decoration: none; white-space: nowrap; }
+.training-cfg-email { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem; padding: 0.85rem 1rem; border-radius: 1.25rem; background: rgb(var(--app-accent-rgb, 0 122 255) / 8%); }
+.training-cfg-email-copy { min-width: 0; flex: 1; }
+.training-cfg-email small { display: block; font-size: 0.74rem; color: var(--md-sys-color-on-surface-variant); margin-bottom: 0.25rem; }
 .training-cfg-email code { font-size: 0.76rem; word-break: break-all; }
 .training-cfg-footer { display: flex; justify-content: flex-end; }
 .training-upload-ok { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.55rem 0.95rem; border-radius: 9999px; background: rgb(40 205 65 / 14%); color: #15803D; font-size: 0.82rem; font-weight: 620; width: fit-content; }
