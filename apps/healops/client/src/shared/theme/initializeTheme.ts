@@ -12,6 +12,11 @@ export const APP_ACCENT_COLORS = [
   { hex: '#FF3B30', label: 'Rojo' },
   { hex: '#FF9500', label: 'Naranja' },
   { hex: '#28CD41', label: 'Verde' },
+  { hex: '#00C7BE', label: 'Menta' },
+  { hex: '#30B0C7', label: 'Turquesa' },
+  { hex: '#32ADE6', label: 'Cian' },
+  { hex: '#EAB308', label: 'Dorado' },
+  { hex: '#636366', label: 'Grafito' },
 ] as const
 
 // Precomputed once at module load so theme/color switches never block the main thread.

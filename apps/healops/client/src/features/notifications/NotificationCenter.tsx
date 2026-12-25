@@ -269,7 +269,8 @@ export function NotificationCenter() {
         title="Notificaciones"
         onClick={() => setOpen((value) => !value)}
       >
-        <SfIcon name="bell" size={17} />
+        <SfIcon name="bell" size={16} />
+        <span className="notification-label">Notificaciones</span>
         {resource.status === 'ready' && effectiveUnreadCount > 0 && (
           <span className="notification-count">{effectiveUnreadCount > 99 ? '99+' : effectiveUnreadCount}</span>
         )}

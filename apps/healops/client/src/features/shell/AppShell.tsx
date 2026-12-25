@@ -29,6 +29,7 @@ const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: b
   { to: '/services', label: 'Servicios', icon: 'server' },
   { to: '/incidents', label: 'Incidentes', icon: 'clock' },
   { to: '/rules', label: 'Reglas', icon: 'sliders' },
+  { to: '/training', label: 'Entrenamiento', icon: 'cpu' },
   { to: '/settings', label: 'Ajustes', icon: 'gear' },
 ]
 
@@ -131,19 +132,14 @@ function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
     <div className="navbar-app-switcher aside-app-switcher" ref={wrapRef}>
       <button
         type="button"
-        className="ios-app-trigger aside-app-trigger"
+        className="ios-app-trigger aside-app-icon-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Seleccionar aplicación supervisada"
+        title={activeApp ? `Aplicación activa: ${activeApp.name}` : 'Seleccionar aplicación'}
         onClick={() => setOpen((value) => !value)}
       >
-        <span
-          className="app-color-dot"
-          style={{ background: activeApp?.accentColor ?? DEFAULT_ACCENT_COLOR }}
-          aria-hidden="true"
-        />
-        <span className="ios-app-trigger-label">{activeApp ? activeApp.name : 'Aplicaciones'}</span>
-        <SfIcon name="chevronUpDown" size={13} className="ios-app-chevron" />
+        <SfIcon name="server" size={15} className="aside-app-switcher-icon" />
       </button>
 
       {open && (
@@ -336,14 +332,7 @@ export function AppShell() {
       <div className="app-bg-image" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
       <header className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}`}>
-        <div className="header-left">
-          <div className="brand-lockup">
-            <span className="brand-mark" aria-hidden="true">
-              <SfIcon name="healopsMark" size={18} />
-            </span>
-            <h1 className="brand-title">HealOps</h1>
-          </div>
-        </div>
+        <ColorSchemeToggle />
 
         {islandAlert && (
           <div key={islandAlert.id} className="island-activity" role="status" aria-live="polite">
@@ -379,13 +368,20 @@ export function AppShell() {
           </div>
         )}
 
-        <div className="header-actions">
-          <ColorSchemeToggle />
-          {session && <NotificationCenter />}
-        </div>
+        {session && <NotificationCenter />}
       </header>
       <div className="workspace">
         <nav className="primary-nav" aria-label="Secciones principales">
+          <div className="aside-brand-slot">
+            <div className="aside-brand-left">
+              <span className="brand-mark" aria-hidden="true">
+                <SfIcon name="healopsMark" size={17} />
+              </span>
+              <h1 className="aside-brand-title">HealOps</h1>
+            </div>
+            {session && <NavbarAppSwitcher isAdmin={session.role === 'ADMIN'} />}
+          </div>
+          <div className="aside-profile-divider" role="separator" />
           {destinations.map((item) => (
             <NavLink
               key={item.to}
@@ -402,7 +398,6 @@ export function AppShell() {
           {session && (
             <>
               <div className="aside-profile-divider" role="separator" />
-              <NavbarAppSwitcher isAdmin={session.role === 'ADMIN'} />
               <div className="aside-account-row">
                 <NavLink
                   to="/profile"
@@ -418,7 +413,7 @@ export function AppShell() {
                         onError={() => setAsideAvatarBroken(true)}
                       />
                     ) : (
-                      <SfIcon name="personCircle" size={24} />
+                      <SfIcon name="personCircle" size={21} />
                     )}
                   </span>
                   <span className="aside-profile-text">
@@ -433,7 +428,7 @@ export function AppShell() {
                   title="Salir"
                   onClick={() => void signOut()}
                 >
-                  <SfIcon name="logout" size={16} />
+                  <SfIcon name="logout" size={17} />
                 </button>
               </div>
             </>

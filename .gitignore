@@ -4,6 +4,7 @@
 !.env.example
 !.env.selfhosted.example
 .secrets/
+.local/
 /users.md
 
 # Build outputs and local tooling

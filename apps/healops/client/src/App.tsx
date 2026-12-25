@@ -15,6 +15,7 @@ const ServicesPage = lazy(() => import('./features/services/ServicesPage').then(
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
 const RulesPage = lazy(() => import('./features/rules/RulesPage').then((module) => ({ default: module.RulesPage })))
+const TrainingPage = lazy(() => import('./features/training/TrainingPage').then((module) => ({ default: module.TrainingPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 
@@ -177,7 +178,7 @@ function AuthenticatedRoutes() {
   if (normalizedPath === '/error/404') return <StatusErrorRoute code="404" />
   if (normalizedPath === '/error/500') return <StatusErrorRoute code="500" />
   if (normalizedPath === '/error/503') return <StatusErrorRoute code="503" />
-  const knownPath = ['/', '/services', '/incidents', '/rules', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/services', '/incidents', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
   if (restoring || !session) return <LoginScreen restoring={restoring} />
@@ -188,6 +189,7 @@ function AuthenticatedRoutes() {
       <Route path="incidents" element={<IncidentsPage />} />
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
       <Route path="rules" element={<RulesPage />} />
+      <Route path="training" element={<TrainingPage />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="profile" element={<ProfilePage />} />
       <Route path="*" element={<NotFoundScreen />} />
