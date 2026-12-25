@@ -466,6 +466,18 @@ export function ServicesPage() {
         }
       })
 
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `svc-action-${service.id}`,
+          tone: action === 'STOP' ? 'amber' : 'accent',
+          icon: 'server',
+          title: `${action === 'STOP' ? 'Deteniendo' : action === 'RESTART' ? 'Reiniciando' : 'Iniciando'} ${service.name}`,
+          detail: 'Verificando estado',
+          route: '/services',
+          sticky: true,
+        },
+      }))
+
       let attempts = 0
       verifyTimersRef.current[service.id] = window.setInterval(() => {
         attempts += 1
@@ -484,6 +496,16 @@ export function ServicesPage() {
             setBusyActionKey(null)
             resource.reload()
             void loadRuntimeInfo()
+            window.dispatchEvent(new CustomEvent('healops:island', {
+              detail: {
+                id: `svc-done-${service.id}-${Date.now()}`,
+                tone: action === 'STOP' ? 'amber' : 'green',
+                icon: 'checkmarkCircle',
+                title: `${service.name} ${action === 'STOP' ? 'detenido' : 'en línea'}`,
+                detail: `Confirmado en ${elapsedSec} s`,
+                route: '/services',
+              },
+            }))
             setActivities((prev) => {
               const current = prev[service.id]
               if (!current) return prev
@@ -513,6 +535,16 @@ export function ServicesPage() {
             setBusyActionKey(null)
             resource.reload()
             void loadRuntimeInfo()
+            window.dispatchEvent(new CustomEvent('healops:island', {
+              detail: {
+                id: `svc-done-${service.id}-${Date.now()}`,
+                tone: action === 'STOP' ? 'amber' : 'green',
+                icon: 'checkmarkCircle',
+                title: `${service.name} ${action === 'STOP' ? 'detenido' : 'en línea'}`,
+                detail: `Confirmado en ${elapsedSec} s`,
+                route: '/services',
+              },
+            }))
             setActivities((prev) => {
               const current = prev[service.id]
               if (!current) return prev
@@ -548,6 +580,16 @@ export function ServicesPage() {
     } catch (error) {
       const errText = getApiErrorMessage(error)
       setBusyActionKey(null)
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `svc-err-${service.id}-${Date.now()}`,
+          tone: 'red',
+          icon: 'exclamation',
+          title: `Error en ${service.name}`,
+          detail: `No se pudo ${verb.toLowerCase()}`,
+          route: '/services',
+        },
+      }))
       setActivities((prev) => {
         const current = prev[service.id]
         if (!current) return prev

@@ -4,6 +4,7 @@ import { NotificationCenter } from '../notifications/NotificationCenter'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
+import { useLiveEvents } from '../events/LiveEventsContext'
 import {
   APP_ACCENT_COLORS,
   DEFAULT_ACCENT_COLOR,
@@ -12,6 +13,16 @@ import {
 } from '../../shared/theme/initializeTheme'
 import { attachLiquidSliders } from '../../shared/ui/liquidSlider'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
+
+interface IslandAlert {
+  id: string
+  tone: 'red' | 'amber' | 'green' | 'accent'
+  icon: SfIconName
+  title: string
+  detail: string
+  route?: string
+  sticky?: boolean
+}
 
 const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: boolean }> = [
   { to: '/', label: 'Inicio', icon: 'house', end: true },
@@ -84,12 +95,36 @@ function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
   }, [open])
 
   const handleSelect = (nextId: string, origin?: HTMLElement | null) => {
+    const chosen = apps.find((a) => a.id === nextId)
     selectApp(nextId, origin)
     setOpen(false)
+    if (chosen) {
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `app-switch-${chosen.id}-${Date.now()}`,
+          tone: 'accent',
+          icon: 'server',
+          title: chosen.name,
+          detail: `Aplicación activa (${chosen.environment})`,
+        },
+      }))
+    }
   }
 
   const handleAccentPick = async (hex: string, origin?: HTMLElement | null) => {
+    const swatch = APP_ACCENT_COLORS.find((s) => s.hex === hex)
     await setActiveAppAccentColor(hex, origin)
+    if (swatch) {
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `accent-${hex}-${Date.now()}`,
+          tone: 'accent',
+          icon: 'sliders',
+          title: `Tema ${swatch.label}`,
+          detail: 'Color actualizado',
+        },
+      }))
+    }
   }
 
   return (
@@ -199,12 +234,93 @@ function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
 }
 
 export function AppShell() {
+  const navigate = useNavigate()
   const { session, signOut } = useAuth()
   const { profile } = useUserProfile(session?.userId)
+  const { lastEvent, connection } = useLiveEvents()
   const [asideAvatarBroken, setAsideAvatarBroken] = useState(false)
+  const [islandAlert, setIslandAlert] = useState<IslandAlert | null>(null)
+  const islandTimerRef = useRef<number | null>(null)
   const displayName = getDisplayFirstName(profile, session?.username)
   const fullName = [profile.firstNames, profile.lastNames].filter(Boolean).join(' ')
   const frameRef = useRef<HTMLDivElement>(null)
+
+  const showIslandAlert = (alert: IslandAlert, durationMs = 9000) => {
+    setIslandAlert(alert)
+    if (islandTimerRef.current !== null) window.clearTimeout(islandTimerRef.current)
+    if (!alert.sticky) {
+      islandTimerRef.current = window.setTimeout(() => {
+        setIslandAlert((current) => (current?.id === alert.id ? null : current))
+        islandTimerRef.current = null
+      }, durationMs)
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (islandTimerRef.current !== null) window.clearTimeout(islandTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onThemeChanged = (event: Event) => {
+      const detail = (event as CustomEvent<ColorScheme>).detail
+      if (detail === 'light' || detail === 'dark') {
+        showIslandAlert({
+          id: `scheme-${detail}-${Date.now()}`,
+          tone: 'accent',
+          icon: detail === 'dark' ? 'moon' : 'sun',
+          title: detail === 'dark' ? 'Modo oscuro' : 'Modo claro',
+          detail: 'Apariencia actualizada',
+        }, 3200)
+      }
+    }
+    window.addEventListener('srap:theme-changed', onThemeChanged)
+    return () => window.removeEventListener('srap:theme-changed', onThemeChanged)
+  }, [])
+
+  useEffect(() => {
+    const onIslandEvent = (event: Event) => {
+      const detail = (event as CustomEvent<IslandAlert | null>).detail
+      if (!detail) {
+        setIslandAlert(null)
+        return
+      }
+      showIslandAlert(detail)
+    }
+    window.addEventListener('healops:island', onIslandEvent)
+    return () => window.removeEventListener('healops:island', onIslandEvent)
+  }, [])
+
+  useEffect(() => {
+    if (!lastEvent) return
+    const status = lastEvent.payload.status
+    const isResolved = status === 'RESUELTO'
+    const isCritical = status === 'DETECTADO' || status === 'FALLIDO'
+    showIslandAlert({
+      id: `${lastEvent.incidentId}-${lastEvent.occurredAt}`,
+      tone: isResolved ? 'green' : isCritical ? 'red' : 'amber',
+      icon: isResolved ? 'checkmarkCircle' : isCritical ? 'bolt' : 'exclamation',
+      title: isResolved ? 'Incidente resuelto' : isCritical ? 'Incidente detectado' : 'Incidente actualizado',
+      detail: `Estado ${status.toLowerCase().replace(/_/g, ' ')}`,
+      route: `/incidents/${lastEvent.incidentId}`,
+    })
+  }, [lastEvent])
+
+  useEffect(() => {
+    if (connection === 'reconnecting') {
+      showIslandAlert({
+        id: 'ws-reconnecting',
+        tone: 'amber',
+        icon: 'waveform',
+        title: 'Reconectando telemetría',
+        detail: 'Restableciendo conexión',
+        sticky: true,
+      })
+    } else if (connection === 'connected') {
+      setIslandAlert((current) => (current?.id === 'ws-reconnecting' ? null : current))
+    }
+  }, [connection])
 
   useEffect(() => {
     setAsideAvatarBroken(false)
@@ -219,7 +335,7 @@ export function AppShell() {
     <div className="app-frame" ref={frameRef}>
       <div className="app-bg-image" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
-      <header className="app-header">
+      <header className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}`}>
         <div className="header-left">
           <div className="brand-lockup">
             <span className="brand-mark" aria-hidden="true">
@@ -228,6 +344,41 @@ export function AppShell() {
             <h1 className="brand-title">HealOps</h1>
           </div>
         </div>
+
+        {islandAlert && (
+          <div key={islandAlert.id} className="island-activity" role="status" aria-live="polite">
+            <button
+              type="button"
+              className="island-activity-trigger"
+              onClick={() => {
+                if (islandAlert.route) navigate(islandAlert.route)
+                if (!islandAlert.sticky) setIslandAlert(null)
+              }}
+            >
+              <span className={`island-pulse-badge island-badge-${islandAlert.tone}`} aria-hidden="true">
+                <SfIcon name={islandAlert.icon} size={13} />
+              </span>
+              <span className="island-activity-copy">
+                <strong>{islandAlert.title}</strong>
+                <small>{islandAlert.detail}</small>
+              </span>
+              <span className={`island-wave island-wave-${islandAlert.tone}`} aria-hidden="true">
+                <i /><i /><i /><i />
+              </span>
+            </button>
+            {!islandAlert.sticky && (
+              <button
+                type="button"
+                className="island-dismiss-btn"
+                aria-label="Cerrar aviso"
+                onClick={() => setIslandAlert(null)}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="header-actions">
           <ColorSchemeToggle />
           {session && <NotificationCenter />}

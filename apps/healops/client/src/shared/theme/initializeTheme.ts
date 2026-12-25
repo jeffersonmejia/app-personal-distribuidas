@@ -12,7 +12,6 @@ export const APP_ACCENT_COLORS = [
   { hex: '#FF3B30', label: 'Rojo' },
   { hex: '#FF9500', label: 'Naranja' },
   { hex: '#28CD41', label: 'Verde' },
-  { hex: '#30B0C7', label: 'Turquesa' },
 ] as const
 
 // Precomputed once at module load so theme/color switches never block the main thread.
@@ -34,6 +33,23 @@ function hexToRgbChannels(hex: string): string {
   return `${r} ${g} ${b}`
 }
 
+function hexToHueDeltaDeg(hex: string): number {
+  const clean = hex.slice(1)
+  const r = parseInt(clean.slice(0, 2), 16) / 255
+  const g = parseInt(clean.slice(2, 4), 16) / 255
+  const b = parseInt(clean.slice(4, 6), 16) / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  let hue = 211
+  if (d > 0) {
+    if (max === r) hue = ((g - b) / d + (g < b ? 6 : 0)) * 60
+    else if (max === g) hue = ((b - r) / d + 2) * 60
+    else hue = ((r - g) / d + 4) * 60
+  }
+  return Math.round(hue - 211)
+}
+
 export function getActiveAccentColor(): string {
   return currentAccentHex
 }
@@ -47,6 +63,7 @@ export function applyAccentColor(hex: string): void {
 
   root.style.setProperty('--app-accent', displayHex)
   root.style.setProperty('--app-accent-rgb', hexToRgbChannels(displayHex))
+  root.style.setProperty('--app-bg-hue', `${hexToHueDeltaDeg(normalized)}deg`)
   root.style.setProperty('--md-sys-color-primary', displayHex)
   root.style.setProperty('--md-sys-color-on-primary', '#FFFFFF')
 
