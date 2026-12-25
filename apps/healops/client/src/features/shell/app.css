@@ -3013,3 +3013,5 @@ html[data-color-scheme='dark'] .training-cfg-field textarea { background: rgb(25
 .training-cfg-footer { display: flex; justify-content: flex-end; }
 .training-upload-ok { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.55rem 0.95rem; border-radius: 9999px; background: rgb(40 205 65 / 14%); color: #15803D; font-size: 0.82rem; font-weight: 620; width: fit-content; }
 html[data-color-scheme='dark'] .training-upload-ok { background: rgb(40 205 65 / 20%); color: #4ADE80; }
+.incident-origin-kpi { width: 100%; text-align: left; cursor: pointer; }
+.incident-origin-kpi.is-selected { box-shadow: 0 0 0 1.5px var(--app-accent, #007AFF), 0 16px 36px rgb(var(--app-accent-rgb, 0 122 255) / 18%); }

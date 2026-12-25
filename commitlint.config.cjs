@@ -1,5 +1,6 @@
 module.exports = {
   extends: ['@commitlint/config-conventional'],
+  ignores: [(commit) => commit.trim().startsWith('Created using Colab')],
   rules: {
     'type-enum': [
       2,

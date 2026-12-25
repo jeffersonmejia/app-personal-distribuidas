@@ -1795,7 +1795,7 @@ fn classify_artifact_kind(filename: &str) -> String {
 
 fn decode_base64(input: &str) -> Result<Vec<u8>, ()> {
     let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if clean.len() % 4 != 0 {
+    if !clean.len().is_multiple_of(4) {
         return Err(());
     }
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
