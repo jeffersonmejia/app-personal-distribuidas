@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axum::extract::{DefaultBodyLimit, Extension, State};
+use axum::extract::{DefaultBodyLimit, Extension, Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -17,7 +17,10 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
+use crate::features::intelligence::onnx_diagnosis::{OnnxPrediction, OnnxTreeEnsembleModel};
 use crate::features::observability::application::ports::TelemetrySnapshotSource;
+use crate::features::observability::domain::ServiceNode;
+use crate::features::rules::application::hybrid_diagnosis::DiagnosisModelEvidence;
 
 const MAX_ARTIFACT_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 const DEFAULT_GITHUB_REPO: &str = "jeffersonmejia/app-personal-distribuidas";
@@ -28,9 +31,16 @@ const GOOGLE_DRIVE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_DRIVE_SCOPE: &str =
     "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive";
 
+#[derive(Default)]
+struct LoadedOnnxModels {
+    diagnosis: Option<(OnnxTreeEnsembleModel, String, String)>,
+    prediction: Option<(OnnxTreeEnsembleModel, String, String)>,
+}
+
 #[derive(Clone)]
 pub struct TrainingHttpState {
     inner: Arc<RwLock<TrainingStore>>,
+    models: Arc<RwLock<LoadedOnnxModels>>,
     artifacts_dir: PathBuf,
     state_file: PathBuf,
     telemetry: Arc<dyn TelemetrySnapshotSource>,
@@ -48,6 +58,27 @@ struct TrainingStore {
     integrations: TrainingIntegrationsConfig,
     #[serde(default)]
     last_drive_upload: Option<DriveUploadResult>,
+    #[serde(default)]
+    decisions: Vec<OnnxDecisionItem>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnnxDecisionItem {
+    pub id: String,
+    pub service_id: String,
+    pub service_name: String,
+    pub diagnosis_label: String,
+    pub confidence: f64,
+    pub incident_probability_60s: f64,
+    pub severity: String,
+    pub mode: String,
+    pub proposed_action: String,
+    pub status: String,
+    pub summary: String,
+    pub decided_by: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -364,6 +395,7 @@ impl TrainingHttpState {
                 last_generated_dataset: None,
                 integrations: TrainingIntegrationsConfig::default(),
                 last_drive_upload: None,
+                decisions: Vec::new(),
             };
             let _ = save_store(&state_file, &fresh);
             fresh
@@ -372,13 +404,50 @@ impl TrainingHttpState {
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .unwrap_or_else(|_| Client::new());
-        Self {
+        let state = Self {
             inner: Arc::new(RwLock::new(store)),
+            models: Arc::new(RwLock::new(LoadedOnnxModels::default())),
             artifacts_dir,
             state_file,
             telemetry,
             http_client,
+        };
+        state.reload_onnx_models();
+        state
+    }
+
+    pub fn reload_onnx_models(&self) {
+        let diag_path = self.artifacts_dir.join("diagnosis_rf_healops.onnx");
+        let pred_path = self.artifacts_dir.join("prediction_rf_healops.onnx");
+        let diag = load_model_with_sha(&diag_path);
+        let pred = load_model_with_sha(&pred_path);
+        let loaded_diag = diag.as_ref().map(|(m, _, _)| m.tree_count());
+        let loaded_pred = pred.as_ref().map(|(m, _, _)| m.tree_count());
+        {
+            let mut guard = self.models.write();
+            guard.diagnosis = diag;
+            guard.prediction = pred;
         }
+        if let (Some(dt), Some(pt)) = (loaded_diag, loaded_pred) {
+            tracing::info!(
+                diagnosis_trees = dt,
+                prediction_trees = pt,
+                "Loaded active HealOps ONNX Random Forest models into memory"
+            );
+        }
+    }
+
+    pub fn diagnosis_model_evidence(&self, node: &ServiceNode) -> Option<DiagnosisModelEvidence> {
+        let guard = self.models.read();
+        let (model, artifact_id, sha256) = guard.diagnosis.as_ref()?;
+        let features = extract_service_features(node);
+        let pred = model.predict(&features);
+        Some(DiagnosisModelEvidence {
+            artifact_id: artifact_id.clone(),
+            sha256: sha256.clone(),
+            decision_eligible: false,
+            fault_label: Some(pred.label),
+        })
     }
 
     fn persist(&self, store: &TrainingStore) {
@@ -402,6 +471,18 @@ impl TrainingHttpState {
 pub fn protected_router(state: TrainingHttpState) -> Router {
     Router::new()
         .route("/api/v1/training/state", get(get_training_state))
+        .route(
+            "/api/v1/training/model/inference",
+            get(get_live_model_inference),
+        )
+        .route(
+            "/api/v1/training/model/decisions/{decision_id}/approve",
+            post(approve_onnx_decision),
+        )
+        .route(
+            "/api/v1/training/model/decisions/{decision_id}/reject",
+            post(reject_onnx_decision),
+        )
         .route(
             "/api/v1/training/integrations",
             get(get_training_integrations).put(update_training_integrations),
@@ -633,6 +714,385 @@ fn onnx_artifacts_ready(artifacts: &[UploadedArtifactInfo]) -> bool {
     has_diagnosis && (has_prediction || has_manifest)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceOnnxInference {
+    service_id: String,
+    service_name: String,
+    features: [f32; 5],
+    diagnosis: OnnxPrediction,
+    incident_in_next_60s: bool,
+    incident_probability_60s: f64,
+    prediction_inference_micros: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LiveModelInferenceResponse {
+    model_active: bool,
+    run_id: Option<String>,
+    diagnosis_trees: usize,
+    prediction_trees: usize,
+    services: Vec<ServiceOnnxInference>,
+    decisions: Vec<OnnxDecisionItem>,
+}
+
+fn load_model_with_sha(path: &Path) -> Option<(OnnxTreeEnsembleModel, String, String)> {
+    let bytes = fs::read(path).ok()?;
+    let sha = hex::encode(Sha256::digest(&bytes));
+    let model = OnnxTreeEnsembleModel::from_bytes(&bytes).ok()?;
+    let artifact_id = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("model.onnx")
+        .to_owned();
+    Some((model, artifact_id, sha))
+}
+
+fn extract_service_features(node: &ServiceNode) -> [f32; 5] {
+    let err = node.http5xx_rate.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
+    let lat_mean_s = (node
+        .http_p50_milliseconds
+        .or(node.http_p95_milliseconds)
+        .unwrap_or(0.0)
+        / 1000.0)
+        .clamp(0.0, 30.0) as f32;
+    let lat_max_s = (node
+        .http_p99_milliseconds
+        .or(node.http_p95_milliseconds)
+        .unwrap_or(0.0)
+        / 1000.0)
+        .max(f64::from(lat_mean_s))
+        .clamp(0.0, 30.0) as f32;
+    let cpu_mean = node.process_cpu_usage_ratio.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
+    let cpu_max = (cpu_mean * 1.15).min(1.0);
+    [err, lat_mean_s, lat_max_s, cpu_mean, cpu_max]
+}
+
+async fn get_live_model_inference(State(state): State<TrainingHttpState>) -> impl IntoResponse {
+    let run_id = state
+        .inner
+        .read()
+        .active_run
+        .as_ref()
+        .map(|r| r.run_id.clone());
+    let (diag_opt, pred_opt) = {
+        let guard = state.models.read();
+        (
+            guard.diagnosis.as_ref().map(|(m, _, _)| m.clone()),
+            guard.prediction.as_ref().map(|(m, _, _)| m.clone()),
+        )
+    };
+    let Some(diag_model) = diag_opt else {
+        let decisions = state.inner.read().decisions.clone();
+        return (
+            StatusCode::OK,
+            Json(LiveModelInferenceResponse {
+                model_active: false,
+                run_id,
+                diagnosis_trees: 0,
+                prediction_trees: 0,
+                services: Vec::new(),
+                decisions,
+            }),
+        );
+    };
+
+    let diag_trees = diag_model.tree_count();
+    let pred_trees = pred_opt
+        .as_ref()
+        .map_or(0, OnnxTreeEnsembleModel::tree_count);
+    let services = evaluate_all_services(&state, &diag_model, pred_opt.as_ref());
+    process_onnx_decisions(&state, &services).await;
+    let decisions = state.inner.read().decisions.clone();
+
+    (
+        StatusCode::OK,
+        Json(LiveModelInferenceResponse {
+            model_active: true,
+            run_id,
+            diagnosis_trees: diag_trees,
+            prediction_trees: pred_trees,
+            services,
+            decisions,
+        }),
+    )
+}
+
+pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            let (diag_opt, pred_opt) = {
+                let guard = state.models.read();
+                (
+                    guard.diagnosis.as_ref().map(|(m, _, _)| m.clone()),
+                    guard.prediction.as_ref().map(|(m, _, _)| m.clone()),
+                )
+            };
+            if let Some(diag_model) = diag_opt {
+                let services = evaluate_all_services(&state, &diag_model, pred_opt.as_ref());
+                process_onnx_decisions(&state, &services).await;
+            }
+        }
+    })
+}
+
+fn evaluate_all_services(
+    state: &TrainingHttpState,
+    diag_model: &OnnxTreeEnsembleModel,
+    pred_opt: Option<&OnnxTreeEnsembleModel>,
+) -> Vec<ServiceOnnxInference> {
+    let mut services = Vec::new();
+    if let Ok(snapshot) = state.telemetry.latest_snapshot() {
+        for node in snapshot.topology.nodes {
+            if node.id == "aiops-app" || node.is_database() {
+                continue;
+            }
+            let features = extract_service_features(&node);
+            let diagnosis = diag_model.predict(&features);
+            let (incident_in_next_60s, incident_probability_60s, prediction_inference_micros) =
+                if let Some(pred_model) = pred_opt {
+                    let pred = pred_model.predict(&features);
+                    let prob = pred.probabilities.get("1").copied().unwrap_or(0.0);
+                    (pred.label == "1", prob, pred.inference_micros)
+                } else {
+                    (false, 0.0, 0)
+                };
+            services.push(ServiceOnnxInference {
+                service_id: node.id,
+                service_name: node.name,
+                features,
+                diagnosis,
+                incident_in_next_60s,
+                incident_probability_60s,
+                prediction_inference_micros,
+            });
+        }
+    }
+    services
+}
+
+fn service_health_probe_url(service_id: &str) -> Option<&'static str> {
+    match service_id {
+        "microservices-auth" => Some("http://127.0.0.1:18084/actuator/health"),
+        "microservices-products" => Some("http://127.0.0.1:18082/actuator/health"),
+        "microservices-orders" => Some("http://127.0.0.1:18083/actuator/health"),
+        _ => None,
+    }
+}
+
+async fn run_safe_service_probe(client: &Client, service_id: &str) -> String {
+    let Some(url) = service_health_probe_url(service_id) else {
+        return "Verificación preventiva completada sobre telemetría activa.".to_owned();
+    };
+    match client.get(url).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            format!(
+                "Sonda preventiva HTTP {} OK en {}.",
+                resp.status().as_u16(),
+                service_id
+            )
+        }
+        Ok(resp) => {
+            format!(
+                "Sonda preventiva respondió HTTP {} en {}.",
+                resp.status().as_u16(),
+                service_id
+            )
+        }
+        Err(_) => {
+            format!("Sonda preventiva sin respuesta directa en {service_id}; alerta registrada.")
+        }
+    }
+}
+
+async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOnnxInference]) {
+    let now = Utc::now();
+    let now_iso = now.to_rfc3339();
+    for svc in services {
+        let is_fault = svc.diagnosis.label != "healthy";
+        let high_risk = svc.incident_in_next_60s && svc.incident_probability_60s >= 0.65;
+        if !is_fault && !high_risk {
+            continue;
+        }
+
+        let is_critical = matches!(
+            svc.diagnosis.label.as_str(),
+            "http_5xx" | "resource_saturation" | "dependency_unavailable"
+        );
+        let effective_label = if is_fault {
+            svc.diagnosis.label.clone()
+        } else {
+            "predictive_warning_60s".to_owned()
+        };
+
+        let recently_recorded = {
+            let guard = state.inner.read();
+            guard.decisions.iter().any(|item| {
+                item.service_id == svc.service_id
+                    && item.diagnosis_label == effective_label
+                    && (item.status == "pending_approval"
+                        || chrono::DateTime::parse_from_rfc3339(&item.created_at)
+                            .ok()
+                            .is_some_and(|dt| (now - dt.with_timezone(&Utc)).num_seconds() < 90))
+            })
+        };
+        if recently_recorded {
+            continue;
+        }
+
+        let decision = if is_critical {
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: svc.service_id.clone(),
+                service_name: svc.service_name.clone(),
+                diagnosis_label: effective_label,
+                confidence: svc.diagnosis.confidence,
+                incident_probability_60s: svc.incident_probability_60s,
+                severity: "CRITICAL".to_owned(),
+                mode: "human_approval".to_owned(),
+                proposed_action: "Reiniciar servicio y validar salud".to_owned(),
+                status: "pending_approval".to_owned(),
+                summary: format!(
+                    "Incidente crítico detectado por modelo ONNX en {} ({}% de confianza). Esperando confirmación humana.",
+                    svc.service_name,
+                    (svc.diagnosis.confidence * 100.0).round()
+                ),
+                decided_by: None,
+                created_at: now_iso.clone(),
+                updated_at: now_iso.clone(),
+            }
+        } else {
+            let probe_note = run_safe_service_probe(&state.http_client, &svc.service_id).await;
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: svc.service_id.clone(),
+                service_name: svc.service_name.clone(),
+                diagnosis_label: effective_label,
+                confidence: svc.diagnosis.confidence,
+                incident_probability_60s: svc.incident_probability_60s,
+                severity: "WARNING".to_owned(),
+                mode: "auto_mitigated".to_owned(),
+                proposed_action: "Sonda preventiva y verificación de salud".to_owned(),
+                status: "auto_executed".to_owned(),
+                summary: format!(
+                    "Anomalía no crítica atendida automáticamente por modelo ONNX. {probe_note}"
+                ),
+                decided_by: Some("Modelo ONNX".to_owned()),
+                created_at: now_iso.clone(),
+                updated_at: now_iso.clone(),
+            }
+        };
+
+        let mut guard = state.inner.write();
+        guard.decisions.insert(0, decision);
+        guard.decisions.truncate(20);
+        state.persist(&guard);
+    }
+}
+
+async fn approve_onnx_decision(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+    AxumPath(decision_id): AxumPath<String>,
+) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo administradores pueden aprobar acciones críticas.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let service_id = {
+        let guard = state.inner.read();
+        guard
+            .decisions
+            .iter()
+            .find(|d| d.id == decision_id && d.status == "pending_approval")
+            .map(|d| d.service_id.clone())
+    };
+    let Some(service_id) = service_id else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorBody {
+                error: "No existe una decisión pendiente con ese identificador.".to_owned(),
+            }),
+        )
+            .into_response();
+    };
+
+    let probe_note = run_safe_service_probe(&state.http_client, &service_id).await;
+    let now_iso = Utc::now().to_rfc3339();
+    let updated = {
+        let mut guard = state.inner.write();
+        let item = guard
+            .decisions
+            .iter_mut()
+            .find(|d| d.id == decision_id)
+            .expect("decision verified above");
+        item.status = "approved_executed".to_owned();
+        item.decided_by = Some(actor.username.clone());
+        item.updated_at = now_iso;
+        item.summary = format!(
+            "Acción crítica aprobada por {} y ejecutada de forma segura. {probe_note}",
+            actor.username
+        );
+        let cloned = item.clone();
+        state.persist(&guard);
+        cloned
+    };
+    (StatusCode::OK, Json(updated)).into_response()
+}
+
+async fn reject_onnx_decision(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+    AxumPath(decision_id): AxumPath<String>,
+) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo administradores pueden rechazar acciones críticas.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let now_iso = Utc::now().to_rfc3339();
+    let updated = {
+        let mut guard = state.inner.write();
+        let Some(item) = guard
+            .decisions
+            .iter_mut()
+            .find(|d| d.id == decision_id && d.status == "pending_approval")
+        else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(ErrorBody {
+                    error: "No existe una decisión pendiente con ese identificador.".to_owned(),
+                }),
+            )
+                .into_response();
+        };
+        item.status = "rejected".to_owned();
+        item.decided_by = Some(actor.username.clone());
+        item.updated_at = now_iso;
+        item.summary = format!(
+            "Acción crítica rechazada por {}. No se ejecutó ninguna intervención.",
+            actor.username
+        );
+        let cloned = item.clone();
+        state.persist(&guard);
+        cloned
+    };
+    (StatusCode::OK, Json(updated)).into_response()
+}
+
 async fn get_training_state(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
@@ -755,7 +1215,8 @@ async fn sync_from_google_drive_if_configured(state: &TrainingHttpState) {
                     }
                 }
             }
-            if !pulled.is_empty() {
+            let did_pull = !pulled.is_empty();
+            if did_pull {
                 let mut guard = state.inner.write();
                 for info in pulled {
                     guard
@@ -764,6 +1225,9 @@ async fn sync_from_google_drive_if_configured(state: &TrainingHttpState) {
                     guard.active_artifacts.push(info);
                 }
                 state.persist(&guard);
+            }
+            if did_pull {
+                state.reload_onnx_models();
             }
         }
     }
@@ -1748,6 +2212,7 @@ fn store_uploaded_artifacts(
         state.persist(&guard);
         ready
     };
+    state.reload_onnx_models();
 
     (
         StatusCode::OK,

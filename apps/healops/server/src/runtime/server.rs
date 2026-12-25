@@ -232,10 +232,14 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|_| "Failed to seed microservices-lab encrypted secrets")?;
 
+    let training_state = super::training::TrainingHttpState::new(telemetry_source.clone());
+    let _onnx_monitor_task = super::training::spawn_onnx_monitor(training_state.clone());
+
     let _rule_diagnosis_task = super::hybrid_diagnosis::spawn(
         collector.clone(),
         Arc::new(PostgresDiagnosisContextSource::new(pool.clone())),
         Arc::new(PostgresDiagnosisEvidenceWriter::new(pool.clone())),
+        training_state.clone(),
     );
 
     let ticket_grants = InMemoryEventTicketGrantStore::default();
@@ -298,7 +302,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         applications_router(ApplicationsHttpState::new(applications_repository)).route_layer(
             middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
         );
-    let training_state = super::training::TrainingHttpState::new(telemetry_source.clone());
 
     let app =
         Router::new()
