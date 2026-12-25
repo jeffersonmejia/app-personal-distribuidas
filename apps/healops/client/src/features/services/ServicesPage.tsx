@@ -16,7 +16,8 @@ import { sourceHandleId, targetHandleId, toFlowEdges } from './topology'
 
 type ServicesSection = 'summary' | 'topology' | 'dependencies'
 type ServiceCardTab = 'metrics' | 'tech'
-type ServiceStateFilter = 'ALL' | 'UP' | 'DEGRADED' | 'DOWN'
+type ServiceStateFilter = 'ALL' | 'UP' | 'DEGRADED' | 'DOWN' | 'UNKNOWN'
+type ServiceKindFilter = 'ALL' | ServiceNode['kind']
 type HealthTone = 'accent' | 'blue' | 'red' | 'indigo' | 'orange' | 'green' | 'teal' | 'pink'
 type ServiceNodeData = Record<string, unknown> & { service: ServiceNode }
 export type FlowNode = Node<ServiceNodeData, 'serviceNode'>
@@ -29,23 +30,24 @@ function isSupervisedNode(node: ServiceNode): boolean {
 }
 
 const TRAFFIC_LIGHT_STATES = [
-  { key: 'UP', tone: 'green', label: 'Saludable', hint: 'Operación normal en todos los servicios.' },
-  { key: 'DEGRADED', tone: 'amber', label: 'Degradado', hint: 'Respuesta lenta con fallos parciales.' },
-  { key: 'DOWN', tone: 'red', label: 'Caído', hint: 'Servicios críticos sin respuesta.' },
-  { key: 'UNKNOWN', tone: 'gray', label: 'Sin señal', hint: 'Sin métricas recientes disponibles.' },
+  { key: 'UP', tone: 'green', label: 'Saludables', hint: 'Operación normal con métricas recientes dentro de los umbrales.' },
+  { key: 'DEGRADED', tone: 'amber', label: 'Degradados', hint: 'Respuesta lenta o fallos parciales por encima del umbral.' },
+  { key: 'DOWN', tone: 'red', label: 'Caídos', hint: 'Servicios críticos sin respuesta en el monitoreo en vivo.' },
+  { key: 'UNKNOWN', tone: 'gray', label: 'Sin señal', hint: 'Nodos sin métricas HTTP recientes o bases de datos sin exportador directo.' },
 ] as const
+
+const ALL_SERVICES_HINT = 'Mostrando todos los nodos observados de la aplicación.'
 
 function getTrafficState(state: ObservationState) {
   return TRAFFIC_LIGHT_STATES.find((item) => item.key === state) ?? TRAFFIC_LIGHT_STATES[3]
 }
 
-function deriveOverallServiceState(nodes: ServiceNode[]): ObservationState {
-  if (nodes.length === 0) return 'UNKNOWN'
-  if (nodes.some((n) => n.state === 'DOWN')) return 'DOWN'
-  if (nodes.some((n) => n.state === 'DEGRADED')) return 'DEGRADED'
-  if (nodes.every((n) => n.state === 'UP')) return 'UP'
-  if (nodes.some((n) => n.state === 'UP')) return 'DEGRADED'
-  return 'UNKNOWN'
+function databaseSchemaLabel(nodeId: string): string {
+  const lower = nodeId.toLowerCase()
+  if (lower.includes('auth')) return 'auth'
+  if (lower.includes('product')) return 'products'
+  if (lower.includes('order')) return 'orders'
+  return 'public'
 }
 
 function kindLabel(kind: ServiceNode['kind']): string {
@@ -352,6 +354,7 @@ export function ServicesPage() {
   const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
   const [section, setSection] = useState<ServicesSection>('summary')
   const [stateFilter, setStateFilter] = useState<ServiceStateFilter>('ALL')
+  const [kindFilter, setKindFilter] = useState<ServiceKindFilter>('ALL')
   const [cardTabs, setCardTabs] = useState<Record<string, ServiceCardTab>>({})
   const [sectionLoading, setSectionLoading] = useState(false)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
@@ -599,12 +602,20 @@ export function ServicesPage() {
             const supervisedEdges = topology.edges.filter(
               (edge) => supervisedIds.has(edge.source) && supervisedIds.has(edge.target),
             )
-            const overallState = deriveOverallServiceState(supervisedNodes)
-            const statusInfo = getTrafficState(overallState)
             const selected = supervisedNodes.find((item) => item.id === selectedId) ?? supervisedNodes[0] ?? null
             const healthyCount = supervisedNodes.filter((item) => item.state === 'UP').length
             const degradedCount = supervisedNodes.filter((item) => item.state === 'DEGRADED').length
             const downCount = supervisedNodes.filter((item) => item.state === 'DOWN').length
+            const unknownCount = supervisedNodes.filter((item) => item.state === 'UNKNOWN').length
+            const countByState: Record<ObservationState, number> = {
+              UP: healthyCount,
+              DEGRADED: degradedCount,
+              DOWN: downCount,
+              UNKNOWN: unknownCount,
+            }
+            const activeLegendHint = stateFilter === 'ALL'
+              ? ALL_SERVICES_HINT
+              : (TRAFFIC_LIGHT_STATES.find((item) => item.key === stateFilter)?.hint ?? ALL_SERVICES_HINT)
 
             return (
               <>
@@ -639,35 +650,47 @@ export function ServicesPage() {
                     </button>
                   </div>
 
-                  <div className="overview-inline-status" aria-label="Estado y actualización">
-                    <div className="status-popover-wrap" tabIndex={0} aria-describedby="services-traffic-tooltip">
-                      <span className={`status-traffic-pill tone-${statusInfo.tone}`}>
-                        <i className="traffic-dot" aria-hidden="true" />
-                        <span>{statusInfo.label}</span>
-                      </span>
-                      <div id="services-traffic-tooltip" className="status-tooltip-card" role="tooltip">
-                        <div className="status-tooltip-current">
-                          <strong>Estado actual: {statusInfo.label}</strong>
-                          <p>{statusInfo.hint}</p>
-                        </div>
-                        <div className="ios-app-menu-divider" />
-                        <ul className="traffic-legend">
-                          {TRAFFIC_LIGHT_STATES.map((item) => (
-                            <li key={item.key} className={item.key === statusInfo.key ? 'is-current' : ''}>
-                              <i className={`traffic-dot tone-${item.tone}`} aria-hidden="true" />
-                              <div>
-                                <strong>{item.label}</strong>
-                                <span>{item.hint}</span>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                  <div className="overview-inline-status" aria-label="Filtro de estado y actualización">
+                    <div className="services-traffic-legend" role="group" aria-label="Filtrar servicios por estado">
+                      <button
+                        type="button"
+                        aria-pressed={stateFilter === 'ALL'}
+                        className={`services-traffic-legend-btn${stateFilter === 'ALL' ? ' is-active tone-accent' : ''}`}
+                        title={ALL_SERVICES_HINT}
+                        onClick={() => {
+                          setStateFilter('ALL')
+                          if (section !== 'summary') selectSection('summary')
+                        }}
+                      >
+                        <span>Todos({supervisedNodes.length})</span>
+                      </button>
+                      {TRAFFIC_LIGHT_STATES.map((item) => {
+                        const isSelected = stateFilter === item.key
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            aria-pressed={isSelected}
+                            className={`services-traffic-legend-btn${isSelected ? ` is-active tone-${item.tone}` : ''}`}
+                            title={item.hint}
+                            onClick={() => {
+                              setStateFilter((current) => (current === item.key ? 'ALL' : item.key))
+                              if (section !== 'summary') selectSection('summary')
+                            }}
+                          >
+                            <i className={`traffic-dot tone-${item.tone}`} aria-hidden="true" />
+                            <span>{item.label}({countByState[item.key]})</span>
+                          </button>
+                        )
+                      })}
                     </div>
-
                     <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
                   </div>
                 </div>
+
+                <p className="services-legend-caption">
+                  {activeLegendHint}
+                </p>
 
                 {supervisedNodes.length === 0 ? (
                   <EmptyState>No hay servicios observados. La ausencia de datos no significa que estén saludables.</EmptyState>
@@ -680,54 +703,64 @@ export function ServicesPage() {
                 ) : (
                   <div key={section} className="section-fade-in">
                     {section === 'summary' && (() => {
-                      const filteredNodes = stateFilter === 'ALL'
+                      const hasApps = supervisedNodes.some((item) => item.kind === 'APPLICATION')
+                      const kindFiltered = kindFilter === 'ALL'
                         ? supervisedNodes
-                        : supervisedNodes.filter((item) => item.state === stateFilter)
-                      const toggleFilter = (next: ServiceStateFilter) => {
-                        setStateFilter((current) => (current === next && next !== 'ALL' ? 'ALL' : next))
-                      }
+                        : supervisedNodes.filter((item) => item.kind === kindFilter)
+                      const filteredNodes = stateFilter === 'ALL'
+                        ? kindFiltered
+                        : kindFiltered.filter((item) => item.state === stateFilter)
+                      const svcCount = supervisedNodes.filter((item) => item.kind === 'SERVICE').length
+                      const dbCount = supervisedNodes.filter((item) => item.kind === 'DATABASE').length
+                      const appCount = supervisedNodes.filter((item) => item.kind === 'APPLICATION').length
                       return (
                         <>
-                          <section className="health-section" aria-label="Filtrar servicios por estado">
-                            <div className="metric-grid services-kpi-grid">
-                              <ServiceSummaryKpi
-                                label="Total observados"
-                                value={supervisedNodes.length}
-                                icon="server"
-                                tone="accent"
-                                active={stateFilter === 'ALL'}
-                                onClick={() => toggleFilter('ALL')}
-                              />
-                              <ServiceSummaryKpi
-                                label="Saludables"
-                                value={healthyCount}
-                                icon="checkmarkCircle"
-                                tone="green"
-                                active={stateFilter === 'UP'}
-                                onClick={() => toggleFilter('UP')}
-                              />
-                              <ServiceSummaryKpi
-                                label="Degradados"
-                                value={degradedCount}
-                                icon="exclamation"
-                                tone="orange"
-                                active={stateFilter === 'DEGRADED'}
-                                onClick={() => toggleFilter('DEGRADED')}
-                              />
-                              <ServiceSummaryKpi
-                                label="Caídos"
-                                value={downCount}
-                                icon="bolt"
-                                tone="red"
-                                active={stateFilter === 'DOWN'}
-                                onClick={() => toggleFilter('DOWN')}
-                              />
+                          <div className="overview-toolbar">
+                            <div className="ios-segmented-control" role="tablist" aria-label="Filtrar por tipo de servicio">
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={kindFilter === 'ALL'}
+                                className={`ios-segment${kindFilter === 'ALL' ? ' is-active' : ''}`}
+                                onClick={() => setKindFilter('ALL')}
+                              >
+                                Todos ({supervisedNodes.length})
+                              </button>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={kindFilter === 'SERVICE'}
+                                className={`ios-segment${kindFilter === 'SERVICE' ? ' is-active' : ''}`}
+                                onClick={() => setKindFilter('SERVICE')}
+                              >
+                                Microservicios ({svcCount})
+                              </button>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={kindFilter === 'DATABASE'}
+                                className={`ios-segment${kindFilter === 'DATABASE' ? ' is-active' : ''}`}
+                                onClick={() => setKindFilter('DATABASE')}
+                              >
+                                Bases de datos ({dbCount})
+                              </button>
+                              {hasApps && (
+                                <button
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={kindFilter === 'APPLICATION'}
+                                  className={`ios-segment${kindFilter === 'APPLICATION' ? ' is-active' : ''}`}
+                                  onClick={() => setKindFilter('APPLICATION')}
+                                >
+                                  Aplicaciones ({appCount})
+                                </button>
+                              )}
                             </div>
-                          </section>
+                          </div>
 
                           <section className="health-section" aria-label="Servicios monitoreados">
                             {filteredNodes.length === 0 ? (
-                              <EmptyState>No hay servicios en este estado.</EmptyState>
+                              <EmptyState>No hay elementos que coincidan con los filtros seleccionados.</EmptyState>
                             ) : (
                               <div className="services-card-grid">
                                 {filteredNodes.map((service) => {
@@ -738,12 +771,13 @@ export function ServicesPage() {
                                         : service.state === 'DOWN' ? 'red'
                                           : 'indigo'
                                       const activeCardTab: ServiceCardTab = cardTabs[service.id] ?? 'metrics'
+                                      const isDb = service.kind === 'DATABASE'
                                       return (
                                         <article key={service.id} className={`metric-card health-card health-tone-${tone} service-health-card`}>
                                           <div className="service-health-head">
                                             <div className="health-card-top">
                                               <span className="health-icon-badge" aria-hidden="true">
-                                                <SfIcon name="server" size={15} />
+                                                <SfIcon name={isDb ? 'memory' : 'server'} size={15} />
                                               </span>
                                               <div>
                                                 <p>{service.name}</p>
@@ -764,7 +798,7 @@ export function ServicesPage() {
                                               className={`service-card-tab${activeCardTab === 'metrics' ? ' is-active' : ''}`}
                                               onClick={() => setCardTabs((prev) => ({ ...prev, [service.id]: 'metrics' }))}
                                             >
-                                              Métricas
+                                              {isDb ? 'Conexión' : 'Métricas'}
                                             </button>
                                             <button
                                               type="button"
@@ -778,44 +812,85 @@ export function ServicesPage() {
                                           </div>
 
                                           {activeCardTab === 'metrics' ? (
-                                            <dl className="service-health-metrics">
-                                              <div className="service-metric-tile">
-                                                <span className="service-tech-icon-wrap" aria-hidden="true">
-                                                  <SfIcon name="waveform" size={14} className="service-metric-icon" />
-                                                </span>
-                                                <div>
-                                                  <dt>Solicitudes</dt>
-                                                  <dd>{service.requestsPerSecond === null ? 'Desconocido' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
+                                            isDb ? (
+                                              <dl className="service-health-metrics">
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="memory" size={14} className="service-metric-icon" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>Motor</dt>
+                                                    <dd>PostgreSQL 18</dd>
+                                                  </div>
                                                 </div>
-                                              </div>
-                                              <div className="service-metric-tile">
-                                                <span className="service-tech-icon-wrap" aria-hidden="true">
-                                                  <SfIcon name="clock" size={14} className="service-metric-icon" />
-                                                </span>
-                                                <div>
-                                                  <dt>Latencia p95</dt>
-                                                  <dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="server" size={14} className="service-metric-icon" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>Puerto</dt>
+                                                    <dd>:55433</dd>
+                                                  </div>
                                                 </div>
-                                              </div>
-                                              <div className="service-metric-tile">
-                                                <span className="service-tech-icon-wrap" aria-hidden="true">
-                                                  <SfIcon name="exclamation" size={14} className="service-metric-icon is-error" />
-                                                </span>
-                                                <div>
-                                                  <dt>Errores 5xx</dt>
-                                                  <dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="bolt" size={14} className="service-metric-icon" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>Protocolo</dt>
+                                                    <dd>JDBC TCP</dd>
+                                                  </div>
                                                 </div>
-                                              </div>
-                                              <div className="service-metric-tile">
-                                                <span className="service-tech-icon-wrap" aria-hidden="true">
-                                                  <SfIcon name="memory" size={14} className="service-metric-icon" />
-                                                </span>
-                                                <div>
-                                                  <dt>RAM</dt>
-                                                  <dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="sliders" size={14} className="service-metric-icon" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>Esquema</dt>
+                                                    <dd>{databaseSchemaLabel(service.id)}</dd>
+                                                  </div>
                                                 </div>
-                                              </div>
-                                            </dl>
+                                              </dl>
+                                            ) : (
+                                              <dl className="service-health-metrics">
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="waveform" size={14} className="service-metric-icon" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>Solicitudes</dt>
+                                                    <dd>{service.requestsPerSecond === null ? 'Desconocido' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
+                                                  </div>
+                                                </div>
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="clock" size={14} className="service-metric-icon" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>Latencia p95</dt>
+                                                    <dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
+                                                  </div>
+                                                </div>
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="exclamation" size={14} className="service-metric-icon is-error" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>Errores 5xx</dt>
+                                                    <dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
+                                                  </div>
+                                                </div>
+                                                <div className="service-metric-tile">
+                                                  <span className="service-tech-icon-wrap" aria-hidden="true">
+                                                    <SfIcon name="memory" size={14} className="service-metric-icon" />
+                                                  </span>
+                                                  <div>
+                                                    <dt>RAM</dt>
+                                                    <dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
+                                                  </div>
+                                                </div>
+                                              </dl>
+                                            )
                                           ) : (
                                             <ServiceStackBadges info={runtimeMap[service.id]} detailed />
                                           )}

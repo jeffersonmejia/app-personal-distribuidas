@@ -106,11 +106,35 @@ services:
       retries: 10
       start_period: 5s
 
+  healops-files:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    command:
+      - "sh"
+      - "-c"
+      - "mkdir -p /data/files/avatars && chown -R nginx:nginx /data/files && exec nginx -g 'daemon off;'"
+    ports:
+      - "127.0.0.1:${HEALOPS_FILES_PORT:-9005}:8080"
+    volumes:
+      - healops_files_data:/data/files
+      - ./infrastructure/files/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    cpus: 0.25
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+
 volumes:
   aiops_pgdata:
   microservices_pgdata:
     name: ${LAB_POSTGRES_VOLUME:-app-personal-distribuidas_laboratory_pgdata}
   nats_jetstream_data:
+  healops_files_data:
 
 secrets:
   aiops_bootstrap_password:

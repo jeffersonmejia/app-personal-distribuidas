@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getOverview } from '../../shared/api/client'
+import { getOverview, getTopology } from '../../shared/api/client'
+import type { ObservationState, ServiceNode } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { MetricChart } from '../../shared/ui/MetricChart'
 import { EmptyState, ResourceMessage } from '../../shared/ui/ResourceMessage'
@@ -39,6 +40,35 @@ const TRAFFIC_LIGHT_STATES = [
     hint: 'Sin métricas recientes disponibles.',
   },
 ] as const
+
+const INTERNAL_CONTROL_PLANE_IDS = new Set(['aiops-app', 'aiops-postgres', 'aiops_db', 'prometheus'])
+
+function getSupervisedMicroservices(nodes: ServiceNode[]): ServiceNode[] {
+  return nodes.filter((n) => !INTERNAL_CONTROL_PLANE_IDS.has(n.id) && n.kind !== 'DATABASE')
+}
+
+function getUniformServicesSummary(services: ServiceNode[]): { label: string; tone: string; icon: SfIconName } | null {
+  if (services.length === 0) return null
+  const first = services[0].state
+  if (!services.every((s) => s.state === first)) return null
+  switch (first) {
+    case 'UP':
+      return { label: 'Todos saludables', tone: 'green', icon: 'checkmarkCircle' }
+    case 'DEGRADED':
+      return { label: 'Todos degradados', tone: 'amber', icon: 'exclamation' }
+    case 'DOWN':
+      return { label: 'Todos caídos', tone: 'red', icon: 'bolt' }
+    default:
+      return { label: 'Todos sin señal', tone: 'gray', icon: 'clock' }
+  }
+}
+
+function stateTone(state: ObservationState): string {
+  if (state === 'UP') return 'green'
+  if (state === 'DEGRADED') return 'amber'
+  if (state === 'DOWN') return 'red'
+  return 'gray'
+}
 
 function formatCollectionStatus(status: string) {
   return TRAFFIC_LIGHT_STATES.find((item) => item.key === status) ?? TRAFFIC_LIGHT_STATES[3]
@@ -83,6 +113,73 @@ function HealthMetric({
   )
 }
 
+function resourceTone(ratio: number | null): 'green' | 'amber' | 'red' | 'gray' {
+  if (ratio === null) return 'gray'
+  if (ratio >= 0.85) return 'red'
+  if (ratio >= 0.7) return 'amber'
+  return 'green'
+}
+
+function ResourceRingGauge({
+  label,
+  ratio,
+  icon,
+}: {
+  label: string
+  ratio: number | null
+  icon: SfIconName
+}) {
+  const pct = ratio === null ? null : Math.min(100, Math.max(0, ratio * 100))
+  const tone = resourceTone(ratio)
+  const radius = 34
+  const circumference = 2 * Math.PI * radius
+  const dashOffset = pct === null ? circumference : circumference * (1 - pct / 100)
+  const freePct = pct === null ? null : Math.max(0, 100 - pct)
+
+  return (
+    <article className="resource-gauge-card">
+      <div className="resource-ring-wrap">
+        <svg viewBox="0 0 84 84" className="resource-ring-svg" aria-hidden="true">
+          <circle cx="42" cy="42" r={radius} className="resource-ring-track" />
+          <circle
+            cx="42"
+            cy="42"
+            r={radius}
+            className={`resource-ring-fill tone-${tone}`}
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+          />
+        </svg>
+        <div className="resource-ring-center">
+          <SfIcon name={icon} size={14} />
+          <strong>{pct === null ? 'N/D' : `${pct.toFixed(1)}%`}</strong>
+        </div>
+      </div>
+      <div className="resource-gauge-copy">
+        <strong>{label}</strong>
+        <span>{freePct === null ? 'Sin muestra reciente' : `${freePct.toFixed(1)}% libre`}</span>
+        <small>Umbral alerta: 85%</small>
+      </div>
+    </article>
+  )
+}
+
+function ServiceResourceBar({ label, ratio }: { label: string; ratio: number | null }) {
+  const pct = ratio === null ? null : Math.min(100, Math.max(0, ratio * 100))
+  const tone = resourceTone(ratio)
+  return (
+    <div className="service-res-bar-row">
+      <div className="service-res-bar-head">
+        <span>{label}</span>
+        <strong>{pct === null ? 'N/D' : `${pct.toFixed(1)}%`}</strong>
+      </div>
+      <div className="service-res-bar-track" role="progressbar" aria-valuenow={pct ?? 0} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`service-res-bar-fill tone-${tone}`} style={{ width: `${pct ?? 0}%` }} />
+      </div>
+    </div>
+  )
+}
+
 const SECTION_SKELETON_CONFIG: Record<OverviewSection, { cards: number; charts: number }> = {
   summary: { cards: 6, charts: 2 },
   traffic: { cards: 5, charts: 3 },
@@ -102,8 +199,14 @@ export function OverviewPage() {
   const [initialSkeleton, setInitialSkeleton] = useState(true)
   const sectionTimerRef = useRef<number | null>(null)
 
+  const [serviceNodes, setServiceNodes] = useState<ServiceNode[]>([])
+
   const load = useCallback(async () => {
-    const data = await getOverview(session!.accessToken)
+    const [data, topo] = await Promise.all([
+      getOverview(session!.accessToken),
+      getTopology(session!.accessToken).catch(() => null),
+    ])
+    if (topo) setServiceNodes(topo.nodes)
     markSynced()
     return data
   }, [session, markSynced])
@@ -143,6 +246,8 @@ export function OverviewPage() {
         <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<OverviewSkeleton />}>
           {(overview) => {
             const statusInfo = formatCollectionStatus(overview.collectionStatus)
+            const supervisedServices = getSupervisedMicroservices(serviceNodes)
+            const uniformSummary = getUniformServicesSummary(supervisedServices)
             const skeletonConfig = SECTION_SKELETON_CONFIG[section]
             return (
               <>
@@ -209,6 +314,30 @@ export function OverviewPage() {
                           </li>
                         ))}
                       </ul>
+                      {supervisedServices.length > 0 && (
+                        <>
+                          <div className="ios-app-menu-divider" />
+                          <div className="status-tooltip-services">
+                            <span className="status-tooltip-section-label">Servicios</span>
+                            {uniformSummary ? (
+                              <span className={`status-service-chip tone-${uniformSummary.tone}`}>
+                                <SfIcon name={uniformSummary.icon} size={13} />
+                                <strong>{uniformSummary.label}</strong>
+                              </span>
+                            ) : (
+                              <div className="status-service-chips">
+                                {supervisedServices.map((svc) => (
+                                  <span key={svc.id} className={`status-service-chip tone-${stateTone(svc.state)}`}>
+                                    <i className={`traffic-dot tone-${stateTone(svc.state)}`} aria-hidden="true" />
+                                    <SfIcon name="server" size={12} />
+                                    <strong>{svc.name}</strong>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -273,13 +402,68 @@ export function OverviewPage() {
                   )}
 
                   {section === 'resources' && (
-                    <section className="health-section" aria-label="Recursos del sistema">
-                      <div className="metric-grid">
-                        <HealthMetric label="CPU del proceso" value={overview.processCpuUsageRatio === null ? null : overview.processCpuUsageRatio * 100} unit="%" icon="cpu" tone="accent" />
-                        <HealthMetric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" icon="memory" tone="accent" />
-                        <HealthMetric label="Heap JVM" value={overview.jvmHeapUsageRatio === null ? null : overview.jvmHeapUsageRatio * 100} unit="%" icon="server" tone="accent" />
+                    <div className="page-stack">
+                      <section className="health-section" aria-label="Recursos del sistema">
+                        <div className="metric-grid">
+                          <HealthMetric label="CPU del proceso" value={overview.processCpuUsageRatio === null ? null : overview.processCpuUsageRatio * 100} unit="%" icon="cpu" tone="accent" />
+                          <HealthMetric label="RAM del sistema" value={overview.systemMemoryUsageRatio === null ? null : overview.systemMemoryUsageRatio * 100} unit="%" icon="memory" tone="accent" />
+                          <HealthMetric label="Heap JVM" value={overview.jvmHeapUsageRatio === null ? null : overview.jvmHeapUsageRatio * 100} unit="%" icon="server" tone="accent" />
+                        </div>
+                      </section>
+
+                      <div className="resources-visual-grid">
+                        <section className="detail-card resources-panel" aria-label="Capacidad y márgenes">
+                          <div className="dependencies-panel-title">
+                            <span className="health-icon-badge" aria-hidden="true">
+                              <SfIcon name="cpu" size={14} />
+                            </span>
+                            <div>
+                              <h3>Capacidad y márgenes</h3>
+                              <p>Uso actual frente al umbral operativo del 85%.</p>
+                            </div>
+                          </div>
+                          <div className="resource-gauges-grid">
+                            <ResourceRingGauge label="CPU del proceso" ratio={overview.processCpuUsageRatio} icon="cpu" />
+                            <ResourceRingGauge label="RAM del sistema" ratio={overview.systemMemoryUsageRatio} icon="memory" />
+                            <ResourceRingGauge label="Heap JVM" ratio={overview.jvmHeapUsageRatio} icon="server" />
+                          </div>
+                        </section>
+
+                        <section className="detail-card resources-panel" aria-label="Consumo por microservicio">
+                          <div className="dependencies-panel-title">
+                            <span className="health-icon-badge" aria-hidden="true">
+                              <SfIcon name="server" size={14} />
+                            </span>
+                            <div>
+                              <h3>Consumo por microservicio</h3>
+                              <p>Comparativa en vivo de CPU, RAM y memoria JVM por nodo.</p>
+                            </div>
+                          </div>
+                          {supervisedServices.length === 0 ? (
+                            <EmptyState>Sin datos individuales de microservicios.</EmptyState>
+                          ) : (
+                            <div className="service-res-list">
+                              {supervisedServices.map((svc) => (
+                                <article key={svc.id} className="service-res-item">
+                                  <div className="service-res-item-head">
+                                    <strong>{svc.name}</strong>
+                                    <span className={`status-traffic-pill service-node-pill tone-${stateTone(svc.state)}`}>
+                                      <i className="traffic-dot" aria-hidden="true" />
+                                      <span>{formatCollectionStatus(svc.state).label}</span>
+                                    </span>
+                                  </div>
+                                  <div className="service-res-bars">
+                                    <ServiceResourceBar label="CPU" ratio={svc.processCpuUsageRatio} />
+                                    <ServiceResourceBar label="RAM" ratio={svc.systemMemoryUsageRatio} />
+                                    <ServiceResourceBar label="Heap JVM" ratio={svc.jvmHeapUsageRatio} />
+                                  </div>
+                                </article>
+                              ))}
+                            </div>
+                          )}
+                        </section>
                       </div>
-                    </section>
+                    </div>
                   )}
 
                   {section === 'operations' && (

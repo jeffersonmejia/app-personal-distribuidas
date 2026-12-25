@@ -30,6 +30,11 @@ export type SfIconName =
   | 'refresh'
   | 'power'
   | 'chevronLeft'
+  | 'copy'
+  | 'phone'
+  | 'mail'
+  | 'camera'
+  | 'pin'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -273,6 +278,42 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
       return (
         <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
           <path d="m14.75 6.25-5.75 5.75 5.75 5.75" />
+        </svg>
+      )
+    // SF Symbol: doc.on.doc
+    case 'copy':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="8.75" y="8.75" width="10.5" height="11.5" rx="2.5" />
+          <path d="M5.75 15.25H5a2.25 2.25 0 0 1-2.25-2.25V5.75A2.25 2.25 0 0 1 5 3.5h7.25a2.25 2.25 0 0 1 2.25 2.25v.75" />
+        </svg>
+      )
+    // SF Symbol: phone.fill
+    case 'phone':
+      return (
+        <svg {...shared} fill="currentColor">
+          <path d="M6.62 3.5h2.4c.64 0 1.2.43 1.36 1.05l.68 2.62c.13.5-.04 1.03-.44 1.36l-1.35 1.12a12.3 12.3 0 0 0 5.08 5.08l1.12-1.35c.33-.4.86-.57 1.36-.44l2.62.68c.62.16 1.05.72 1.05 1.36v2.4c0 .84-.68 1.52-1.52 1.52C10.5 18.9 5.1 13.5 5.1 5.02 5.1 4.18 5.78 3.5 6.62 3.5Z" />
+        </svg>
+      )
+    // SF Symbol: envelope.fill
+    case 'mail':
+      return (
+        <svg {...shared} fill="currentColor">
+          <path d="M4.5 5.5h15A2.5 2.5 0 0 1 22 8v8a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16V8a2.5 2.5 0 0 1 2.5-2.5Zm0 2.02v.2l7.5 4.69 7.5-4.69v-.2a.5.5 0 0 0-.5-.52H5a.5.5 0 0 0-.5.52Z" />
+        </svg>
+      )
+    // SF Symbol: camera.fill
+    case 'camera':
+      return (
+        <svg {...shared} fill="currentColor">
+          <path d="M9.1 4.5h5.8c.58 0 1.1.33 1.35.85l.65 1.15h2.6A2.5 2.5 0 0 1 22 9v8.5A2.5 2.5 0 0 1 19.5 20h-15A2.5 2.5 0 0 1 2 17.5V9a2.5 2.5 0 0 1 2.5-2.5h2.6l.65-1.15c.25-.52.77-.85 1.35-.85ZM12 9.5a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z" />
+        </svg>
+      )
+    // SF Symbol: mappin.and.ellipse
+    case 'pin':
+      return (
+        <svg {...shared} fill="currentColor">
+          <path d="M12 2.5a6.75 6.75 0 0 0-6.75 6.75c0 4.65 5.42 10.67 6.13 11.43a.85.85 0 0 0 1.24 0c.71-.76 6.13-6.78 6.13-11.43A6.75 6.75 0 0 0 12 2.5Zm0 9.25a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z" />
         </svg>
       )
   }

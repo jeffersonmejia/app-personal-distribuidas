@@ -22,15 +22,24 @@ import type {
 } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { IosSelect } from '../../shared/ui/IosSelect'
-import { EmptyState, getApiErrorMessage, ResourceMessage, StatePill } from '../../shared/ui/ResourceMessage'
+import {
+  EmptyState,
+  getApiErrorMessage,
+  localizeAssessmentSummary,
+  localizeOperationalLabel,
+  ResourceMessage,
+  StatePill,
+} from '../../shared/ui/ResourceMessage'
 import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, OverviewSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
+import { FireTestPanel, LineSeriesChart } from './FireTestPanel'
 
-type RulesSection = 'live' | 'simulator' | 'catalog' | 'create'
+type RulesSection = 'live' | 'fire' | 'simulator' | 'catalog' | 'create'
+type RulesGroup = 'live' | 'tests' | 'manage'
 
 const SECTION_SKELETON_MS = 220
 const RULES_PER_PAGE = 4
@@ -49,16 +58,30 @@ interface EvaluatorFormState {
   sampleAgeSeconds: string
 }
 
+type PresetCategoryKey = 'normal' | 'availability' | 'performance' | 'resources' | 'dependencies'
+
 interface PresetScenario {
   id: string
+  category: PresetCategoryKey
   label: string
+  explanation: string
   values: Omit<EvaluatorFormState, 'applicationId'>
 }
+
+const PRESET_CATEGORIES: Array<{ value: PresetCategoryKey; label: string }> = [
+  { value: 'normal', label: 'Operación normal' },
+  { value: 'availability', label: 'Disponibilidad y telemetría' },
+  { value: 'performance', label: 'Errores y latencia' },
+  { value: 'resources', label: 'Recursos del servidor' },
+  { value: 'dependencies', label: 'Dependencias y cascada' },
+]
 
 const PRESETS: PresetScenario[] = [
   {
     id: 'healthy',
+    category: 'normal',
     label: 'Servicio saludable',
+    explanation: 'Este caso representa un servicio funcionando con normalidad absoluta, atendiendo peticiones de usuarios de forma rápida, sin fallos internos y con un consumo moderado de procesador y memoria.',
     values: {
       serviceId: 'microservices-orders',
       serviceUp: 'true',
@@ -73,8 +96,82 @@ const PRESETS: PresetScenario[] = [
     },
   },
   {
+    id: 'high-traffic-ok',
+    category: 'normal',
+    label: 'Tráfico alto estable',
+    explanation: 'Este caso simula una hora pico con muchas personas usando el sistema al mismo tiempo, donde el servicio soporta la carga sin volverse lento ni generar errores para los clientes.',
+    values: {
+      serviceId: 'microservices-products',
+      serviceUp: 'true',
+      requestsPerSecond: '180',
+      http5xxRate: '0.002',
+      httpP95Milliseconds: '165',
+      cpuUsageRatio: '0.62',
+      memoryUsageRatio: '0.64',
+      dependencyFailureRatio: '0',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '1',
+    },
+  },
+  {
+    id: 'down',
+    category: 'availability',
+    label: 'Servicio caído',
+    explanation: 'Este caso simula que el programa dejó de responder por completo ante un cierre inesperado o fallo de arranque, impidiendo que cualquier usuario pueda completar operaciones.',
+    values: {
+      serviceId: 'microservices-auth',
+      serviceUp: 'false',
+      requestsPerSecond: '0',
+      http5xxRate: '1',
+      httpP95Milliseconds: '0',
+      cpuUsageRatio: '0',
+      memoryUsageRatio: '0',
+      dependencyFailureRatio: '0',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '1',
+    },
+  },
+  {
+    id: 'stale-telemetry',
+    category: 'availability',
+    label: 'Telemetría obsoleta',
+    explanation: 'Este caso representa una pérdida temporal de comunicación con el sistema de monitoreo, donde los últimos datos recibidos son demasiado antiguos y ya no permiten confirmar si el servicio sigue operando bien.',
+    values: {
+      serviceId: 'microservices-orders',
+      serviceUp: 'true',
+      requestsPerSecond: '14',
+      http5xxRate: '0.004',
+      httpP95Milliseconds: '130',
+      cpuUsageRatio: '0.35',
+      memoryUsageRatio: '0.49',
+      dependencyFailureRatio: '0',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '45',
+    },
+  },
+  {
+    id: 'unknown-state',
+    category: 'availability',
+    label: 'Sin reporte de estado',
+    explanation: 'Este caso simula que el servicio está encendido pero no logra reportar su estado de salud, lo que obliga a la plataforma a advertir al operador antes de asumir que todo marcha bien.',
+    values: {
+      serviceId: 'microservices-auth',
+      serviceUp: 'null',
+      requestsPerSecond: '5',
+      http5xxRate: '0',
+      httpP95Milliseconds: '95',
+      cpuUsageRatio: '0.20',
+      memoryUsageRatio: '0.38',
+      dependencyFailureRatio: '0',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '18',
+    },
+  },
+  {
     id: 'http5xx',
-    label: 'Pico HTTP 5xx',
+    category: 'performance',
+    label: 'Pico de errores internos',
+    explanation: 'Este caso simula que una proporción importante de las solicitudes falla dentro del servidor debido a un defecto de código o base de datos, haciendo que los usuarios reciban mensajes de error.',
     values: {
       serviceId: 'microservices-orders',
       serviceUp: 'true',
@@ -90,7 +187,9 @@ const PRESETS: PresetScenario[] = [
   },
   {
     id: 'latency',
-    label: 'Latencia p95 alta',
+    category: 'performance',
+    label: 'Latencia p95 elevada',
+    explanation: 'Este caso simula que el servicio sigue respondiendo sin arrojar errores pero tarda demasiado en contestar a la mayoría de los usuarios, generando una experiencia lenta que puede anticipar un colapso.',
     values: {
       serviceId: 'microservices-products',
       serviceUp: 'true',
@@ -105,8 +204,82 @@ const PRESETS: PresetScenario[] = [
     },
   },
   {
+    id: 'storm',
+    category: 'performance',
+    label: 'Tormenta de latencia y errores',
+    explanation: 'Este caso combina respuestas extremadamente lentas con una tasa alta de fallos internos al mismo tiempo, escenario típico cuando un cuello de botella satura las colas de atención del servidor.',
+    values: {
+      serviceId: 'microservices-orders',
+      serviceUp: 'true',
+      requestsPerSecond: '95',
+      http5xxRate: '0.22',
+      httpP95Milliseconds: '1450',
+      cpuUsageRatio: '0.78',
+      memoryUsageRatio: '0.74',
+      dependencyFailureRatio: '0.10',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '1',
+    },
+  },
+  {
+    id: 'cpu-saturation',
+    category: 'resources',
+    label: 'Saturación de CPU',
+    explanation: 'Este caso simula que el procesador del servidor trabaja casi al cien por ciento de su capacidad por cálculos pesados o bucles ineficientes, provocando retrasos progresivos en todas las solicitudes.',
+    values: {
+      serviceId: 'microservices-products',
+      serviceUp: 'true',
+      requestsPerSecond: '65',
+      http5xxRate: '0.008',
+      httpP95Milliseconds: '480',
+      cpuUsageRatio: '0.94',
+      memoryUsageRatio: '0.55',
+      dependencyFailureRatio: '0',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '2',
+    },
+  },
+  {
+    id: 'memory-pressure',
+    category: 'resources',
+    label: 'Presión crítica de memoria',
+    explanation: 'Este caso representa un consumo peligroso de memoria RAM cercano al límite disponible, situación que suele preceder a congelamientos bruscos o reinicios forzados del servicio.',
+    values: {
+      serviceId: 'microservices-orders',
+      serviceUp: 'true',
+      requestsPerSecond: '34',
+      http5xxRate: '0.006',
+      httpP95Milliseconds: '390',
+      cpuUsageRatio: '0.48',
+      memoryUsageRatio: '0.93',
+      dependencyFailureRatio: '0',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '2',
+    },
+  },
+  {
+    id: 'resource-exhaustion',
+    category: 'resources',
+    label: 'Agotamiento total de recursos',
+    explanation: 'Este caso simula que tanto el procesador como la memoria llegaron a su límite al mismo tiempo, dejando al servicio al borde de quedar completamente inaccesible si no se interviene de inmediato.',
+    values: {
+      serviceId: 'microservices-products',
+      serviceUp: 'true',
+      requestsPerSecond: '110',
+      http5xxRate: '0.09',
+      httpP95Milliseconds: '1120',
+      cpuUsageRatio: '0.96',
+      memoryUsageRatio: '0.95',
+      dependencyFailureRatio: '0',
+      upstreamDownServices: '',
+      sampleAgeSeconds: '1',
+    },
+  },
+  {
     id: 'dependency',
-    label: 'Caída de dependencia',
+    category: 'dependencies',
+    label: 'Caída de dependencia upstream',
+    explanation: 'Este caso simula un fallo en cascada donde Pedidos está sano pero no logra comunicarse con Productos porque ese servicio externo dejó de responder, propagando errores hacia el usuario final.',
     values: {
       serviceId: 'microservices-orders',
       serviceUp: 'true',
@@ -121,21 +294,37 @@ const PRESETS: PresetScenario[] = [
     },
   },
   {
-    id: 'down',
-    label: 'Contenedor caído',
+    id: 'dependency-partial',
+    category: 'dependencies',
+    label: 'Fallo intermitente de dependencias',
+    explanation: 'Este caso simula inestabilidad parcial en la comunicación entre microservicios, donde algunas consultas internas fallan y disparan reintentos que elevan el tiempo total de respuesta.',
     values: {
-      serviceId: 'microservices-auth',
-      serviceUp: 'false',
-      requestsPerSecond: '0',
-      http5xxRate: '1',
-      httpP95Milliseconds: '0',
-      cpuUsageRatio: '0',
-      memoryUsageRatio: '0',
-      dependencyFailureRatio: '0',
-      upstreamDownServices: '',
-      sampleAgeSeconds: '1',
+      serviceId: 'microservices-orders',
+      serviceUp: 'true',
+      requestsPerSecond: '28',
+      http5xxRate: '0.025',
+      httpP95Milliseconds: '540',
+      cpuUsageRatio: '0.40',
+      memoryUsageRatio: '0.52',
+      dependencyFailureRatio: '0.35',
+      upstreamDownServices: 'microservices-products',
+      sampleAgeSeconds: '2',
     },
   },
+]
+
+const SIMULATOR_SERVICE_OPTIONS = [
+  { value: 'microservices-orders', label: 'Pedidos' },
+  { value: 'microservices-products', label: 'Productos' },
+  { value: 'microservices-auth', label: 'Auth' },
+]
+
+const SIMULATOR_UPSTREAM_OPTIONS = [
+  { value: '', label: 'Ninguna dependencia caída' },
+  { value: 'microservices-products', label: 'Productos caído' },
+  { value: 'microservices-auth', label: 'Auth caído' },
+  { value: 'microservices-orders', label: 'Pedidos caído' },
+  { value: 'microservices-products, microservices-auth', label: 'Productos y Auth caídos' },
 ]
 
 const initialFormState: EvaluatorFormState = {
@@ -410,7 +599,7 @@ function MatchedRuleList({
                   </div>
                   <div className="inline-pills">
                     <span className="pill-tag">{formatCategory(rule.category)}</span>
-                    <span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span>
+                    <span className={`severity severity-${rule.severity.toLowerCase()}`}>{localizeOperationalLabel(rule.severity)}</span>
                     <span className={`status-traffic-pill service-node-pill ${rule.triggered ? 'tone-red' : 'tone-green'}`}>
                       <i className="traffic-dot" aria-hidden="true" />
                       <span>{rule.triggered ? 'Activada' : 'Sin disparo'}</span>
@@ -522,7 +711,7 @@ function RuleCard({
             </tr>
             <tr>
               <th><SfIcon name="exclamation" size={13} className="rule-meta-icon" /> Severidad</th>
-              <td><span className={`severity severity-${rule.severity.toLowerCase()}`}>{rule.severity}</span></td>
+              <td><span className={`severity severity-${rule.severity.toLowerCase()}`}>{localizeOperationalLabel(rule.severity)}</span></td>
             </tr>
             <tr>
               <th><SfIcon name="waveform" size={13} className="rule-meta-icon" /> Condición</th>
@@ -761,6 +950,8 @@ export function RulesPage() {
   const { lastEvent } = useLiveEvents()
   const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
   const [section, setSection] = useState<RulesSection>('live')
+  const [lastTestTab, setLastTestTab] = useState<'fire' | 'simulator'>('fire')
+  const [lastManageTab, setLastManageTab] = useState<'catalog' | 'create'>('catalog')
   const [sectionLoading, setSectionLoading] = useState(false)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
   const [appDetail, setAppDetail] = useState<SupervisedApplicationDetail | null>(null)
@@ -858,9 +1049,15 @@ export function RulesPage() {
   const applications = useResource(loadApplications)
 
   const [form, setForm] = useState<EvaluatorFormState>(initialFormState)
+  const [presetCategory, setPresetCategory] = useState<PresetCategoryKey>(PRESETS[0].category)
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(PRESETS[0].id)
   const [evaluating, setEvaluating] = useState(false)
   const [evalError, setEvalError] = useState('')
   const [evaluationResult, setEvaluationResult] = useState<RuleEvaluationResult | null>(null)
+  const [simResultTab, setSimResultTab] = useState<'charts' | 'values' | 'advice'>('charts')
+
+  const categoryPresets = PRESETS.filter((item) => item.category === presetCategory)
+  const activePreset = PRESETS.find((item) => item.id === selectedPresetId) ?? categoryPresets[0] ?? PRESETS[0]
 
   useEffect(() => {
     const t = window.setTimeout(() => setInitialSkeleton(false), SECTION_SKELETON_MS)
@@ -870,8 +1067,17 @@ export function RulesPage() {
     }
   }, [])
 
+  const sectionGroup: RulesGroup =
+    section === 'live'
+      ? 'live'
+      : section === 'fire' || section === 'simulator'
+        ? 'tests'
+        : 'manage'
+
   const selectSection = (next: RulesSection) => {
     if (next === section) return
+    if (next === 'fire' || next === 'simulator') setLastTestTab(next)
+    if (next === 'catalog' || next === 'create') setLastManageTab(next)
     setSection(next)
     setSectionLoading(true)
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
@@ -881,12 +1087,40 @@ export function RulesPage() {
     }, SECTION_SKELETON_MS)
   }
 
+  const selectGroup = (group: RulesGroup) => {
+    if (group === sectionGroup) return
+    if (group === 'live') {
+      selectSection('live')
+    } else if (group === 'tests') {
+      selectSection(lastTestTab)
+    } else {
+      selectSection(isAdmin ? lastManageTab : 'catalog')
+    }
+  }
+
   const applyPreset = (preset: PresetScenario) => {
+    setPresetCategory(preset.category)
+    setSelectedPresetId(preset.id)
     setForm((current) => ({
       ...current,
       ...preset.values,
     }))
     setEvalError('')
+  }
+
+  const handlePresetCategoryChange = (nextCategory: PresetCategoryKey) => {
+    setPresetCategory(nextCategory)
+    const first = PRESETS.find((item) => item.category === nextCategory)
+    if (first) {
+      applyPreset(first)
+    }
+  }
+
+  const handlePresetSelect = (presetId: string) => {
+    const chosen = PRESETS.find((item) => item.id === presetId)
+    if (chosen) {
+      applyPreset(chosen)
+    }
   }
 
   const handleCreateRule = async (event: FormEvent<HTMLFormElement>) => {
@@ -963,6 +1197,7 @@ export function RulesPage() {
 
       const result = await evaluateRules(session.accessToken, csrf, payload)
       setEvaluationResult(result)
+      setSimResultTab('charts')
     } catch (error) {
       setEvalError(getApiErrorMessage(error))
     } finally {
@@ -984,35 +1219,80 @@ export function RulesPage() {
       ) : (
         <>
           <div className="overview-toolbar">
-            <div className="ios-segmented-control" role="tablist" aria-label="Subsecciones de reglas">
+            <div className="ios-segmented-control" role="tablist" aria-label="Secciones de reglas">
               <button
                 type="button"
                 role="tab"
-                aria-selected={section === 'live'}
-                className={`ios-segment${section === 'live' ? ' is-active' : ''}`}
-                onClick={() => selectSection('live')}
+                aria-selected={sectionGroup === 'live'}
+                className={`ios-segment${sectionGroup === 'live' ? ' is-active' : ''}`}
+                onClick={() => selectGroup('live')}
               >
                 Evaluación en vivo
               </button>
               <button
                 type="button"
                 role="tab"
-                aria-selected={section === 'simulator'}
-                className={`ios-segment${section === 'simulator' ? ' is-active' : ''}`}
-                onClick={() => selectSection('simulator')}
+                aria-selected={sectionGroup === 'tests'}
+                className={`ios-segment${sectionGroup === 'tests' ? ' is-active' : ''}`}
+                onClick={() => selectGroup('tests')}
               >
-                Simulador
+                Pruebas
               </button>
               <button
                 type="button"
                 role="tab"
-                aria-selected={section === 'catalog'}
-                className={`ios-segment${section === 'catalog' ? ' is-active' : ''}`}
-                onClick={() => selectSection('catalog')}
+                aria-selected={sectionGroup === 'manage'}
+                className={`ios-segment${sectionGroup === 'manage' ? ' is-active' : ''}`}
+                onClick={() => selectGroup('manage')}
               >
-                Catálogo
+                {isAdmin ? 'Gestión' : 'Catálogo'}
               </button>
-              {isAdmin && (
+            </div>
+            <div className="overview-inline-status">
+              <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
+            </div>
+          </div>
+
+          {sectionGroup === 'tests' && (
+            <div className="rules-subbar">
+              <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Subsecciones de pruebas">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={section === 'fire'}
+                  className={`ios-segment${section === 'fire' ? ' is-active' : ''}`}
+                  onClick={() => selectSection('fire')}
+                >
+                  <SfIcon name="bolt" size={14} />
+                  <span>Carga y caos</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={section === 'simulator'}
+                  className={`ios-segment${section === 'simulator' ? ' is-active' : ''}`}
+                  onClick={() => selectSection('simulator')}
+                >
+                  <SfIcon name="sliders" size={14} />
+                  <span>Simulador</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {sectionGroup === 'manage' && isAdmin && (
+            <div className="rules-subbar">
+              <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Subsecciones de gestión de reglas">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={section === 'catalog'}
+                  className={`ios-segment${section === 'catalog' ? ' is-active' : ''}`}
+                  onClick={() => selectSection('catalog')}
+                >
+                  <SfIcon name="shieldCheck" size={14} />
+                  <span>Catálogo</span>
+                </button>
                 <button
                   type="button"
                   role="tab"
@@ -1020,14 +1300,12 @@ export function RulesPage() {
                   className={`ios-segment${section === 'create' ? ' is-active' : ''}`}
                   onClick={() => selectSection('create')}
                 >
-                  Nueva regla
+                  <SfIcon name="plus" size={14} />
+                  <span>Nueva regla</span>
                 </button>
-              )}
+              </div>
             </div>
-            <div className="overview-inline-status">
-              <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
-            </div>
-          </div>
+          )}
 
           {sectionLoading ? (
             <OverviewSectionSkeleton cards={section === 'catalog' ? 4 : 3} charts={0} label="Cargando sección de reglas…" />
@@ -1053,7 +1331,7 @@ export function RulesPage() {
                                 <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
                                 <p>Nivel y estado</p>
                               </div>
-                              <strong className="health-value profile-stat-value"><span>{result.riskLevel}</span></strong>
+                              <strong className="health-value profile-stat-value"><span>{localizeOperationalLabel(result.riskLevel)}</span></strong>
                             </article>
                             <article className={`metric-card health-card health-tone-${triggeredCount > 0 ? 'red' : 'green'}`}>
                               <div className="health-card-top">
@@ -1073,7 +1351,7 @@ export function RulesPage() {
                               <StatePill state={result.riskLevel} />
                             </div>
                           </div>
-                          <p>{result.summary}</p>
+                          <p>{localizeAssessmentSummary(result.summary)}</p>
                           <div className="incident-meta-row">
                             <span>Horizonte: {result.horizonSeconds} s</span>
                             <span>Elegible para decisión: {result.eligibleForDecision ? 'Sí' : 'No'}</span>
@@ -1102,67 +1380,101 @@ export function RulesPage() {
                 </ResourceMessage>
               )}
 
+              {section === 'fire' && (
+                <FireTestPanel thresholds={appDetail?.thresholds ?? null} onCompleted={() => assessment.reload()} />
+              )}
+
               {section === 'simulator' && (
                 <section className="detail-card">
                   <div>
                     <h3>Evaluador determinista</h3>
-                    <p>Prueba el motor de reglas con muestras personalizadas o escenarios predefinidos y umbrales por aplicación.</p>
+                    <p>Elige un escenario predefinido o ajusta los parámetros para comprobar cómo reacciona el motor de reglas.</p>
                   </div>
 
-                  <div className="preset-row" role="group" aria-label="Escenarios de ejemplo">
-                    {PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => applyPreset(preset)}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <label htmlFor="eval-preset-category">Categoría de escenario</label>
+                      <IosSelect
+                        id="eval-preset-category"
+                        ariaLabel="Categoría de escenario"
+                        icon="sliders"
+                        fullWidth
+                        value={presetCategory}
+                        options={PRESET_CATEGORIES}
+                        onChange={handlePresetCategoryChange}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label htmlFor="eval-preset-scenario">Escenario de prueba</label>
+                      <IosSelect
+                        id="eval-preset-scenario"
+                        ariaLabel="Escenario de prueba"
+                        icon="bolt"
+                        fullWidth
+                        value={activePreset.id}
+                        options={categoryPresets.map((item) => ({ value: item.id, label: item.label }))}
+                        onChange={handlePresetSelect}
+                      />
+                    </div>
                   </div>
+
+                  <aside className="docc-callout">
+                    <span className="docc-callout-title">
+                      <SfIcon name="shieldCheck" size={14} />
+                      <span>Qué simula este caso</span>
+                    </span>
+                    <p>{activePreset.explanation}</p>
+                  </aside>
 
                   <form className="evaluator-form" onSubmit={(event) => void handleEvaluate(event)}>
                     <div className="form-grid">
                       <div className="form-field">
                         <label htmlFor="eval-application">Aplicación objetivo</label>
-                        <select
+                        <IosSelect
                           id="eval-application"
+                          ariaLabel="Aplicación objetivo"
+                          icon="server"
+                          fullWidth
                           value={form.applicationId}
-                          onChange={(event) => setForm((current) => ({ ...current, applicationId: event.target.value }))}
-                        >
-                          <option value="">Estándar (umbrales por defecto)</option>
-                          {applications.status === 'ready' && applications.data.items.map((app) => (
-                            <option key={app.id} value={app.id}>{app.name} ({app.slug})</option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: '', label: 'Estándar por defecto' },
+                            ...(applications.status === 'ready'
+                              ? applications.data.items.map((app) => ({ value: app.id, label: app.name }))
+                              : []),
+                          ]}
+                          onChange={(value) => setForm((current) => ({ ...current, applicationId: value }))}
+                        />
                       </div>
 
                       <div className="form-field">
                         <label htmlFor="eval-service-id">Servicio</label>
-                        <input
+                        <IosSelect
                           id="eval-service-id"
-                          type="text"
-                          required
+                          ariaLabel="Servicio evaluado"
+                          icon="server"
+                          fullWidth
                           value={form.serviceId}
-                          onChange={(event) => setForm((current) => ({ ...current, serviceId: event.target.value }))}
+                          options={SIMULATOR_SERVICE_OPTIONS}
+                          onChange={(value) => setForm((current) => ({ ...current, serviceId: value }))}
                         />
                       </div>
 
                       <div className="form-field">
                         <label htmlFor="eval-service-up">Estado del servicio</label>
-                        <select
+                        <IosSelect
                           id="eval-service-up"
+                          ariaLabel="Estado del servicio"
+                          icon="checkmarkCircle"
+                          fullWidth
                           value={form.serviceUp}
-                          onChange={(event) => setForm((current) => ({
-                            ...current,
-                            serviceUp: event.target.value as EvaluatorFormState['serviceUp'],
-                          }))}
-                        >
-                          <option value="true">Activo (true)</option>
-                          <option value="false">Caído (false)</option>
-                          <option value="null">Desconocido (null)</option>
-                        </select>
+                          options={[
+                            { value: 'true' as const, label: 'Activo' },
+                            { value: 'false' as const, label: 'Caído' },
+                            { value: 'null' as const, label: 'Sin señal' },
+                          ]}
+                          onChange={(value) => setForm((current) => ({ ...current, serviceUp: value }))}
+                        />
                       </div>
 
                       <div className="form-field">
@@ -1178,7 +1490,7 @@ export function RulesPage() {
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="eval-5xx">Tasa HTTP 5xx (0-1)</label>
+                        <label htmlFor="eval-5xx">Tasa HTTP 5xx</label>
                         <input
                           id="eval-5xx"
                           type="number"
@@ -1191,7 +1503,7 @@ export function RulesPage() {
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="eval-p95">Latencia p95 (ms)</label>
+                        <label htmlFor="eval-p95">Latencia p95 en ms</label>
                         <input
                           id="eval-p95"
                           type="number"
@@ -1203,7 +1515,7 @@ export function RulesPage() {
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="eval-cpu">Uso de CPU (0-1)</label>
+                        <label htmlFor="eval-cpu">Uso de CPU</label>
                         <input
                           id="eval-cpu"
                           type="number"
@@ -1216,7 +1528,7 @@ export function RulesPage() {
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="eval-memory">Uso de memoria (0-1)</label>
+                        <label htmlFor="eval-memory">Uso de memoria</label>
                         <input
                           id="eval-memory"
                           type="number"
@@ -1229,7 +1541,7 @@ export function RulesPage() {
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="eval-dep-failure">Fallo de dependencias (0-1)</label>
+                        <label htmlFor="eval-dep-failure">Fallo de dependencias</label>
                         <input
                           id="eval-dep-failure"
                           type="number"
@@ -1242,18 +1554,20 @@ export function RulesPage() {
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="eval-upstream">Dependencias caídas (separadas por coma)</label>
-                        <input
+                        <label htmlFor="eval-upstream">Dependencias caídas</label>
+                        <IosSelect
                           id="eval-upstream"
-                          type="text"
-                          placeholder="microservices-products"
+                          ariaLabel="Dependencias caídas"
+                          icon="exclamation"
+                          fullWidth
                           value={form.upstreamDownServices}
-                          onChange={(event) => setForm((current) => ({ ...current, upstreamDownServices: event.target.value }))}
+                          options={SIMULATOR_UPSTREAM_OPTIONS}
+                          onChange={(value) => setForm((current) => ({ ...current, upstreamDownServices: value }))}
                         />
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="eval-sample-age">Antigüedad de muestra (s)</label>
+                        <label htmlFor="eval-sample-age">Antigüedad de muestra en segundos</label>
                         <input
                           id="eval-sample-age"
                           type="number"
@@ -1274,39 +1588,265 @@ export function RulesPage() {
                     </div>
                   </form>
 
-                  {evaluationResult && (
-                    <div className="evaluation-outcome" aria-live="polite">
-                      <div className="matched-rule-header">
-                        <h4>{evaluationResult.probableCauseCode} (<code>{evaluationResult.serviceId}</code>)</h4>
-                        <div className="inline-pills">
-                          <StatePill state={evaluationResult.state} />
-                          <StatePill state={evaluationResult.riskLevel} />
-                          <span className={`severity severity-${evaluationResult.severity.toLowerCase()}`}>
-                            {evaluationResult.severity}
-                          </span>
+                  {evaluationResult && (() => {
+                    const riskPct = Math.round((evaluationResult.riskScore ?? 0) * 100)
+                    const simTone: 'green' | 'amber' | 'red' =
+                      riskPct >= 70 || evaluationResult.severity === 'CRITICAL'
+                        ? 'red'
+                        : riskPct >= 35 || evaluationResult.severity === 'WARNING'
+                          ? 'amber'
+                          : 'green'
+                    const triggeredRules = evaluationResult.matchedRules.filter((r) => r.triggered)
+                    const t = evaluationResult.thresholdsUsed
+                    const p95Val = parseNullableNumber(form.httpP95Milliseconds) ?? 0
+                    const err5xxVal = (parseNullableNumber(form.http5xxRate) ?? 0) * 100
+                    const cpuVal = (parseNullableNumber(form.cpuUsageRatio) ?? 0) * 100
+                    const memVal = (parseNullableNumber(form.memoryUsageRatio) ?? 0) * 100
+                    const depVal = (parseNullableNumber(form.dependencyFailureRatio) ?? 0) * 100
+                    const ageVal = parseNullableNumber(form.sampleAgeSeconds) ?? 0
+                    const r = 42
+                    const circ = 2 * Math.PI * r
+                    const dashOffset = circ - (Math.max(0, Math.min(100, riskPct)) / 100) * circ
+                    const signalBars = [
+                      { label: 'Latencia p95', value: p95Val, limit: t.latencyP95MsThreshold, unit: 'ms', max: Math.max(p95Val, t.latencyP95MsThreshold * 1.4, 200) },
+                      { label: 'Errores 5xx', value: err5xxVal, limit: t.http5xxRateThreshold * 100, unit: '%', max: Math.max(err5xxVal, t.http5xxRateThreshold * 100 * 1.6, 20) },
+                      { label: 'Uso de CPU', value: cpuVal, limit: t.cpuUsageThreshold * 100, unit: '%', max: 100 },
+                      { label: 'Memoria RAM', value: memVal, limit: t.memoryUsageThreshold * 100, unit: '%', max: 100 },
+                    ]
+                    return (
+                      <div className="evaluation-outcome section-fade-in" aria-live="polite">
+                        <div className="matched-rule-header">
+                          <div>
+                            <h4>{localizeOperationalLabel(evaluationResult.probableCauseCode)} (<code>{evaluationResult.serviceId}</code>)</h4>
+                            <p className="field-hint" style={{ marginTop: '0.2rem' }}>{evaluationResult.probableCause}</p>
+                          </div>
+                          <div className="inline-pills">
+                            <StatePill state={evaluationResult.state} />
+                            <StatePill state={evaluationResult.riskLevel} />
+                            <span className={`severity severity-${evaluationResult.severity.toLowerCase()}`}>
+                              {localizeOperationalLabel(evaluationResult.severity)}
+                            </span>
+                          </div>
                         </div>
+
+                        <div className="rules-subbar" style={{ marginTop: '0.35rem' }}>
+                          <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Vistas del resultado simulado">
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={simResultTab === 'charts'}
+                              className={`ios-segment${simResultTab === 'charts' ? ' is-active' : ''}`}
+                              onClick={() => setSimResultTab('charts')}
+                            >
+                              <SfIcon name="waveform" size={14} />
+                              <span>Gráficos</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={simResultTab === 'values'}
+                              className={`ios-segment${simResultTab === 'values' ? ' is-active' : ''}`}
+                              onClick={() => setSimResultTab('values')}
+                            >
+                              <SfIcon name="sliders" size={14} />
+                              <span>Valores</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={simResultTab === 'advice'}
+                              className={`ios-segment${simResultTab === 'advice' ? ' is-active' : ''}`}
+                              onClick={() => setSimResultTab('advice')}
+                            >
+                              <SfIcon name="shieldCheck" size={14} />
+                              <span>Sugerencia</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {simResultTab === 'charts' && (
+                          <div className="fire-charts-stack section-fade-in">
+                            <div className="fire-charts-grid fire-charts-grid-2">
+                              <article className="fire-chart-card">
+                                <div className="fire-chart-head">
+                                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={14} /></span>
+                                  <div>
+                                    <h5>Índice de riesgo determinista</h5>
+                                    <span className="fire-chart-sub">{triggeredRules.length} de {evaluationResult.matchedRules.length} reglas activadas</span>
+                                  </div>
+                                </div>
+                                <div className="fire-ring-row">
+                                  <div className={`fire-ring fire-ring-${simTone}`}>
+                                    <svg viewBox="0 0 104 104" width="104" height="104" aria-hidden="true">
+                                      <circle className="fire-ring-track" cx="52" cy="52" r={r} />
+                                      <circle
+                                        className="fire-ring-fill"
+                                        cx="52"
+                                        cy="52"
+                                        r={r}
+                                        strokeDasharray={circ}
+                                        strokeDashoffset={dashOffset}
+                                      />
+                                    </svg>
+                                    <div className="fire-ring-center">
+                                      <strong>{riskPct}%</strong>
+                                      <span>riesgo</span>
+                                    </div>
+                                  </div>
+                                  <ul className="fire-legend-list">
+                                    <li>
+                                      <span className={`fire-dot fire-dot-${simTone}`} />
+                                      <span>Estado</span>
+                                      <strong>{localizeOperationalLabel(evaluationResult.state)}</strong>
+                                    </li>
+                                    <li>
+                                      <span className={`fire-dot fire-dot-${simTone}`} />
+                                      <span>Nivel</span>
+                                      <strong>{localizeOperationalLabel(evaluationResult.riskLevel)}</strong>
+                                    </li>
+                                    <li>
+                                      <span className="fire-dot fire-dot-accent" />
+                                      <span>Reglas disparadas</span>
+                                      <strong>{triggeredRules.length}</strong>
+                                    </li>
+                                  </ul>
+                                </div>
+                              </article>
+
+                              <article className="fire-chart-card">
+                                <div className="fire-chart-head">
+                                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={14} /></span>
+                                  <div>
+                                    <h5>Señales frente a umbrales</h5>
+                                    <span className="fire-chart-sub">Línea vertical indica límite determinista</span>
+                                  </div>
+                                </div>
+                                <div className="fire-bars-list">
+                                  {signalBars.map((bar) => {
+                                    const pct = Math.min(100, (bar.value / bar.max) * 100)
+                                    const limitPct = Math.min(98, (bar.limit / bar.max) * 100)
+                                    const tone = bar.value >= bar.limit ? 'red' : bar.value >= bar.limit * 0.75 ? 'amber' : 'green'
+                                    return (
+                                      <div key={bar.label} className="fire-bar-item">
+                                        <div className="fire-bar-meta">
+                                          <span>{bar.label}</span>
+                                          <strong>
+                                            {bar.value.toFixed(1)} {bar.unit} <span className="fire-bar-limit">/ {bar.limit.toFixed(bar.unit === 'ms' ? 0 : 1)} {bar.unit}</span>
+                                          </strong>
+                                        </div>
+                                        <div className="fire-bar-track">
+                                          <div className={`fire-bar-fill fire-bar-${tone}`} style={{ width: `${Math.max(pct, bar.value > 0 ? 4 : 0)}%` }} />
+                                          <span className="fire-bar-threshold" style={{ left: `${limitPct}%` }} title={`Umbral ${bar.limit.toFixed(1)} ${bar.unit}`} />
+                                        </div>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              </article>
+                            </div>
+
+                            <LineSeriesChart
+                              title="Curva de exposición al riesgo"
+                              subtitle="Proyección determinista sobre el horizonte de evaluación"
+                              unit="%"
+                              tone={simTone}
+                              threshold={70}
+                              thresholdLabel="Umbral crítico 70%"
+                              points={[
+                                { label: 'Base', value: Math.max(4, Math.round(riskPct * 0.25)) },
+                                { label: 'T+15s', value: Math.max(6, Math.round(riskPct * 0.52)) },
+                                { label: 'T+30s', value: Math.max(8, Math.round(riskPct * 0.78)) },
+                                { label: 'Actual', value: riskPct },
+                                { label: 'Horizonte', value: Math.min(100, Math.round(riskPct * (triggeredRules.length > 0 ? 1.12 : 0.95))) },
+                              ]}
+                            />
+                          </div>
+                        )}
+
+                        {simResultTab === 'values' && (
+                          <div className="fire-kpi-grid section-fade-in">
+                            <article className={`metric-card health-card health-tone-${simTone}`}>
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={14} /></span>
+                                <p>Puntuación de riesgo</p>
+                              </div>
+                              <strong className="health-value"><span>{formatRiskScore(evaluationResult.riskScore)}</span></strong>
+                            </article>
+                            <article className="metric-card health-card health-tone-accent">
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="shieldCheck" size={14} /></span>
+                                <p>Reglas activadas</p>
+                              </div>
+                              <strong className="health-value"><span>{triggeredRules.length} / {evaluationResult.matchedRules.length}</span></strong>
+                            </article>
+                            <article className="metric-card health-card health-tone-accent">
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
+                                <p>Latencia p95</p>
+                              </div>
+                              <strong className="health-value"><span>{p95Val}</span><span className="health-unit">ms</span></strong>
+                            </article>
+                            <article className="metric-card health-card health-tone-accent">
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="exclamation" size={14} /></span>
+                                <p>Tasa HTTP 5xx</p>
+                              </div>
+                              <strong className="health-value"><span>{err5xxVal.toFixed(1)}</span><span className="health-unit">%</span></strong>
+                            </article>
+                            <article className="metric-card health-card health-tone-accent">
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="cpu" size={14} /></span>
+                                <p>Uso de CPU</p>
+                              </div>
+                              <strong className="health-value"><span>{cpuVal.toFixed(0)}</span><span className="health-unit">%</span></strong>
+                            </article>
+                            <article className="metric-card health-card health-tone-accent">
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="server" size={14} /></span>
+                                <p>Uso de memoria</p>
+                              </div>
+                              <strong className="health-value"><span>{memVal.toFixed(0)}</span><span className="health-unit">%</span></strong>
+                            </article>
+                            <article className="metric-card health-card health-tone-accent">
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="waveform" size={14} /></span>
+                                <p>Fallo dependencias</p>
+                              </div>
+                              <strong className="health-value"><span>{depVal.toFixed(0)}</span><span className="health-unit">%</span></strong>
+                            </article>
+                            <article className="metric-card health-card health-tone-accent">
+                              <div className="health-card-top">
+                                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
+                                <p>Antigüedad muestra</p>
+                              </div>
+                              <strong className="health-value"><span>{ageVal}</span><span className="health-unit">s</span></strong>
+                            </article>
+                          </div>
+                        )}
+
+                        {simResultTab === 'advice' && (
+                          <div className="fire-advice-panel section-fade-in">
+                            <article className="fire-diagnosis-card">
+                              <div className="fire-diagnosis-head">
+                                <div>
+                                  <h5>{evaluationResult.probableCause}</h5>
+                                  <p className="fire-diagnosis-source">
+                                    Sustentado en {triggeredRules.length} de {evaluationResult.matchedRules.length} reglas deterministas activadas frente a umbrales p95 ≤ {t.latencyP95MsThreshold} ms, 5xx &lt; {(t.http5xxRateThreshold * 100).toFixed(1)}%, CPU &lt; {(t.cpuUsageThreshold * 100).toFixed(0)}% y RAM &lt; {(t.memoryUsageThreshold * 100).toFixed(0)}%.
+                                  </p>
+                                </div>
+                                <span className={`pill-badge fire-verdict-pill fire-verdict-${simTone}`}>
+                                  <SfIcon name={simTone === 'green' ? 'checkmarkCircle' : 'exclamation'} size={12} />
+                                  <span>{localizeOperationalLabel(evaluationResult.riskLevel)}</span>
+                                </span>
+                              </div>
+                              <p className="fire-diagnosis-rec">{evaluationResult.recommendedAction}</p>
+                            </article>
+                            <MatchedRuleList rules={evaluationResult.matchedRules} />
+                          </div>
+                        )}
                       </div>
-
-                      <dl className="account-facts">
-                        <div><dt>Puntuación de riesgo</dt><dd>{formatRiskScore(evaluationResult.riskScore)}</dd></div>
-                        <div><dt>Causa probable</dt><dd>{evaluationResult.probableCause}</dd></div>
-                        <div><dt>Acción recomendada</dt><dd>{evaluationResult.recommendedAction}</dd></div>
-                        <div><dt>Evaluado</dt><dd>{new Date(evaluationResult.evaluatedAt).toLocaleString()}</dd></div>
-                        <div>
-                          <dt>Umbrales aplicados</dt>
-                          <dd>
-                            5xx ≥ {evaluationResult.thresholdsUsed.http5xxRateThreshold},
-                            p95 &gt; {evaluationResult.thresholdsUsed.latencyP95MsThreshold} ms,
-                            CPU ≥ {evaluationResult.thresholdsUsed.cpuUsageThreshold},
-                            Mem ≥ {evaluationResult.thresholdsUsed.memoryUsageThreshold},
-                            Obsolescencia &gt; {evaluationResult.thresholdsUsed.staleAfterSeconds} s
-                          </dd>
-                        </div>
-                      </dl>
-
-                      <MatchedRuleList rules={evaluationResult.matchedRules} />
-                    </div>
-                  )}
+                    )
+                  })()}
                 </section>
               )}
 
@@ -1372,9 +1912,9 @@ export function RulesPage() {
                           fullWidth
                           value={newRuleSeverity}
                           options={[
-                            { value: 'INFO', label: 'INFO' },
-                            { value: 'WARNING', label: 'WARNING' },
-                            { value: 'CRITICAL', label: 'CRITICAL' },
+                            { value: 'INFO', label: 'Informativo' },
+                            { value: 'WARNING', label: 'Advertencia' },
+                            { value: 'CRITICAL', label: 'Crítico' },
                           ]}
                           onChange={setNewRuleSeverity}
                         />

@@ -60,7 +60,7 @@ use crate::features::{
             exporter::{PrometheusMetrics, observe_request, router as prometheus_exporter_router},
             prometheus::PrometheusEndpoint,
         },
-        presentation::router as observability_router,
+        presentation::router_with_pool as observability_router,
     },
     rules::{
         domain::RuleThresholds,
@@ -299,13 +299,26 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .merge(prometheus_exporter_router(runtime_metrics.clone()))
             .merge(health_router(pool.clone()))
             .nest("/api/v1/auth", auth_router(auth_state.clone()))
+            .merge(super::avatar_files::public_router())
+            .merge(
+                super::avatar_files::protected_router().route_layer(
+                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+                ),
+            )
+            .merge(
+                super::fire_tests::protected_router().route_layer(
+                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+                ),
+            )
             .merge(protected_incidents)
             .merge(protected_recovery)
             .merge(protected_rules)
             .merge(protected_applications)
-            .merge(observability_router(telemetry_source.clone()).route_layer(
-                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-            ))
+            .merge(
+                observability_router(telemetry_source.clone(), pool.clone()).route_layer(
+                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+                ),
+            )
             .merge(websocket_router(IncidentWebSocketState::new(
                 Arc::new(ticket_grants),
                 origins.clone(),

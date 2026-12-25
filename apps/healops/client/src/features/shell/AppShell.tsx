@@ -201,9 +201,14 @@ function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
 export function AppShell() {
   const { session, signOut } = useAuth()
   const { profile } = useUserProfile(session?.userId)
+  const [asideAvatarBroken, setAsideAvatarBroken] = useState(false)
   const displayName = getDisplayFirstName(profile, session?.username)
   const fullName = [profile.firstNames, profile.lastNames].filter(Boolean).join(' ')
   const frameRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setAsideAvatarBroken(false)
+  }, [profile.avatarUrl])
 
   useEffect(() => {
     if (!frameRef.current) return
@@ -251,14 +256,23 @@ export function AppShell() {
                 <NavLink
                   to="/profile"
                   className={({ isActive }) => `aside-profile-link${isActive ? ' nav-active' : ''}`}
-                  title={`${fullName || displayName} (${session.role === 'ADMIN' ? 'Admin' : 'Operador'})`}
+                  title={`${fullName || displayName} (${session.role === 'ADMIN' ? 'Administrador' : 'Operador'})`}
                 >
                   <span className="aside-profile-avatar" aria-hidden="true">
-                    <SfIcon name="personCircle" size={24} />
+                    {profile.avatarUrl && !asideAvatarBroken ? (
+                      <img
+                        src={profile.avatarUrl}
+                        alt=""
+                        className="aside-avatar-img"
+                        onError={() => setAsideAvatarBroken(true)}
+                      />
+                    ) : (
+                      <SfIcon name="personCircle" size={24} />
+                    )}
                   </span>
                   <span className="aside-profile-text">
                     <strong className="aside-profile-name">{displayName}</strong>
-                    <small className="aside-profile-role">{session.role === 'ADMIN' ? 'Admin' : 'Operador'}</small>
+                    <small className="aside-profile-role">{session.role === 'ADMIN' ? 'Administrador' : 'Operador'}</small>
                   </span>
                 </NavLink>
                 <button

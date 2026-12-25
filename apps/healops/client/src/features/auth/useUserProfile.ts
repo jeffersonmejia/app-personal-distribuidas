@@ -5,6 +5,7 @@ export interface UserProfile {
   lastNames: string
   email: string
   phone: string
+  avatarUrl: string
 }
 
 const PROFILE_EVENT = 'srap:profile-updated'
@@ -13,6 +14,7 @@ const DEFAULT_PROFILE: UserProfile = {
   lastNames: '',
   email: '',
   phone: '',
+  avatarUrl: '',
 }
 
 function storageKey(userId: string): string {
@@ -32,6 +34,7 @@ export function readUserProfile(userId?: string | null): UserProfile {
       lastNames: typeof parsed.lastNames === 'string' ? parsed.lastNames : '',
       email: typeof parsed.email === 'string' ? parsed.email : '',
       phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+      avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : '',
     }
   } catch {
     return DEFAULT_PROFILE
@@ -45,6 +48,7 @@ export function saveUserProfile(userId: string, profile: Partial<UserProfile>): 
     lastNames: (profile.lastNames ?? existing.lastNames).trim(),
     email: (profile.email ?? existing.email).trim(),
     phone: (profile.phone ?? existing.phone).trim(),
+    avatarUrl: (profile.avatarUrl ?? existing.avatarUrl).trim(),
   }
   try {
     window.localStorage.setItem(storageKey(userId), JSON.stringify(normalized))

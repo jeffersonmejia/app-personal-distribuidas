@@ -78,6 +78,11 @@ const MIGRATIONS: &[Migration] = &[
         script: "V13__custom_rules.sql",
         sql: include_str!("../../migrations/V13__custom_rules.sql"),
     },
+    Migration {
+        version: 14,
+        script: "V14__service_recovery_log.sql",
+        sql: include_str!("../../migrations/V14__service_recovery_log.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

@@ -204,7 +204,11 @@ function ApplicationEditorForm({
   const [editingServiceIndex, setEditingServiceIndex] = useState<number | null>(null)
   const [serviceForm, setServiceForm] = useState<ServiceRowDraft>(emptyServiceRow)
   const [serviceFormOpen, setServiceFormOpen] = useState(() => initialDraft.services.length === 0)
+  const [serviceEditorTab, setServiceEditorTab] = useState<'connection' | 'thresholds'>('connection')
   const [serviceFormError, setServiceFormError] = useState<string | null>(null)
+  const [customIntervalMode, setCustomIntervalMode] = useState(
+    () => !['3', '60', '300', '900'].includes(initialDraft.scrapeIntervalSeconds),
+  )
 
   const updateDraft = (updater: (current: ApplicationFormDraft) => ApplicationFormDraft) => {
     setAppDraft(updater)
@@ -222,6 +226,7 @@ function ApplicationEditorForm({
   const openNewServiceForm = () => {
     setEditingServiceIndex(null)
     setServiceForm(emptyServiceRow())
+    setServiceEditorTab('connection')
     setServiceFormError(null)
     setServiceFormOpen(true)
   }
@@ -231,6 +236,7 @@ function ApplicationEditorForm({
     if (!target) return
     setEditingServiceIndex(index)
     setServiceForm({ ...target })
+    setServiceEditorTab('connection')
     setServiceFormError(null)
     setServiceFormOpen(true)
   }
@@ -400,19 +406,49 @@ function ApplicationEditorForm({
             </div>
 
             <div className="form-field">
-              <label htmlFor="app-scrape-interval">Intervalo (s)</label>
-              <input
+              <label htmlFor="app-scrape-interval">Frecuencia de consulta</label>
+              <IosSelect
                 id="app-scrape-interval"
-                type="number"
-                min="1"
-                max="3600"
-                required
+                ariaLabel="Frecuencia de consulta"
+                icon="clock"
+                fullWidth
                 disabled={!isAdmin}
-                value={appDraft.scrapeIntervalSeconds}
-                onChange={(event) => updateDraft((current) => ({ ...current, scrapeIntervalSeconds: event.target.value }))}
+                value={customIntervalMode ? '__custom__' : appDraft.scrapeIntervalSeconds}
+                options={[
+                  { value: '3', label: 'Cada 3 s' },
+                  { value: '60', label: 'Cada 1 min' },
+                  { value: '300', label: 'Cada 5 min' },
+                  { value: '900', label: 'Cada 15 min' },
+                  { value: '__custom__', label: 'Personalizado' },
+                ]}
+                onChange={(val) => {
+                  if (val === '__custom__') {
+                    setCustomIntervalMode(true)
+                  } else {
+                    setCustomIntervalMode(false)
+                    updateDraft((current) => ({ ...current, scrapeIntervalSeconds: val }))
+                  }
+                }}
               />
-              <small className="field-hint">Frecuencia global (1–3600 s).</small>
+              <small className="field-hint">Sincronizado con el selector global de refresco.</small>
             </div>
+
+            {customIntervalMode && (
+              <div className="form-field">
+                <label htmlFor="app-scrape-interval-custom">Intervalo personalizado (s)</label>
+                <input
+                  id="app-scrape-interval-custom"
+                  type="number"
+                  min="1"
+                  max="3600"
+                  required
+                  disabled={!isAdmin}
+                  value={appDraft.scrapeIntervalSeconds}
+                  onChange={(event) => updateDraft((current) => ({ ...current, scrapeIntervalSeconds: event.target.value }))}
+                />
+                <small className="field-hint">Permitido: 1 s a 3600 s (máx. 1 h).</small>
+              </div>
+            )}
 
             <div className="form-field">
               <label htmlFor="app-description">Descripción</label>
@@ -466,100 +502,131 @@ function ApplicationEditorForm({
 
       {activeSection === 'thresholds' && (
         <div className="settings-section-panel">
-          <div className="form-grid">
-            <div className="form-field">
-              <label htmlFor="thresh-5xx">HTTP 5xx (0-1)</label>
-              <input
-                id="thresh-5xx"
-                type="number"
-                step="0.001"
-                min="0"
-                max="1"
-                required
-                disabled={!isAdmin}
-                value={appDraft.thresholds.http5xxRateThreshold}
-                onChange={(event) => updateDraft((current) => ({
-                  ...current,
-                  thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
-                }))}
-              />
-              <small className="field-hint">Alerta &gt; <strong>{formatRatioPercent(appDraft.thresholds.http5xxRateThreshold)}</strong>.</small>
-            </div>
+          <div className="settings-liquid-grid">
+            <article className="fire-diagnosis-card">
+              <div className="fire-chart-head">
+                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={14} /></span>
+                <div>
+                  <h5>Rendimiento y errores</h5>
+                  <span className="fire-chart-sub">Límites deterministas de respuesta HTTP</span>
+                </div>
+              </div>
+              <div className="form-grid settings-card-grid">
+                <div className="form-field">
+                  <label htmlFor="thresh-p95">Latencia p95 (ms)</label>
+                  <input
+                    id="thresh-p95"
+                    type="number"
+                    step="1"
+                    min="1"
+                    required
+                    disabled={!isAdmin}
+                    value={appDraft.thresholds.latencyP95MsThreshold}
+                    onChange={(event) => updateDraft((current) => ({
+                      ...current,
+                      thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
+                    }))}
+                  />
+                  <small className="field-hint">Degradado &gt; <strong>{appDraft.thresholds.latencyP95MsThreshold || '0'} ms</strong>.</small>
+                </div>
 
-            <div className="form-field">
-              <label htmlFor="thresh-p95">Latencia p95 (ms)</label>
-              <input
-                id="thresh-p95"
-                type="number"
-                step="1"
-                min="1"
-                required
-                disabled={!isAdmin}
-                value={appDraft.thresholds.latencyP95MsThreshold}
-                onChange={(event) => updateDraft((current) => ({
-                  ...current,
-                  thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
-                }))}
-              />
-              <small className="field-hint">Degradado &gt; <strong>{appDraft.thresholds.latencyP95MsThreshold || '0'} ms</strong>.</small>
-            </div>
+                <div className="form-field">
+                  <label htmlFor="thresh-5xx">HTTP 5xx (0-1)</label>
+                  <input
+                    id="thresh-5xx"
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    max="1"
+                    required
+                    disabled={!isAdmin}
+                    value={appDraft.thresholds.http5xxRateThreshold}
+                    onChange={(event) => updateDraft((current) => ({
+                      ...current,
+                      thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
+                    }))}
+                  />
+                  <small className="field-hint">Alerta &gt; <strong>{formatRatioPercent(appDraft.thresholds.http5xxRateThreshold)}</strong>.</small>
+                </div>
+              </div>
+            </article>
 
-            <div className="form-field">
-              <label htmlFor="thresh-cpu">CPU (0-1)</label>
-              <input
-                id="thresh-cpu"
-                type="number"
-                step="0.01"
-                min="0"
-                max="1"
-                required
-                disabled={!isAdmin}
-                value={appDraft.thresholds.cpuUsageThreshold}
-                onChange={(event) => updateDraft((current) => ({
-                  ...current,
-                  thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
-                }))}
-              />
-              <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.cpuUsageThreshold)}</strong>.</small>
-            </div>
+            <article className="fire-diagnosis-card">
+              <div className="fire-chart-head">
+                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="cpu" size={14} /></span>
+                <div>
+                  <h5>Recursos de cómputo</h5>
+                  <span className="fire-chart-sub">Umbrales de saturación en CPU y memoria</span>
+                </div>
+              </div>
+              <div className="form-grid settings-card-grid">
+                <div className="form-field">
+                  <label htmlFor="thresh-cpu">CPU (0-1)</label>
+                  <input
+                    id="thresh-cpu"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    required
+                    disabled={!isAdmin}
+                    value={appDraft.thresholds.cpuUsageThreshold}
+                    onChange={(event) => updateDraft((current) => ({
+                      ...current,
+                      thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
+                    }))}
+                  />
+                  <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.cpuUsageThreshold)}</strong>.</small>
+                </div>
 
-            <div className="form-field">
-              <label htmlFor="thresh-memory">Memoria (0-1)</label>
-              <input
-                id="thresh-memory"
-                type="number"
-                step="0.01"
-                min="0"
-                max="1"
-                required
-                disabled={!isAdmin}
-                value={appDraft.thresholds.memoryUsageThreshold}
-                onChange={(event) => updateDraft((current) => ({
-                  ...current,
-                  thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
-                }))}
-              />
-              <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.memoryUsageThreshold)}</strong>.</small>
-            </div>
+                <div className="form-field">
+                  <label htmlFor="thresh-memory">Memoria (0-1)</label>
+                  <input
+                    id="thresh-memory"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    required
+                    disabled={!isAdmin}
+                    value={appDraft.thresholds.memoryUsageThreshold}
+                    onChange={(event) => updateDraft((current) => ({
+                      ...current,
+                      thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
+                    }))}
+                  />
+                  <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.memoryUsageThreshold)}</strong>.</small>
+                </div>
+              </div>
+            </article>
 
-            <div className="form-field">
-              <label htmlFor="thresh-stale">Obsolescencia (s)</label>
-              <input
-                id="thresh-stale"
-                type="number"
-                step="1"
-                min="1"
-                max="300"
-                required
-                disabled={!isAdmin}
-                value={appDraft.thresholds.staleAfterSeconds}
-                onChange={(event) => updateDraft((current) => ({
-                  ...current,
-                  thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
-                }))}
-              />
-              <small className="field-hint">Sin muestras nuevas durante más de <strong>{appDraft.thresholds.staleAfterSeconds || '0'} s</strong> se marca telemetría obsoleta.</small>
-            </div>
+            <article className="fire-diagnosis-card">
+              <div className="fire-chart-head">
+                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
+                <div>
+                  <h5>Telemetría y obsolescencia</h5>
+                  <span className="fire-chart-sub">Vigencia máxima de muestras recibidas</span>
+                </div>
+              </div>
+              <div className="form-field">
+                <label htmlFor="thresh-stale">Obsolescencia (s)</label>
+                <input
+                  id="thresh-stale"
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="300"
+                  required
+                  disabled={!isAdmin}
+                  value={appDraft.thresholds.staleAfterSeconds}
+                  onChange={(event) => updateDraft((current) => ({
+                    ...current,
+                    thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
+                  }))}
+                />
+                <small className="field-hint">Sin muestras nuevas durante más de <strong>{appDraft.thresholds.staleAfterSeconds || '0'} s</strong> se marca telemetría obsoleta.</small>
+              </div>
+            </article>
           </div>
         </div>
       )}
@@ -669,9 +736,12 @@ function ApplicationEditorForm({
           )}
 
           {isAdmin && serviceFormOpen && (
-            <div className="settings-subcard">
+            <div className="settings-subcard fire-diagnosis-card">
               <div className="matched-rule-header">
-                <h4>{editingServiceIndex === null ? 'Nuevo servicio' : `Editando servicio: ${serviceForm.displayName || serviceForm.serviceKey}`}</h4>
+                <div>
+                  <h4>{editingServiceIndex === null ? 'Nuevo servicio' : `Configuración de ${serviceForm.displayName || serviceForm.serviceKey}`}</h4>
+                  <p className="fire-diagnosis-source">Gestiona conexión, rutas de telemetría y umbrales deterministas desde aquí.</p>
+                </div>
                 <button
                   type="button"
                   className="button button-quiet"
@@ -681,91 +751,209 @@ function ApplicationEditorForm({
                     setServiceFormError(null)
                   }}
                 >
-                  Cerrar formulario
+                  Cerrar
                 </button>
               </div>
 
-              <div className="form-grid">
-                <div className="form-field">
-                  <label htmlFor="svc-key">Clave de servicio</label>
-                  <input
-                    id="svc-key"
-                    type="text"
-                    placeholder="microservices-auth"
-                    value={serviceForm.serviceKey}
-                    onChange={(event) => setServiceForm((current) => ({ ...current, serviceKey: event.target.value }))}
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="svc-name">Nombre visible</label>
-                  <input
-                    id="svc-name"
-                    type="text"
-                    placeholder="Auth"
-                    value={serviceForm.displayName}
-                    onChange={(event) => setServiceForm((current) => ({ ...current, displayName: event.target.value }))}
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="svc-kind">Tipo</label>
-                  <select
-                    id="svc-kind"
-                    value={serviceForm.kind}
-                    onChange={(event) => setServiceForm((current) => ({
-                      ...current,
-                      kind: event.target.value as SupervisedServiceKind,
-                    }))}
+              <div className="fire-advice-subnav">
+                <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Subsecciones del servicio">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={serviceEditorTab === 'connection'}
+                    className={`ios-segment${serviceEditorTab === 'connection' ? ' is-active' : ''}`}
+                    onClick={() => setServiceEditorTab('connection')}
                   >
-                    <option value="SERVICE">SERVICE</option>
-                    <option value="APPLICATION">APPLICATION</option>
-                    <option value="DATABASE">DATABASE</option>
-                  </select>
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="svc-url">URL base</label>
-                  <input
-                    id="svc-url"
-                    type="url"
-                    placeholder="http://127.0.0.1:18084"
-                    value={serviceForm.baseUrl}
-                    onChange={(event) => setServiceForm((current) => ({ ...current, baseUrl: event.target.value }))}
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="svc-health">Ruta de salud</label>
-                  <input
-                    id="svc-health"
-                    type="text"
-                    value={serviceForm.healthPath}
-                    onChange={(event) => setServiceForm((current) => ({ ...current, healthPath: event.target.value }))}
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="svc-metrics">Ruta de métricas</label>
-                  <input
-                    id="svc-metrics"
-                    type="text"
-                    value={serviceForm.metricsPath}
-                    onChange={(event) => setServiceForm((current) => ({ ...current, metricsPath: event.target.value }))}
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="svc-deps">Depende de (claves por coma)</label>
-                  <input
-                    id="svc-deps"
-                    type="text"
-                    placeholder="microservices-products"
-                    value={serviceForm.dependsOnText}
-                    onChange={(event) => setServiceForm((current) => ({ ...current, dependsOnText: event.target.value }))}
-                  />
+                    <SfIcon name="server" size={13} />
+                    <span>Conexión y rutas</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={serviceEditorTab === 'thresholds'}
+                    className={`ios-segment${serviceEditorTab === 'thresholds' ? ' is-active' : ''}`}
+                    onClick={() => setServiceEditorTab('thresholds')}
+                  >
+                    <SfIcon name="sliders" size={13} />
+                    <span>Umbrales</span>
+                  </button>
                 </div>
               </div>
+
+              {serviceEditorTab === 'connection' && (
+                <div className="form-grid section-fade-in">
+                  <div className="form-field">
+                    <label htmlFor="svc-key">Clave de servicio</label>
+                    <input
+                      id="svc-key"
+                      type="text"
+                      placeholder="microservices-auth"
+                      value={serviceForm.serviceKey}
+                      onChange={(event) => setServiceForm((current) => ({ ...current, serviceKey: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="svc-name">Nombre visible</label>
+                    <input
+                      id="svc-name"
+                      type="text"
+                      placeholder="Auth"
+                      value={serviceForm.displayName}
+                      onChange={(event) => setServiceForm((current) => ({ ...current, displayName: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="svc-kind">Tipo</label>
+                    <IosSelect
+                      id="svc-kind"
+                      ariaLabel="Tipo de servicio"
+                      icon="server"
+                      fullWidth
+                      value={serviceForm.kind}
+                      options={[
+                        { value: 'SERVICE' as const, label: 'Microservicio' },
+                        { value: 'APPLICATION' as const, label: 'Aplicación' },
+                        { value: 'DATABASE' as const, label: 'Base de datos' },
+                      ]}
+                      onChange={(value) => setServiceForm((current) => ({ ...current, kind: value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="svc-url">URL base</label>
+                    <input
+                      id="svc-url"
+                      type="url"
+                      placeholder="http://127.0.0.1:18084"
+                      value={serviceForm.baseUrl}
+                      onChange={(event) => setServiceForm((current) => ({ ...current, baseUrl: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="svc-health">Ruta de salud</label>
+                    <input
+                      id="svc-health"
+                      type="text"
+                      value={serviceForm.healthPath}
+                      onChange={(event) => setServiceForm((current) => ({ ...current, healthPath: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="svc-metrics">Ruta de métricas</label>
+                    <input
+                      id="svc-metrics"
+                      type="text"
+                      value={serviceForm.metricsPath}
+                      onChange={(event) => setServiceForm((current) => ({ ...current, metricsPath: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="svc-deps">Depende de (claves por coma)</label>
+                    <input
+                      id="svc-deps"
+                      type="text"
+                      placeholder="microservices-products"
+                      value={serviceForm.dependsOnText}
+                      onChange={(event) => setServiceForm((current) => ({ ...current, dependsOnText: event.target.value }))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {serviceEditorTab === 'thresholds' && (
+                <div className="settings-liquid-grid settings-liquid-grid-2 section-fade-in">
+                  <div className="fire-resource-cell settings-threshold-box">
+                    <span>Rendimiento y errores</span>
+                    <div className="form-grid settings-card-grid">
+                      <div className="form-field">
+                        <label htmlFor="svc-thresh-p95">Latencia p95 (ms)</label>
+                        <input
+                          id="svc-thresh-p95"
+                          type="number"
+                          step="1"
+                          min="1"
+                          value={appDraft.thresholds.latencyP95MsThreshold}
+                          onChange={(event) => updateDraft((current) => ({
+                            ...current,
+                            thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
+                          }))}
+                        />
+                      </div>
+                      <div className="form-field">
+                        <label htmlFor="svc-thresh-5xx">HTTP 5xx (0-1)</label>
+                        <input
+                          id="svc-thresh-5xx"
+                          type="number"
+                          step="0.001"
+                          min="0"
+                          max="1"
+                          value={appDraft.thresholds.http5xxRateThreshold}
+                          onChange={(event) => updateDraft((current) => ({
+                            ...current,
+                            thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
+                          }))}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="fire-resource-cell settings-threshold-box">
+                    <span>Recursos y telemetría</span>
+                    <div className="form-grid settings-card-grid">
+                      <div className="form-field">
+                        <label htmlFor="svc-thresh-cpu">CPU (0-1)</label>
+                        <input
+                          id="svc-thresh-cpu"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="1"
+                          value={appDraft.thresholds.cpuUsageThreshold}
+                          onChange={(event) => updateDraft((current) => ({
+                            ...current,
+                            thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
+                          }))}
+                        />
+                      </div>
+                      <div className="form-field">
+                        <label htmlFor="svc-thresh-mem">Memoria (0-1)</label>
+                        <input
+                          id="svc-thresh-mem"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="1"
+                          value={appDraft.thresholds.memoryUsageThreshold}
+                          onChange={(event) => updateDraft((current) => ({
+                            ...current,
+                            thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
+                          }))}
+                        />
+                      </div>
+                      <div className="form-field">
+                        <label htmlFor="svc-thresh-stale">Obsolescencia (s)</label>
+                        <input
+                          id="svc-thresh-stale"
+                          type="number"
+                          step="1"
+                          min="1"
+                          max="300"
+                          value={appDraft.thresholds.staleAfterSeconds}
+                          onChange={(event) => updateDraft((current) => ({
+                            ...current,
+                            thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
+                          }))}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {serviceFormError && <p className="field-error" role="alert">{serviceFormError}</p>}
 
@@ -792,67 +980,98 @@ function ApplicationEditorForm({
 
       <div className="settings-form-footer">
         <div className="inline-actions">
-          {activeSection === 'general' && (
-            <button type="button" className="button button-quiet" onClick={() => onSectionChange('thresholds')}>
-              Siguiente: 2. Umbrales →
-            </button>
+          {creatingApp && (
+            <span className="pill-badge">
+              Paso {activeSection === 'general' ? '1' : activeSection === 'thresholds' ? '2' : '3'} de 3
+            </span>
           )}
           {activeSection === 'thresholds' && (
-            <>
-              <button type="button" className="button button-quiet" onClick={() => onSectionChange('general')}>
-                ← 1. General
-              </button>
-              <button type="button" className="button button-quiet" onClick={() => onSectionChange('services')}>
-                Siguiente: 3. Servicios ({appDraft.services.length}) →
-              </button>
-            </>
+            <button type="button" className="button button-secondary" onClick={() => onSectionChange('general')}>
+              Anterior
+            </button>
           )}
           {activeSection === 'services' && (
-            <button type="button" className="button button-quiet" onClick={() => onSectionChange('thresholds')}>
-              ← 2. Umbrales
+            <button type="button" className="button button-secondary" onClick={() => onSectionChange('thresholds')}>
+              Anterior
+            </button>
+          )}
+          {!creatingApp && activeSection === 'general' && (
+            <button type="button" className="button button-secondary" onClick={() => onSectionChange('thresholds')}>
+              Siguiente
+            </button>
+          )}
+          {!creatingApp && activeSection === 'thresholds' && (
+            <button type="button" className="button button-secondary" onClick={() => onSectionChange('services')}>
+              Siguiente
             </button>
           )}
         </div>
 
         {isAdmin && (
           <div className="inline-actions">
-            <button type="submit" className="button button-primary" disabled={savingApp}>
-              {savingApp
-                ? 'Guardando…'
-                : creatingApp ? 'Crear aplicación' : 'Guardar cambios'}
-            </button>
-
             {creatingApp ? (
-              <button type="button" className="button button-secondary" onClick={onCancel}>
-                Cancelar
-              </button>
-            ) : !confirmingDeleteApp ? (
-              <button
-                type="button"
-                className="button button-secondary button-danger"
-                disabled={savingApp}
-                onClick={() => setConfirmingDeleteApp(true)}
-              >
-                Eliminar aplicación
-              </button>
-            ) : (
               <>
-                <button
-                  type="button"
-                  className="button button-secondary button-danger"
-                  disabled={savingApp}
-                  onClick={() => void onDelete()}
-                >
-                  Confirmar eliminación
-                </button>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={savingApp}
-                  onClick={() => setConfirmingDeleteApp(false)}
-                >
+                <button type="button" className="button button-secondary" onClick={onCancel}>
                   Cancelar
                 </button>
+                {activeSection === 'general' && (
+                  <button
+                    type="button"
+                    className="button button-primary profile-save-btn"
+                    onClick={() => onSectionChange('thresholds')}
+                  >
+                    Siguiente
+                  </button>
+                )}
+                {activeSection === 'thresholds' && (
+                  <button
+                    type="button"
+                    className="button button-primary profile-save-btn"
+                    onClick={() => onSectionChange('services')}
+                  >
+                    Siguiente
+                  </button>
+                )}
+                {activeSection === 'services' && (
+                  <button type="submit" className="button button-primary profile-save-btn" disabled={savingApp}>
+                    {savingApp ? 'Guardando…' : 'Crear aplicación'}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button type="submit" className="button button-primary profile-save-btn" disabled={savingApp}>
+                  {savingApp ? 'Guardando…' : 'Guardar cambios'}
+                </button>
+                {!confirmingDeleteApp ? (
+                  <button
+                    type="button"
+                    className="button button-secondary button-danger"
+                    disabled={savingApp}
+                    onClick={() => setConfirmingDeleteApp(true)}
+                  >
+                    Eliminar aplicación
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="button button-secondary button-danger"
+                      disabled={savingApp}
+                      onClick={() => void onDelete()}
+                    >
+                      Confirmar eliminación
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={savingApp}
+                      onClick={() => setConfirmingDeleteApp(false)}
+                    >
+                      Cancelar
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>

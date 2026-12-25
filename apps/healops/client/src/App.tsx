@@ -1,9 +1,11 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react'
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ActiveApplicationProvider } from './features/applications/ActiveApplicationContext'
 import { AuthProvider, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
+import { GlobalErrorBoundary, HttpErrorScreen } from './shared/ui/ErrorState'
+import { useDeviceLocation } from './shared/security/useDeviceLocation'
 import { getApiErrorMessage } from './shared/ui/ResourceMessage'
 import { SfIcon } from './shared/ui/SfIcon'
 import { AppShellSkeleton, LoginSkeletonOverlay, SectionSkeleton } from './shared/ui/Skeleton'
@@ -40,6 +42,7 @@ function writeRememberedUsername(username: string | null) {
 
 function LoginScreen({ restoring }: { restoring: boolean }) {
   const { signIn, restoreError } = useAuth()
+  useDeviceLocation(!restoring)
   const [username, setUsername] = useState(() => readRememberedUsername())
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -129,20 +132,51 @@ function LoginScreen({ restoring }: { restoring: boolean }) {
 }
 
 function NotFoundScreen() {
-  return <main className="not-found-screen">
-    <section className="not-found-content" aria-labelledby="not-found-title">
-      <p className="not-found-code">404</p>
-      <h1 id="not-found-title">Página no encontrada</h1>
-      <p>La dirección que abriste no corresponde a una página de SRAP.</p>
-      <Link className="button button-primary" to="/">Volver al inicio</Link>
-    </section>
-  </main>
+  const navigate = useNavigate()
+  return (
+    <HttpErrorScreen
+      family="4xx"
+      title="Contenido no disponible"
+      detail="No encontramos la página que buscabas. Verifica la dirección o vuelve al inicio."
+      primaryLabel="Volver al inicio"
+      onPrimary={() => navigate('/')}
+    />
+  )
+}
+
+function StatusErrorRoute({ code }: { code: '403' | '404' | '500' | '503' }) {
+  const navigate = useNavigate()
+  if (code === '403') {
+    return (
+      <HttpErrorScreen
+        family="4xx"
+        title="No pudimos validar tu acceso"
+        detail="No tienes permisos suficientes para abrir esta vista. Si necesitas acceso, comparte el identificador con un administrador."
+        onPrimary={() => navigate('/')}
+      />
+    )
+  }
+  if (code === '500' || code === '503') {
+    return (
+      <HttpErrorScreen
+        family="5xx"
+        title="Tuvimos un inconveniente temporal"
+        detail="No pudimos completar esta operación en este momento. Inténtalo nuevamente en unos instantes o comparte el identificador con soporte."
+        onPrimary={() => navigate('/')}
+      />
+    )
+  }
+  return <NotFoundScreen />
 }
 
 function AuthenticatedRoutes() {
   const { session, restoring, expectingSession } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  if (normalizedPath === '/error/403') return <StatusErrorRoute code="403" />
+  if (normalizedPath === '/error/404') return <StatusErrorRoute code="404" />
+  if (normalizedPath === '/error/500') return <StatusErrorRoute code="500" />
+  if (normalizedPath === '/error/503') return <StatusErrorRoute code="503" />
   const knownPath = ['/', '/services', '/incidents', '/rules', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
@@ -163,24 +197,26 @@ function AuthenticatedRoutes() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <svg className="liquid-svg-defs" aria-hidden="true" focusable="false">
-        <defs>
-          <filter id="ios-liquid-glass" x="-10%" y="-10%" width="120%" height="120%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.009 0.009" numOctaves="2" seed="7" result="noise" />
-            <feGaussianBlur in="noise" stdDeviation="4" result="smoothNoise" />
-            <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="10" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-          <filter id="ios-liquid-lens" x="-10%" y="-10%" width="120%" height="120%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.007 0.007" numOctaves="2" seed="3" result="lensNoise" />
-            <feGaussianBlur in="lensNoise" stdDeviation="5" result="smoothLens" />
-            <feDisplacementMap in="SourceGraphic" in2="smoothLens" scale="16" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </defs>
-      </svg>
-      <BrowserRouter>
-        <AuthenticatedRoutes />
-      </BrowserRouter>
-    </AuthProvider>
+    <GlobalErrorBoundary>
+      <AuthProvider>
+        <svg className="liquid-svg-defs" aria-hidden="true" focusable="false">
+          <defs>
+            <filter id="ios-liquid-glass" x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.009 0.009" numOctaves="2" seed="7" result="noise" />
+              <feGaussianBlur in="noise" stdDeviation="4" result="smoothNoise" />
+              <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="10" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+            <filter id="ios-liquid-lens" x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.007 0.007" numOctaves="2" seed="3" result="lensNoise" />
+              <feGaussianBlur in="lensNoise" stdDeviation="5" result="smoothLens" />
+              <feDisplacementMap in="SourceGraphic" in2="smoothLens" scale="16" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </defs>
+        </svg>
+        <BrowserRouter>
+          <AuthenticatedRoutes />
+        </BrowserRouter>
+      </AuthProvider>
+    </GlobalErrorBoundary>
   )
 }

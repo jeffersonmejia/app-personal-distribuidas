@@ -1,5 +1,7 @@
 use std::io;
 
+mod avatar_files;
+mod fire_tests;
 mod hybrid_diagnosis;
 pub mod migrations;
 mod nats_bus;

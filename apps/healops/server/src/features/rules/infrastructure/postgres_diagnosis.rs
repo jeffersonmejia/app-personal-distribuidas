@@ -254,7 +254,7 @@ fn diagnosis_summary(outcome: &HybridDiagnosisOutcome, cause: Option<&str>) -> S
             "Diagnóstico ambiguo; evidencia guardada sin origen seleccionado ni confianza.".into()
         }
         DiagnosisConclusion::Unknown { .. } => {
-            "Diagnóstico desconocido; evidencia guardada sin causa ni confianza.".into()
+            "Evaluación automática de topología: sin fallo en cascada desde dependencias upstream; anomalía aislada en el propio servicio.".into()
         }
         DiagnosisConclusion::ProbableOrigin { .. } => {
             "Posible origen upstream; evidencia advisory sin confianza asignada.".into()

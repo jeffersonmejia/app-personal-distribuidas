@@ -1,4 +1,11 @@
-use std::{collections::HashMap, fs, path::PathBuf, process::Command, sync::Arc};
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    process::Command,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use axum::{
     Extension, Json, Router,
@@ -7,7 +14,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use deadpool_postgres::Pool;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::features::{
     auth::domain::{AioPsRole, AuthenticatedUser},
@@ -23,25 +32,71 @@ use crate::features::{
 #[derive(Clone)]
 struct ObservabilityState {
     source: Arc<dyn TelemetrySnapshotSource>,
+    pool: Option<Pool>,
 }
 
 /// Builds the existing AIOps observability endpoints from a telemetry port.
 pub fn router(source: Arc<dyn TelemetrySnapshotSource>) -> Router {
+    build_router(ObservabilityState { source, pool: None })
+}
+
+/// Builds the observability endpoints backed by PostgreSQL for 24h recovery tracking.
+pub fn router_with_pool(source: Arc<dyn TelemetrySnapshotSource>, pool: Pool) -> Router {
+    build_router(ObservabilityState {
+        source,
+        pool: Some(pool),
+    })
+}
+
+fn build_router(state: ObservabilityState) -> Router {
     Router::new()
         .route("/api/v1/observability/overview", get(overview))
         .route("/api/v1/services", get(topology))
         .route("/api/v1/services/runtime-info", get(services_runtime_info))
         .route("/api/v1/services/{service_id}/actions", post(service_action))
-        .with_state(ObservabilityState { source })
+        .with_state(state)
+}
+
+async fn count_recoveries_24h(pool: &Pool) -> Option<u32> {
+    let client = pool.get().await.ok()?;
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let cutoff_ms = now_ms.saturating_sub(86_400_000);
+    let row = client
+        .query_one(
+            "SELECT (
+                (SELECT COUNT(*) FROM aiops.recovery_dispatches
+                 WHERE state IN ('RESTART_ACKNOWLEDGED', 'RECOVERY_VERIFIED')
+                   AND changed_at_ms >= $1)
+                +
+                (SELECT COUNT(*) FROM aiops.service_recovery_log
+                 WHERE action IN ('START', 'RESTART')
+                   AND occurred_at >= NOW() - INTERVAL '24 hours')
+            )::BIGINT",
+            &[&cutoff_ms],
+        )
+        .await
+        .ok()?;
+    let total: i64 = row.get(0);
+    u32::try_from(total.max(0)).ok()
 }
 
 async fn overview(State(state): State<ObservabilityState>) -> Response {
     match state.source.latest_snapshot() {
-        Ok(snapshot) => (
-            StatusCode::OK,
-            Json(OverviewResponse::from(snapshot.overview)),
-        )
-            .into_response(),
+        Ok(mut snapshot) => {
+            if let Some(pool) = &state.pool {
+                if let Some(count) = count_recoveries_24h(pool).await {
+                    snapshot.overview.recovery_count_24h = Some(count);
+                    snapshot.overview.recovery_data_status = "AVAILABLE".to_owned();
+                }
+            }
+            (
+                StatusCode::OK,
+                Json(OverviewResponse::from(snapshot.overview)),
+            )
+                .into_response()
+        }
         Err(error) => telemetry_error(error),
     }
 }
@@ -237,6 +292,7 @@ struct ServiceActionResponse {
 }
 
 async fn service_action(
+    State(state): State<ObservabilityState>,
     Extension(user): Extension<AuthenticatedUser>,
     Path(service_id): Path<String>,
     Json(payload): Json<ServiceActionRequest>,
@@ -257,16 +313,34 @@ async fn service_action(
     let result = tokio::task::spawn_blocking(move || execute_local_service_action(&service_key, action)).await;
 
     match result {
-        Ok(Ok(message)) => (
-            StatusCode::ACCEPTED,
-            Json(ServiceActionResponse {
-                service_id,
-                action,
-                status: "ACCEPTED",
-                message,
-            }),
-        )
-            .into_response(),
+        Ok(Ok(message)) => {
+            if let Some(pool) = &state.pool {
+                if let Ok(client) = pool.get().await {
+                    let action_str = match action {
+                        ServiceLifecycleAction::Start => "START",
+                        ServiceLifecycleAction::Restart => "RESTART",
+                        ServiceLifecycleAction::Stop => "STOP",
+                    };
+                    let _ = client
+                        .execute(
+                            "INSERT INTO aiops.service_recovery_log (id, service_id, action, actor_id, source)
+                             VALUES ($1, $2, $3, $4, 'UI')",
+                            &[&Uuid::new_v4(), &service_id, &action_str, &user.id],
+                        )
+                        .await;
+                }
+            }
+            (
+                StatusCode::ACCEPTED,
+                Json(ServiceActionResponse {
+                    service_id,
+                    action,
+                    status: "ACCEPTED",
+                    message,
+                }),
+            )
+                .into_response()
+        }
         Ok(Err((status, code, message))) => (
             status,
             Json(ApiError { code, message }),

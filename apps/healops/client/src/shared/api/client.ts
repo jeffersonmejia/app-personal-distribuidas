@@ -158,8 +158,8 @@ export function executeServiceAction(
   })
 }
 
-export function getIncidents(token: string, page: number, status?: IncidentStatus): Promise<IncidentPage> {
-  const query = new URLSearchParams({ page: String(page), size: '20' })
+export function getIncidents(token: string, page: number, status?: IncidentStatus, size = 20): Promise<IncidentPage> {
+  const query = new URLSearchParams({ page: String(page), size: String(size) })
   if (status) query.set('status', status)
   return request(`/api/v1/incidents?${query}`, { token })
 }
@@ -288,6 +288,99 @@ export function markNotificationRead(token: string, csrf: string, id: string): P
 
 export function createEventTicket(token: string, csrf: string): Promise<EventTicket> {
   return request('/api/v1/events/tickets', { method: 'POST', token, csrf })
+}
+
+export async function uploadProfileAvatar(
+  token: string,
+  csrf: string,
+  file: File,
+): Promise<{ avatarUrl: string }> {
+  const send = async (csrfValue: string) => {
+    const headers = new Headers({
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'X-CSRF-TOKEN': csrfValue,
+      'X-Correlation-Id': crypto.randomUUID(),
+      'Content-Type': file.type || 'application/octet-stream',
+    })
+    return fetch(`${apiBase}/api/v1/auth/profile/avatar`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers,
+      body: file,
+    })
+  }
+
+  let response = await send(activeCsrfToken ?? csrf)
+  if (response.status === 403) {
+    const fresh = await loadCsrfToken().catch(() => null)
+    if (fresh) response = await send(fresh)
+  }
+  const body = (await response.json().catch(() => null)) as { avatarUrl?: string; message?: string; code?: string } | null
+  if (!response.ok || !body?.avatarUrl) {
+    throw new ApiError(response.status, body?.code ?? 'AVATAR_UPLOAD_FAILED', null)
+  }
+  return { avatarUrl: body.avatarUrl }
+}
+
+export function deleteProfileAvatar(token: string, csrf: string): Promise<void> {
+  return request('/api/v1/auth/profile/avatar', { method: 'DELETE', token, csrf })
+}
+
+export interface FireTestPayload {
+  testType: string
+  serviceId: string
+  virtualUsers: number
+  durationSeconds: number
+  confirmNonProduction: boolean
+}
+
+export interface FireTimelinePoint {
+  second: number
+  requests: number
+  p95LatencyMs: number
+  errors: number
+}
+
+export interface ServiceResourceSnapshot {
+  cpuUsagePct: number | null
+  cpuQuotaVcpus: number
+  heapUsedMb: number | null
+  memoryQuotaMb: number
+  heapUsagePct: number | null
+  liveThreads: number | null
+  estimatedMaxRps: number | null
+  estimatedSafeVus: number | null
+  bottleneckResource: string
+  quotaSource: string
+  methodology: string
+}
+
+export interface FireTestResult {
+  engine: string
+  testType: string
+  serviceId: string
+  targetUrl: string
+  k6Script: string | null
+  virtualUsers: number
+  workerConcurrency?: number
+  durationSeconds: number
+  totalRequests: number
+  success2xx: number
+  errors4xx: number
+  errors5xx: number
+  networkErrors: number
+  requestsPerSecond: number
+  avgLatencyMs: number
+  p95LatencyMs: number
+  maxLatencyMs: number
+  summary: string
+  timeline?: FireTimelinePoint[]
+  serviceResources?: ServiceResourceSnapshot | null
+}
+
+export function runFireTest(token: string, csrf: string, payload: FireTestPayload): Promise<FireTestResult> {
+  return request('/api/v1/rules/fire-test', { method: 'POST', token, csrf, body: payload })
 }
 
 export function eventWebSocketUrl(path: string): string {
