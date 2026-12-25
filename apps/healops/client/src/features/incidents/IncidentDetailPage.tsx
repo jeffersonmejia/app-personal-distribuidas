@@ -66,19 +66,30 @@ function formatTimelineSummary(summary: string): string {
   return summary
 }
 
-function inferEntryOrigin(summary: string): 'Manual' | 'Automático' {
+type EntryOrigin = 'Manual' | 'Por modelo' | 'Por reglas'
+
+function inferEntryOrigin(summary: string): EntryOrigin {
   const lower = summary.toLowerCase()
   if (lower.includes('manual') || lower.includes('operador') || lower.includes('aprob') || lower.includes('telegram')) {
     return 'Manual'
   }
-  return 'Automático'
+  if (lower.includes('onnx') || lower.includes('modelo') || lower.includes('model') || lower.includes('llm') || lower.includes('predic')) {
+    return 'Por modelo'
+  }
+  return 'Por reglas'
+}
+
+function originIcon(origin: EntryOrigin): SfIconName {
+  if (origin === 'Manual') return 'person'
+  if (origin === 'Por modelo') return 'cpu'
+  return 'sliders'
 }
 
 interface CompactTimelineEntry {
   kind: IncidentTimelineEntry['kind']
   at: string
   summary: string
-  origin: 'Manual' | 'Automático'
+  origin: EntryOrigin
   count: number
 }
 
@@ -150,6 +161,8 @@ export function IncidentDetailPage() {
         {(incident) => {
           const timelineEntries = compactTimeline(incident.timeline)
           const hasManual = timelineEntries.some((entry) => entry.origin === 'Manual')
+          const hasModel = timelineEntries.some((entry) => entry.origin === 'Por modelo')
+          const overallOrigin: EntryOrigin = hasManual ? 'Manual' : hasModel ? 'Por modelo' : 'Por reglas'
           const probableCauseText = incident.probableCause
             ?? deriveProbableCauseFallback(timelineEntries, incident.severity)
 
@@ -162,8 +175,8 @@ export function IncidentDetailPage() {
                     <span>{localizeOperationalLabel(incident.severity)}</span>
                   </span>
                   <span className="pill-badge">
-                    <SfIcon name={hasManual ? 'person' : 'bolt'} size={12} />
-                    <span>{hasManual ? 'Intervención manual' : 'Detección automática'}</span>
+                    <SfIcon name={originIcon(overallOrigin)} size={12} />
+                    <span>{overallOrigin}</span>
                   </span>
                   <span className={`status-traffic-pill service-node-pill tone-${statusTone(incident.status)}`}>
                     <i className="traffic-dot" aria-hidden="true" />
@@ -232,7 +245,7 @@ export function IncidentDetailPage() {
                               <span className="inline-actions" style={{ gap: '0.45rem' }}>
                                 <strong>{meta.label}</strong>
                                 <span className="pill-badge">
-                                  <SfIcon name={entry.origin === 'Manual' ? 'person' : 'bolt'} size={11} />
+                                  <SfIcon name={originIcon(entry.origin)} size={11} />
                                   <span>{entry.origin}</span>
                                 </span>
                                 {entry.count > 1 && (

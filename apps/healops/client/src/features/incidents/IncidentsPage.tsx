@@ -14,6 +14,46 @@ import { useLiveEvents } from '../events/LiveEventsContext'
 
 type IncidentGroup = 'all' | 'active' | 'closed'
 type SeverityFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'INFO'
+type OriginFilter = 'ALL' | 'RULES' | 'MODEL' | 'MANUAL'
+type DetectionOrigin = 'RULES' | 'MODEL' | 'MANUAL'
+
+function inferIncidentOrigin(title: string, correlationId: string): DetectionOrigin {
+  const haystack = `${title} ${correlationId}`.toLowerCase()
+  if (
+    haystack.includes('manual')
+    || haystack.includes('operador')
+    || haystack.includes('aprob')
+    || haystack.includes('telegram')
+    || haystack.includes('caos')
+    || haystack.includes('k6')
+    || haystack.includes('fire')
+  ) {
+    return 'MANUAL'
+  }
+  if (
+    haystack.includes('onnx')
+    || haystack.includes('modelo')
+    || haystack.includes('model')
+    || haystack.includes('random forest')
+    || haystack.includes('llm')
+    || haystack.includes('predic')
+    || haystack.includes('anomaly')
+  ) {
+    return 'MODEL'
+  }
+  return 'RULES'
+}
+
+function originMeta(origin: DetectionOrigin): { label: string; icon: 'sliders' | 'cpu' | 'person' } {
+  switch (origin) {
+    case 'MODEL':
+      return { label: 'Por modelo', icon: 'cpu' }
+    case 'MANUAL':
+      return { label: 'Manual', icon: 'person' }
+    case 'RULES':
+      return { label: 'Por reglas', icon: 'sliders' }
+  }
+}
 
 const SECTION_SKELETON_MS = 220
 const INCIDENTS_PER_PAGE = 6
@@ -84,6 +124,7 @@ export function IncidentsPage() {
   const [group, setGroup] = useState<IncidentGroup>('all')
   const [subStatus, setSubStatus] = useState<'' | IncidentStatus>('')
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('ALL')
+  const [originFilter, setOriginFilter] = useState<OriginFilter>('ALL')
   const [serviceFilter, setServiceFilter] = useState<string>('ALL')
   const [sectionLoading, setSectionLoading] = useState(false)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
@@ -119,6 +160,7 @@ export function IncidentsPage() {
     setGroup(next)
     setSubStatus('')
     setSeverityFilter('ALL')
+    setOriginFilter('ALL')
     setServiceFilter('ALL')
     setPage(1)
     triggerSectionSkeleton()
@@ -132,6 +174,11 @@ export function IncidentsPage() {
 
   const selectSeverity = (next: SeverityFilter) => {
     setSeverityFilter(next)
+    setPage(1)
+  }
+
+  const selectOrigin = (next: OriginFilter) => {
+    setOriginFilter(next)
     setPage(1)
   }
 
@@ -177,9 +224,24 @@ export function IncidentsPage() {
             const warningCount = serviceFiltered.filter((i) => i.severity === 'WARNING').length
             const infoCount = serviceFiltered.filter((i) => i.severity === 'INFO').length
 
-            const visibleItems = severityFilter === 'ALL'
+            const severityFiltered = severityFilter === 'ALL'
               ? serviceFiltered
               : serviceFiltered.filter((i) => i.severity === severityFilter)
+
+            const rulesCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === 'RULES').length
+            const modelCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === 'MODEL').length
+            const manualCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === 'MANUAL').length
+
+            const visibleItems = originFilter === 'ALL'
+              ? severityFiltered
+              : severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === originFilter)
+
+            const originOptions: Array<IosSelectOption<OriginFilter>> = [
+              { value: 'ALL', label: `Origen: Todos (${severityFiltered.length})` },
+              { value: 'RULES', label: `Por reglas (${rulesCount})` },
+              { value: 'MODEL', label: `Por modelo (${modelCount})` },
+              { value: 'MANUAL', label: `Manual (${manualCount})` },
+            ]
 
             const serviceOptions = [
               { value: 'ALL', label: `Todos (${groupFiltered.length})` },
@@ -282,6 +344,13 @@ export function IncidentsPage() {
                       />
                     )}
                     <IosSelect
+                      ariaLabel="Filtrar por origen"
+                      icon="cpu"
+                      value={originFilter}
+                      options={originOptions}
+                      onChange={selectOrigin}
+                    />
+                    <IosSelect
                       ariaLabel="Filtrar por severidad"
                       value={severityFilter}
                       options={severityOptions}
@@ -291,16 +360,55 @@ export function IncidentsPage() {
                   </div>
                 </div>
 
+                <div className="metric-grid" aria-label="Resumen por origen de detección">
+                  <button
+                    type="button"
+                    className={`metric-card health-card health-tone-accent incident-origin-kpi${originFilter === 'RULES' ? ' is-selected' : ''}`}
+                    onClick={() => selectOrigin(originFilter === 'RULES' ? 'ALL' : 'RULES')}
+                  >
+                    <div className="health-card-top">
+                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
+                      <p>Por reglas</p>
+                    </div>
+                    <strong className="health-value"><span>{rulesCount}</span></strong>
+                  </button>
+                  <button
+                    type="button"
+                    className={`metric-card health-card health-tone-accent incident-origin-kpi${originFilter === 'MODEL' ? ' is-selected' : ''}`}
+                    onClick={() => selectOrigin(originFilter === 'MODEL' ? 'ALL' : 'MODEL')}
+                  >
+                    <div className="health-card-top">
+                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="cpu" size={15} /></span>
+                      <p>Por modelo</p>
+                    </div>
+                    <strong className="health-value"><span>{modelCount}</span></strong>
+                  </button>
+                  <button
+                    type="button"
+                    className={`metric-card health-card health-tone-accent incident-origin-kpi${originFilter === 'MANUAL' ? ' is-selected' : ''}`}
+                    onClick={() => selectOrigin(originFilter === 'MANUAL' ? 'ALL' : 'MANUAL')}
+                  >
+                    <div className="health-card-top">
+                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="person" size={15} /></span>
+                      <p>Manual</p>
+                    </div>
+                    <strong className="health-value"><span>{manualCount}</span></strong>
+                  </button>
+                </div>
+
                 {sectionLoading ? (
                   <OverviewSectionSkeleton cards={3} charts={0} label="Cargando incidentes…" />
                 ) : (
-                  <div key={`${group}-${subStatus}-${severityFilter}-${serviceFilter}-${safePage}`} className="section-fade-in">
+                  <div key={`${group}-${subStatus}-${severityFilter}-${originFilter}-${serviceFilter}-${safePage}`} className="section-fade-in">
                     {pagedItems.length === 0 ? (
                       <EmptyState>No hay incidentes para este filtro.</EmptyState>
                     ) : (
                       <>
                         <ul className="incident-list">
-                          {pagedItems.map((incident) => (
+                          {pagedItems.map((incident) => {
+                            const origin = inferIncidentOrigin(incident.title, incident.correlationId)
+                            const originInfo = originMeta(origin)
+                            return (
                             <li
                               key={incident.id}
                               className={`incident-card health-tone-${incident.severity === 'CRITICAL' ? 'red' : incident.severity === 'WARNING' ? 'amber' : 'accent'}`}
@@ -311,8 +419,8 @@ export function IncidentsPage() {
                                   <span>{localizeOperationalLabel(incident.severity)}</span>
                                 </span>
                                 <span className="pill-badge">
-                                  <SfIcon name="bolt" size={11} />
-                                  <span>Automático</span>
+                                  <SfIcon name={originInfo.icon} size={11} />
+                                  <span>{originInfo.label}</span>
                                 </span>
                                 <span className={`status-traffic-pill service-node-pill tone-${statusTone(incident.status)}`}>
                                   <i className="traffic-dot" aria-hidden="true" />
@@ -322,10 +430,10 @@ export function IncidentsPage() {
                               <h3><Link to={`/incidents/${incident.id}`}>{incident.title}</Link></h3>
                               <p>
                                 {incident.status === 'RESUELTO'
-                                  ? 'Detectado y cerrado automáticamente al recuperarse la telemetría del servicio.'
+                                  ? 'Detectado y cerrado al recuperarse la telemetría del servicio.'
                                   : incident.severity === 'CRITICAL'
-                                    ? 'Detectado automáticamente por pérdida de respuesta en el monitoreo.'
-                                    : 'Detectado automáticamente por degradación de latencia y tasa de errores.'}
+                                    ? 'Detectado por pérdida de respuesta en el monitoreo.'
+                                    : 'Detectado por degradación de latencia y tasa de errores.'}
                               </p>
                               <div className="incident-meta-row">
                                 <span><SfIcon name="server" size={13} className="service-metric-icon" /> <strong>{formatServiceShort(incident.serviceId)}</strong></span>
@@ -333,7 +441,8 @@ export function IncidentsPage() {
                                 <span className="correlation-label"><SfIcon name="sliders" size={13} className="service-metric-icon" /> <code>{incident.correlationId}</code></span>
                               </div>
                             </li>
-                          ))}
+                            )
+                          })}
                         </ul>
 
                         <div className="pagination">
