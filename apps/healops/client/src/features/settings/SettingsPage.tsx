@@ -1436,7 +1436,7 @@ export function SettingsPage() {
                 </div>
               </section>
 
-          <section className="detail-card">
+          <section className="page-stack">
             {listFeedback && (
               <p
                 className={listFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}

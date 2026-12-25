@@ -114,7 +114,6 @@ describe('RulesPage deterministic rule assessment and evaluator', () => {
     render(<RulesPage />)
 
     expect(await screen.findByText('12.0%')).toBeTruthy()
-    expect(screen.getByText('Todos los servicios se mantienen dentro de los umbrales configurados.')).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Gestión' }))
     expect(await screen.findByText('Servicio caído')).toBeTruthy()
     expect(screen.getByText('rule-service-down')).toBeTruthy()

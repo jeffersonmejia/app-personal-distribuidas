@@ -25,7 +25,6 @@ import { IosSelect } from '../../shared/ui/IosSelect'
 import {
   EmptyState,
   getApiErrorMessage,
-  localizeAssessmentSummary,
   localizeOperationalLabel,
   ResourceMessage,
   StatePill,
@@ -515,6 +514,23 @@ function MatchedRuleList({
   const [stateFilter, setStateFilter] = useState<'all' | 'triggered' | 'ok'>('all')
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | RuleCategory>('ALL')
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
+  const [filterLoading, setFilterLoading] = useState(false)
+  const filterTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (filterTimerRef.current !== null) window.clearTimeout(filterTimerRef.current)
+  }, [])
+
+  const triggerFilterTransition = (apply: () => void) => {
+    apply()
+    setPage(1)
+    setFilterLoading(true)
+    if (filterTimerRef.current !== null) window.clearTimeout(filterTimerRef.current)
+    filterTimerRef.current = window.setTimeout(() => {
+      setFilterLoading(false)
+      filterTimerRef.current = null
+    }, 180)
+  }
 
   if (rules.length === 0) {
     return <p className="data-limit">No hay reglas evaluadas para esta observación.</p>
@@ -536,13 +552,13 @@ function MatchedRuleList({
     <div className="page-stack">
       {showFilters && (
         <div className="overview-toolbar">
-          <div className="service-card-tabs" role="tablist" aria-label="Filtrar reglas por disparo">
+          <div className="ios-segmented-control" role="tablist" aria-label="Filtrar reglas por disparo">
             <button
               type="button"
               role="tab"
               aria-selected={stateFilter === 'all'}
-              className={`service-card-tab${stateFilter === 'all' ? ' is-active' : ''}`}
-              onClick={() => { setStateFilter('all'); setPage(1) }}
+              className={`ios-segment${stateFilter === 'all' ? ' is-active' : ''}`}
+              onClick={() => triggerFilterTransition(() => setStateFilter('all'))}
             >
               Todas ({rules.length})
             </button>
@@ -550,8 +566,8 @@ function MatchedRuleList({
               type="button"
               role="tab"
               aria-selected={stateFilter === 'triggered'}
-              className={`service-card-tab${stateFilter === 'triggered' ? ' is-active' : ''}`}
-              onClick={() => { setStateFilter('triggered'); setPage(1) }}
+              className={`ios-segment${stateFilter === 'triggered' ? ' is-active' : ''}`}
+              onClick={() => triggerFilterTransition(() => setStateFilter('triggered'))}
             >
               Activadas ({rules.filter((r) => r.triggered).length})
             </button>
@@ -559,8 +575,8 @@ function MatchedRuleList({
               type="button"
               role="tab"
               aria-selected={stateFilter === 'ok'}
-              className={`service-card-tab${stateFilter === 'ok' ? ' is-active' : ''}`}
-              onClick={() => { setStateFilter('ok'); setPage(1) }}
+              className={`ios-segment${stateFilter === 'ok' ? ' is-active' : ''}`}
+              onClick={() => triggerFilterTransition(() => setStateFilter('ok'))}
             >
               Sin disparo ({rules.filter((r) => !r.triggered).length})
             </button>
@@ -576,15 +592,17 @@ function MatchedRuleList({
               { value: 'DIAGNOSIS', label: 'Diagnóstico' },
               { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
             ]}
-            onChange={(next) => { setCategoryFilter(next); setPage(1) }}
+            onChange={(next) => triggerFilterTransition(() => setCategoryFilter(next))}
           />
         </div>
       )}
 
-      {paged.length === 0 ? (
+      {filterLoading ? (
+        <OverviewSectionSkeleton cards={3} charts={0} label="Filtrando reglas…" />
+      ) : paged.length === 0 ? (
         <EmptyState>No hay reglas que coincidan con este filtro.</EmptyState>
       ) : (
-        <ul className="matched-rule-list">
+        <ul key={`${stateFilter}-${categoryFilter}-${safePage}`} className="matched-rule-list section-fade-in">
           {paged.map((rule) => {
             const canEdit = isAdmin && Boolean(thresholds && onSaveThresholds) && isEditableRule(rule.ruleId)
             const isEditing = editingRuleId === rule.ruleId
@@ -1356,20 +1374,7 @@ export function RulesPage() {
                           </div>
                         </section>
 
-                        <section className="detail-card">
-                          <div className="matched-rule-header">
-                            <h3>Estado actual</h3>
-                            <div className="inline-pills">
-                              <StatePill state={result.status} />
-                              <StatePill state={result.riskLevel} />
-                            </div>
-                          </div>
-                          <p>{localizeAssessmentSummary(result.summary)}</p>
-                          <div className="incident-meta-row">
-                            <span>Horizonte: {result.horizonSeconds} s</span>
-                            <span>Elegible para decisión: {result.eligibleForDecision ? 'Sí' : 'No'}</span>
-                            <span>{result.observedAt ? `Observado ${new Date(result.observedAt).toLocaleString()}` : 'Sin hora de observación'}</span>
-                          </div>
+                        <section className="page-stack">
                           {thresholdFeedback && (
                             <p
                               className={thresholdFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}
