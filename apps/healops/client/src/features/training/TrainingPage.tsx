@@ -221,6 +221,7 @@ export function TrainingPage() {
         `USE_GOOGLE_DRIVE_CSV = ${data.driveConfigured ? 'True' : 'False'}`,
         `DRIVE_CSV_NAME = "${data.driveFileName || 'healops_latest.csv'}"`,
         'USE_RCAEVAL_BASE = True',
+        'MAX_RCAEVAL_CASES = 18',
       ].join('\n')
     : ''
 
