@@ -2984,6 +2984,21 @@ html[data-color-scheme='dark'] .setup-code { background: rgb(0 0 0 / 32%); }
 html[data-color-scheme='dark'] .setup-phase-row, html[data-color-scheme='dark'] .setup-file-row { background: rgb(255 255 255 / 6%); }
 .setup-phase-name { flex: 1; }
 .setup-phase-step { font-size: 0.74rem; color: var(--md-sys-color-on-surface-variant); font-variant-numeric: tabular-nums; }
+.setup-inference-row { display: flex; align-items: center; gap: 0.7rem; padding: 0.68rem 0.95rem; border-radius: 1.25rem; background: rgb(255 255 255 / 50%); }
+html[data-color-scheme='dark'] .setup-inference-row { background: rgb(255 255 255 / 6%); }
+.setup-inference-main { display: grid; gap: 0.12rem; flex: 1; min-width: 0; }
+.setup-inference-main strong { font-size: 0.85rem; font-weight: 660; color: var(--md-sys-color-on-surface); }
+.setup-inference-main small { font-size: 0.75rem; color: var(--md-sys-color-on-surface-variant); }
+.setup-decisions-block { display: grid; gap: 0.5rem; width: 100%; text-align: left; }
+.setup-decisions-heading { font-size: 0.74rem; font-weight: 680; letter-spacing: 0.02em; text-transform: uppercase; color: var(--md-sys-color-on-surface-variant); padding-inline: 0.25rem; }
+.setup-decision-card { display: grid; gap: 0.45rem; padding: 0.78rem 0.95rem; border-radius: 1.25rem; background: rgb(255 255 255 / 54%); }
+html[data-color-scheme='dark'] .setup-decision-card { background: rgb(255 255 255 / 7%); }
+.setup-decision-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.setup-decision-top strong { font-size: 0.84rem; font-weight: 660; }
+.setup-decision-pill { min-height: 1.65rem; padding: 0.14rem 0.6rem; font-size: 0.7rem; }
+.setup-decision-summary { font-size: 0.76rem; line-height: 1.42; color: var(--md-sys-color-on-surface-variant); }
+.setup-decision-actions { display: flex; gap: 0.5rem; margin-top: 0.15rem; }
+.setup-decision-btn { min-height: 2.15rem !important; padding: 0.25rem 0.9rem !important; font-size: 0.78rem !important; border-radius: 9999px !important; }
 .setup-text-btn { text-decoration: none; }
 
 /* === TRAINING INTEGRATIONS IN SETTINGS === */

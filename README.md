@@ -263,7 +263,7 @@ The p90 uses the nearest-rank method. Both figures include checks and review in 
 
 <!-- LEAD_TIME_START -->
 
-[![Staging-to-main promotion time p50](https://img.shields.io/badge/staging%20to%20main-p50%2016m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging) [![Staging-to-main promotion time p90](https://img.shields.io/badge/staging%20to%20main-p90%2030m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging)
+[![Staging-to-main promotion time p50](https://img.shields.io/badge/staging%20to%20main-p50%207m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging) [![Staging-to-main promotion time p90](https://img.shields.io/badge/staging%20to%20main-p90%2030m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging)
 
 <!-- LEAD_TIME_END -->
 
