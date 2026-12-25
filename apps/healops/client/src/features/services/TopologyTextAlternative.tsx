@@ -137,48 +137,73 @@ export function TopologyTextAlternative({ nodes, edges, selectedId, onSelect }: 
       </div>
 
       <div className="dependencies-split-grid">
-        <div className="dependencies-panel">
-          <div className="dependencies-panel-title">
-            <span className="health-icon-badge" aria-hidden="true">
-              <SfIcon name="server" size={14} />
-            </span>
-            <h4>Servicios y bases de datos</h4>
+        <div className="dependencies-left-col">
+          <div className="dependencies-panel">
+            <div className="dependencies-panel-title">
+              <span className="health-icon-badge" aria-hidden="true">
+                <SfIcon name="server" size={14} />
+              </span>
+              <h4>Servicios y bases de datos</h4>
+            </div>
+            {nodes.length === 0 ? (
+              <p className="field-hint">No hay servicios disponibles.</p>
+            ) : (
+              <ul className="topology-node-list">
+                {nodes.map((node) => {
+                  const traffic = stateBadge(node.state)
+                  const meta = kindMeta(node.kind)
+                  return (
+                    <li key={node.id}>
+                      <button
+                        type="button"
+                        className="topology-node-button"
+                        aria-label={`${node.name} — ${node.state}`}
+                        aria-pressed={selectedId === node.id}
+                        onClick={() => onSelect(node)}
+                      >
+                        <span className="topology-node-main">
+                          <span className="topology-node-icon" aria-hidden="true">
+                            <SfIcon name={meta.icon} size={15} />
+                          </span>
+                          <span className="topology-node-text">
+                            <strong>{node.name}</strong>
+                            <small>{meta.label}</small>
+                          </span>
+                        </span>
+                        <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
+                          <i className="traffic-dot" aria-hidden="true" />
+                          <span>{traffic.label}</span>
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </div>
-          {nodes.length === 0 ? (
-            <p className="field-hint">No hay servicios disponibles.</p>
-          ) : (
-            <ul className="topology-node-list">
-              {nodes.map((node) => {
-                const traffic = stateBadge(node.state)
-                const meta = kindMeta(node.kind)
-                return (
-                  <li key={node.id}>
-                    <button
-                      type="button"
-                      className="topology-node-button"
-                      aria-label={`${node.name} — ${node.state}`}
-                      aria-pressed={selectedId === node.id}
-                      onClick={() => onSelect(node)}
-                    >
-                      <span className="topology-node-main">
-                        <span className="topology-node-icon" aria-hidden="true">
-                          <SfIcon name={meta.icon} size={15} />
-                        </span>
-                        <span className="topology-node-text">
-                          <strong>{node.name}</strong>
-                          <small>{meta.label}</small>
-                        </span>
-                      </span>
-                      <span className={`status-traffic-pill service-node-pill tone-${traffic.tone}`}>
-                        <i className="traffic-dot" aria-hidden="true" />
-                        <span>{traffic.label}</span>
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+
+          <div className="dependencies-panel">
+            <div className="dependencies-panel-title">
+              <span className="health-icon-badge" aria-hidden="true">
+                <SfIcon name="waveform" size={14} />
+              </span>
+              <h4>Protocolos y canales de comunicación</h4>
+            </div>
+            <div className="comm-channels-grid">
+              {COMMUNICATION_CHANNELS.map((ch) => (
+                <article key={ch.title} className={`comm-channel-card comm-tone-${ch.tone}`}>
+                  <div className="comm-channel-top">
+                    <span className={`comm-channel-icon tone-${ch.tone}`} aria-hidden="true">
+                      <SfIcon name={ch.icon} size={14} />
+                    </span>
+                    <strong>{ch.title}</strong>
+                    <span className={`transport-badge tone-${ch.tone}`}>{ch.transport}</span>
+                  </div>
+                  <p>{ch.flow}</p>
+                </article>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="dependencies-panel">
@@ -231,29 +256,6 @@ export function TopologyTextAlternative({ nodes, edges, selectedId, onSelect }: 
               })}
             </ul>
           )}
-        </div>
-      </div>
-
-      <div className="dependencies-panel">
-        <div className="dependencies-panel-title">
-          <span className="health-icon-badge" aria-hidden="true">
-            <SfIcon name="waveform" size={14} />
-          </span>
-          <h4>Protocolos y canales de comunicación</h4>
-        </div>
-        <div className="comm-channels-grid">
-          {COMMUNICATION_CHANNELS.map((ch) => (
-            <article key={ch.title} className="comm-channel-card">
-              <div className="comm-channel-top">
-                <span className="topology-node-icon" aria-hidden="true">
-                  <SfIcon name={ch.icon} size={14} />
-                </span>
-                <strong>{ch.title}</strong>
-                <span className={`transport-badge tone-${ch.tone}`}>{ch.transport}</span>
-              </div>
-              <p>{ch.flow}</p>
-            </article>
-          ))}
         </div>
       </div>
     </section>
