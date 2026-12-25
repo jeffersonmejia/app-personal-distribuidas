@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1.7
+FROM rust:1.88-bookworm AS builder
+
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+COPY migrations ./migrations
+COPY proto ./proto
+COPY build.rs ./build.rs
+
+RUN cargo build --release --locked --bin aiops-agent \
+    && strip target/release/aiops-agent
+
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10002 --create-home healops
+
+WORKDIR /app
+COPY --from=builder /src/target/release/aiops-agent /usr/local/bin/aiops-agent
+
+USER healops
+
+ENTRYPOINT ["/usr/local/bin/aiops-agent"]

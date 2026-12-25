@@ -1,0 +1,52 @@
+http:
+  routers:
+    auth:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/v1/auth`) || PathPrefix(`/lab-api/auth/api/v1/auth`)
+      service: auth
+      middlewares: [limit, crowdsec, strip-auth, headers]
+    products:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/v1/products`) || PathPrefix(`/lab-api/products/api/v1/products`)
+      service: products
+      middlewares: [limit, crowdsec, strip-products, headers]
+    orders:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/v1/orders`) || PathPrefix(`/lab-api/orders/api/v1/orders`)
+      service: orders
+      middlewares: [limit, crowdsec, strip-orders, headers]
+  middlewares:
+    limit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 40
+    crowdsec:
+      forwardAuth:
+        address: http://bouncer:8080/api/v1/forwardAuth
+        trustForwardHeader: false
+        maxResponseBodySize: 4096
+    strip-auth:
+      stripPrefix:
+        prefixes: [/lab-api/auth]
+    strip-products:
+      stripPrefix:
+        prefixes: [/lab-api/products]
+    strip-orders:
+      stripPrefix:
+        prefixes: [/lab-api/orders]
+    headers:
+      headers:
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: no-referrer
+  services:
+    auth:
+      loadBalancer:
+        servers: [{url: "http://auth:8080"}]
+    products:
+      loadBalancer:
+        servers: [{url: "http://products:8080"}]
+    orders:
+      loadBalancer:
+        servers: [{url: "http://orders:8080"}]

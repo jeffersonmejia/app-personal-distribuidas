@@ -1,0 +1,33 @@
+.network-components, .network-metrics { display: grid; gap: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.network-components .operation-card { display: flex; align-items: center; gap: .85rem; }
+.network-components h3 { margin: 0 0 .3rem; font-size: .95rem; }
+.network-components span, .network-card-heading > span { color: var(--ios-secondary); font-size: .78rem; }
+.network-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.network-metrics .operation-card { display: grid; gap: .75rem; }
+.network-metrics span { color: var(--ios-secondary); font-size: .8rem; }
+.network-metrics strong { font-size: 1.9rem; letter-spacing: -.04em; }
+.network-alert { display: flex; gap: .75rem; align-items: center; font-size: .88rem; }
+.network-alert > svg { flex-shrink: 0; }
+.network-card-heading { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+.ip-scatter { width: 100%; height: auto; margin-top: 1rem; overflow: visible; }
+.ip-scatter text { fill: var(--ios-secondary); font-size: 13px; }
+.scatter-grid { stroke: var(--ios-line); stroke-width: 1; }
+.scatter-point { fill: var(--chart-blue); stroke: var(--ios-card); stroke-width: 2; cursor: pointer; transition: fill 140ms ease; }
+.scatter-point.selected, .scatter-point:hover { fill: var(--chart-purple); }
+.scatter-point:focus-visible { outline: 2px solid var(--chart-purple); outline-offset: 4px; }
+.network-table-scroll { overflow-x: auto; }
+.network-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.network-table th, .network-table td { padding: .85rem .5rem; border-bottom: 1px solid var(--ios-line); text-align: right; white-space: nowrap; }
+.network-table th:first-child { text-align: left; }
+.network-table thead th { color: var(--ios-secondary); font-weight: 500; }
+.network-table button { background: transparent; border: 0; padding: .5rem 0; color: inherit; font: inherit; cursor: pointer; }
+.network-table small { display: block; font-weight: 400; color: var(--ios-secondary); }
+.network-table tr.selected { background: color-mix(in srgb, var(--ios-secondary) 8%, var(--ios-card)); }
+.network-timeline { display: grid; margin-top: 1rem; gap: .75rem; font-size: .8rem; color: var(--ios-secondary); }
+.network-timeline > div { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; padding-bottom: .75rem; border-bottom: 1px solid var(--ios-line); }
+.network-timeline time { color: var(--ios-blue); }
+.network-service-states { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin-top: 1rem; }
+.network-service-states > div { display: flex; align-items: center; gap: .5rem; font-size: .8rem; }
+.network-service-states span { color: var(--ios-secondary); }
+@media (max-width: 700px) { .network-components { grid-template-columns: 1fr; } .network-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .security-page .page-heading { flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .scatter-point { transition: none; } }

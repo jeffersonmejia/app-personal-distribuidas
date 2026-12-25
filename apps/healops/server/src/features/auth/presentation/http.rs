@@ -17,9 +17,9 @@ use uuid::Uuid;
 use crate::features::auth::{
     application::{
         ports::{
-            AccessTokenIssuer, AioPsUserAdministration, BootstrapSecretVerifier, Clock,
-            InitialAdministratorRepository, PasswordHasher, RefreshTokenRepository,
-            RefreshTokenValueGenerator, UserAuthenticator,
+            AccessTokenIssuer, ActiveSessionRecord, AioPsUserAdministration,
+            BootstrapSecretVerifier, Clock, InitialAdministratorRepository, PasswordHasher,
+            RefreshTokenRepository, RefreshTokenValueGenerator, UserAuthenticator,
         },
         services::{
             AioPsUserAdministrationService, AuthSessionService, BootstrapAdministratorService,
@@ -85,6 +85,27 @@ pub trait AuthHttpApi: Send + Sync {
         actor_id: Uuid,
         correlation_id: Uuid,
     ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn record_session_metadata(
+        &self,
+        _raw_refresh_token: &str,
+        _user_agent: Option<&str>,
+        _client_ip: Option<&str>,
+    ) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn list_sessions(
+        &self,
+        _user_id: Uuid,
+        _current_refresh_token: Option<&str>,
+    ) -> Result<Vec<ActiveSessionRecord>, AuthError> {
+        Ok(Vec::new())
+    }
+
+    async fn revoke_session(&self, _user_id: Uuid, _session_id: Uuid) -> Result<bool, AuthError> {
+        Ok(false)
+    }
 }
 
 /// Owned adapter around application services; clone the shared infrastructure
@@ -211,6 +232,40 @@ impl AuthHttpApi for AuthApplicationHttpAdapter {
         .deactivate(user_id, actor_id, correlation_id)
         .await
     }
+
+    async fn record_session_metadata(
+        &self,
+        raw_refresh_token: &str,
+        user_agent: Option<&str>,
+        client_ip: Option<&str>,
+    ) -> Result<(), AuthError> {
+        let token_hash = self.dependencies.refresh_values.hash(raw_refresh_token)?;
+        self.dependencies
+            .refresh_tokens
+            .record_session_metadata(&token_hash, user_agent, client_ip)
+            .await
+    }
+
+    async fn list_sessions(
+        &self,
+        user_id: Uuid,
+        current_refresh_token: Option<&str>,
+    ) -> Result<Vec<ActiveSessionRecord>, AuthError> {
+        let current_hash =
+            current_refresh_token.and_then(|raw| self.dependencies.refresh_values.hash(raw).ok());
+        self.dependencies
+            .refresh_tokens
+            .list_active_sessions(user_id, current_hash.as_deref())
+            .await
+    }
+
+    async fn revoke_session(&self, user_id: Uuid, session_id: Uuid) -> Result<bool, AuthError> {
+        let now = self.dependencies.clock.now_unix_ms()?;
+        self.dependencies
+            .refresh_tokens
+            .revoke_session_family(user_id, session_id, now)
+            .await
+    }
 }
 
 pub trait AccessTokenVerifier: Send + Sync {
@@ -328,6 +383,20 @@ pub fn auth_router(state: AuthHttpState) -> Router {
             )),
         )
         .route(
+            "/sessions",
+            get(list_sessions).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_authenticated,
+            )),
+        )
+        .route(
+            "/sessions/{session_id}",
+            delete(revoke_session).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_authenticated,
+            )),
+        )
+        .route(
             "/users",
             post(create_user)
                 .route_layer(middleware::from_fn_with_state(state.clone(), require_admin)),
@@ -387,6 +456,23 @@ struct AccessTokenResponse {
     user_id: Uuid,
     username: String,
     role: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActiveSessionResponse {
+    id: Uuid,
+    started_at: String,
+    last_active_at: String,
+    expires_at: String,
+    user_agent: Option<String>,
+    client_ip: Option<String>,
+    current: bool,
+}
+
+#[derive(Serialize)]
+struct ActiveSessionListResponse {
+    items: Vec<ActiveSessionResponse>,
 }
 
 #[derive(Serialize)]
@@ -522,7 +608,28 @@ async fn login(
         .login(&request.username, &request.password, id)
         .await
     {
-        Ok(session) => session_response(session, id),
+        Ok(session) => {
+            let user_agent = headers
+                .get(header::USER_AGENT)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.chars().take(500).collect::<String>());
+            let client_ip = headers
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split(',').next())
+                .map(|s| s.trim().chars().take(64).collect::<String>())
+                .filter(|s| !s.is_empty())
+                .or_else(|| Some("127.0.0.1".to_owned()));
+            let _ = state
+                .api
+                .record_session_metadata(
+                    &session.refresh_token,
+                    user_agent.as_deref(),
+                    client_ip.as_deref(),
+                )
+                .await;
+            session_response(session, id)
+        }
         Err(error) => ApiError::from_auth(error, id).into_response(),
     }
 }
@@ -583,6 +690,67 @@ async fn current_user(
         },
         id,
     )
+}
+
+async fn list_sessions(
+    State(state): State<AuthHttpState>,
+    headers: HeaderMap,
+    axum::Extension(user): axum::Extension<AuthenticatedUser>,
+) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    let current_token = cookie_value(&headers, REFRESH_COOKIE);
+    match state
+        .api
+        .list_sessions(user.id, current_token.as_deref())
+        .await
+    {
+        Ok(records) => {
+            let items = records
+                .into_iter()
+                .map(|rec| ActiveSessionResponse {
+                    id: rec.family_id,
+                    started_at: rec.started_at,
+                    last_active_at: rec.last_active_at,
+                    expires_at: rec.expires_at,
+                    user_agent: rec.user_agent,
+                    client_ip: rec.client_ip,
+                    current: rec.is_current,
+                })
+                .collect();
+            json_with_correlation(StatusCode::OK, ActiveSessionListResponse { items }, id)
+        }
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
+}
+
+async fn revoke_session(
+    State(state): State<AuthHttpState>,
+    headers: HeaderMap,
+    axum::Extension(user): axum::Extension<AuthenticatedUser>,
+    session_id: Result<axum::extract::Path<Uuid>, axum::extract::rejection::PathRejection>,
+) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = validate_csrf(&headers, id) {
+        return error.into_response();
+    }
+    let Ok(axum::extract::Path(session_id)) = session_id else {
+        return ApiError::bad_request(id).into_response();
+    };
+    match state.api.revoke_session(user.id, session_id).await {
+        Ok(true) => {
+            let mut response = StatusCode::NO_CONTENT.into_response();
+            set_header(&mut response, CORRELATION_HEADER, &id.to_string());
+            response
+        }
+        Ok(false) => ApiError::not_found(id).into_response(),
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
 }
 
 async fn create_user(
@@ -721,6 +889,7 @@ pub async fn require_csrf(request: Request<Body>, next: Next) -> Response {
             | axum::http::Method::OPTIONS
             | axum::http::Method::TRACE
     ) || (method == axum::http::Method::POST && path == "/api/v1/auth/bootstrap")
+        || (method == axum::http::Method::POST && path.starts_with("/api/v1/training/colab/"))
     {
         return next.run(request).await;
     }

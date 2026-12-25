@@ -228,6 +228,14 @@ impl RecoveryPolicy {
         self.limits
     }
 
+    pub fn is_action_allowlisted(&self, target_id: TargetId, action: RecoveryAction) -> bool {
+        self.enabled
+            && self
+                .allowed_actions
+                .get(&target_id)
+                .is_some_and(|actions| actions.contains(&action))
+    }
+
     pub fn decide(
         &self,
         context: &ActionContext,

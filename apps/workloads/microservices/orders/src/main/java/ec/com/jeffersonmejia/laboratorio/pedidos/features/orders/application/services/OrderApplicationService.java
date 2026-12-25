@@ -1,5 +1,6 @@
 package ec.com.jeffersonmejia.laboratorio.pedidos.features.orders.application.services;
 
+import ec.com.jeffersonmejia.laboratorio.pedidos.features.orders.application.ports.OrderEventPublisher;
 import ec.com.jeffersonmejia.laboratorio.pedidos.features.orders.application.ports.OrderRepository;
 import ec.com.jeffersonmejia.laboratorio.pedidos.features.orders.application.ports.ProductCatalogPort;
 import ec.com.jeffersonmejia.laboratorio.pedidos.features.orders.domain.LabOrder;
@@ -15,6 +16,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -24,11 +26,19 @@ public class OrderApplicationService {
     private final OrderRepository orders;
     private final ProductCatalogPort products;
     private final Clock clock;
+    private final OrderEventPublisher eventPublisher;
 
     public OrderApplicationService(OrderRepository orders, ProductCatalogPort products, Clock clock) {
+        this(orders, products, clock, (order, correlationId) -> { });
+    }
+
+    @Autowired
+    public OrderApplicationService(OrderRepository orders, ProductCatalogPort products, Clock clock,
+            OrderEventPublisher eventPublisher) {
         this.orders = orders;
         this.products = products;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
     }
 
     public OrderCreation create(UUID userId, String idempotencyKey, List<RequestedItem> requestedItems,
@@ -56,7 +66,9 @@ public class OrderApplicationService {
 
         var order = new LabOrder(UUID.randomUUID(), userId, "CREATED", snapshots, total, "USD", clock.instant());
         try {
-            return new OrderCreation(orders.save(order, idempotencyKey, requestHash).order(), false);
+            var saved = orders.save(order, idempotencyKey, requestHash).order();
+            eventPublisher.publishOrderCreated(saved, correlationId);
+            return new OrderCreation(saved, false);
         } catch (DuplicateOrderKeyException exception) {
             var concurrent = orders.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
                     .orElseThrow(() -> exception);

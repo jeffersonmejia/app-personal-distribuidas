@@ -1,79 +1,64 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { ActiveApplicationProvider } from './features/applications/ActiveApplicationContext'
 import { AuthProvider, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
+import { GlobalErrorBoundary, HttpErrorScreen } from './shared/ui/ErrorState'
+import { useDeviceLocation } from './shared/security/useDeviceLocation'
 import { getApiErrorMessage } from './shared/ui/ResourceMessage'
+import { SfIcon } from './shared/ui/SfIcon'
+import { AppShellSkeleton, LoginSkeletonOverlay, SectionSkeleton } from './shared/ui/Skeleton'
 
 const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then((module) => ({ default: module.OverviewPage })))
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
-const IntelligencePage = lazy(() => import('./features/intelligence/IntelligencePage').then((module) => ({ default: module.IntelligencePage })))
+const RulesPage = lazy(() => import('./features/rules/RulesPage').then((module) => ({ default: module.RulesPage })))
+const TrainingPage = lazy(() => import('./features/training/TrainingPage').then((module) => ({ default: module.TrainingPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 
-const resilienceFeatures = [
-  { title: 'Monitorea', description: 'Consulta el estado de tus servicios, sigue sus métricas y explora las dependencias entre aplicaciones.' },
-  { title: 'Diagnostica', description: 'Relaciona señales con incidentes, revisa qué ocurrió y encuentra evidencia del servicio afectado.' },
-  { title: 'Recupera', description: 'Evalúa políticas y evidencia, pide aprobación cuando haga falta y verifica cada respuesta.' },
-]
+const REMEMBERED_USERNAME_KEY = 'srap.rememberedUsername'
 
-const loginSlides = [
-  { src: '/images/devops-team.jpg', alt: 'Desarrollador revisando aplicaciones y varios monitores', feature: 0 },
-  { src: '/images/devops-team-collaboration.jpg', alt: 'Equipo de profesionales colaborando para analizar incidentes', feature: 1 },
-  { src: '/images/server-operator.jpg', alt: 'Ingeniera revisando servidores durante una recuperación', feature: 2 },
-  { src: '/images/data-center-servers.jpg', alt: 'Detalle de servidores que mantienen la continuidad operativa', feature: 2 },
-]
+function readRememberedUsername(): string {
+  try {
+    return window.localStorage.getItem(REMEMBERED_USERNAME_KEY)?.trim() ?? ''
+  } catch {
+    return ''
+  }
+}
 
-function LoginScreen() {
+function writeRememberedUsername(username: string | null) {
+  try {
+    if (username) {
+      window.localStorage.setItem(REMEMBERED_USERNAME_KEY, username)
+    } else {
+      window.localStorage.removeItem(REMEMBERED_USERNAME_KEY)
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+function LoginScreen({ restoring }: { restoring: boolean }) {
   const { signIn, restoreError } = useAuth()
-  const [username, setUsername] = useState('')
+  useDeviceLocation(!restoring)
+  const [username, setUsername] = useState(() => readRememberedUsername())
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [rememberMe, setRememberMe] = useState(() => Boolean(readRememberedUsername()))
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [activePhoto, setActivePhoto] = useState(0)
-  const activeFeature = loginSlides[activePhoto]?.feature ?? 0
-  const currentFeature = resilienceFeatures[activeFeature]
-  const featureCopy = currentFeature ? [currentFeature.title, currentFeature.description].join('\n') : ''
-  const [typedLength, setTypedLength] = useState(0)
-
-  useEffect(() => {
-    if (!featureCopy) return
-
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setTypedLength(featureCopy.length)
-      return
-    }
-
-    setTypedLength(0)
-    let character = 0
-    const typing = window.setInterval(() => {
-      character += 1
-      setTypedLength(character)
-      if (character >= featureCopy.length) {
-        window.clearInterval(typing)
-      }
-    }, 28)
-
-    return () => window.clearInterval(typing)
-  }, [activePhoto, featureCopy])
-
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const rotation = window.setInterval(() => setActivePhoto((current) => (current + 1) % loginSlides.length), 9000)
-    return () => window.clearInterval(rotation)
-  }, [activePhoto])
-
-  const typedLines = featureCopy.split('\n')
-  const visibleTitle = typedLines[0]?.slice(0, typedLength) ?? ''
-  const visibleDescription = typedLines[1]?.slice(0, Math.max(0, typedLength - (typedLines[0]?.length ?? 0) - 1)) ?? ''
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setSubmitting(true)
     setError('')
+    const trimmedUsername = username.trim()
     try {
-      await signIn(username.trim(), password)
+      await signIn(trimmedUsername, password)
+      writeRememberedUsername(rememberMe ? trimmedUsername : null)
       setPassword('')
     } catch (error) {
       setError(getApiErrorMessage(error, 'login'))
@@ -82,70 +67,158 @@ function LoginScreen() {
     }
   }
 
-  return <main className="login-layout"><section className="login-card">
-    <header className="login-heading"><h2>Iniciar sesión</h2></header>
-    <header className="login-brand"><h1>SRAP</h1><p>Sistema de recuperación de aplicaciones distribuidas</p></header>
-    <form className="login-form" onSubmit={(event) => void submit(event)}>
-      <label htmlFor="username">Usuario</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg><input className="login-input" id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={64} /></span>
-      <label htmlFor="password">Contraseña</label><span className="login-input-wrap"><svg className="login-input-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2.5" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg><input className="login-input" id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} /></span>
-      {(error || restoreError) && <p className="field-error" role="alert">{error || getApiErrorMessage(restoreError)}</p>}
-      <button className="button button-primary" disabled={submitting}>{submitting ? 'Validando…' : 'Entrar'}</button>
-    </form>
-  </section><aside className="login-illustration" aria-label="Resiliencia y continuidad operativa"><div className="login-carousel">
-    <img key={loginSlides[activePhoto]?.src} className="login-photo" src={loginSlides[activePhoto]?.src} alt={loginSlides[activePhoto]?.alt} />
-    <div className="login-info-copy">
-      {currentFeature && <div className="login-feature-copy" aria-label={`${currentFeature.title}. ${currentFeature.description}`}>
-        <strong>{visibleTitle}</strong>
-        <p>{visibleDescription}</p>
-      </div>}
-    </div>
-    <button className="login-carousel-progress" type="button" aria-label="Pasar a la siguiente foto" onClick={() => setActivePhoto((current) => (current + 1) % loginSlides.length)}>
-      <span className="login-carousel-progress-track" aria-hidden="true">{loginSlides.map((slide, index) => <span className="login-carousel-progress-segment" key={slide.src}>
-          <span key={`${activePhoto}-${index}`} className={index < activePhoto ? 'is-complete' : index === activePhoto ? 'is-current' : ''} />
-        </span>)}</span>
-    </button>
-  </div></aside></main>
-}
+  return <main className="login-layout">
+    <div className="login-bg-image" aria-hidden="true" />
+    <section className="login-card">
+      <div className="login-crossfade">
+        <div className={`login-layer login-layer-skeleton ${restoring ? 'is-visible' : ''}`} aria-hidden={!restoring}>
+          <LoginSkeletonOverlay label="Verificando sesión…" active={restoring} />
+        </div>
+        <div className={`login-layer login-layer-content ${!restoring ? 'is-visible' : ''}`} aria-hidden={restoring}>
+          <div className="icloud-cluster" aria-hidden="true">
+            <span className="icloud-orb icloud-orb-top">
+              <SfIcon name="waveform" size={22} />
+            </span>
+            <span className="icloud-orb icloud-orb-top-right">
+              <SfIcon name="bolt" size={16} />
+            </span>
+            <span className="icloud-orb icloud-orb-right">
+              <SfIcon name="server" size={24} />
+            </span>
+            <span className="icloud-orb icloud-orb-left">
+              <SfIcon name="sliders" size={23} />
+            </span>
+            <span className="icloud-orb icloud-orb-bottom-left">
+              <SfIcon name="lock" size={16} />
+            </span>
+            <span className="icloud-orb icloud-orb-bottom-right">
+              <SfIcon name="person" size={18} />
+            </span>
+            <span className="icloud-orb icloud-orb-center">
+              <SfIcon name="shieldCheck" size={34} />
+            </span>
+          </div>
 
-function LoadingScreen({ label }: { label: string }) {
-  return <main className="loading-screen" role="status">
-    <span className="loading-indicator" aria-hidden="true" />
-    <span className="sr-only">{label}</span>
-  </main>
-}
-
-function NotFoundScreen() {
-  return <main className="not-found-screen">
-    <section className="not-found-content" aria-labelledby="not-found-title">
-      <p className="not-found-code">404</p>
-      <h1 id="not-found-title">Página no encontrada</h1>
-      <p>La dirección que abriste no corresponde a una página de SRAP.</p>
-      <Link className="button button-primary" to="/">Volver al inicio</Link>
+          <header className="login-header">
+            <h2>Iniciar sesión</h2>
+            <p className="login-subtitle">Sistema de recuperación de aplicaciones distribuidas</p>
+          </header>
+          <form className="login-form" onSubmit={(event) => void submit(event)}>
+            <label htmlFor="username">Usuario</label>
+            <span className="login-input-wrap">
+              <SfIcon name="person" className="login-input-icon" size={18} />
+              <input className="login-input" id="username" placeholder="Tu usuario" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={64} tabIndex={restoring ? -1 : 0} />
+            </span>
+            <label htmlFor="password">Contraseña</label>
+            <span className="login-input-wrap">
+              <SfIcon name="lock" className="login-input-icon" size={18} />
+              <input className="login-input" id="password" placeholder="••••••••••••••" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} tabIndex={restoring ? -1 : 0} />
+              <button className="login-password-toggle" type="button" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={showPassword} onClick={() => setShowPassword((current) => !current)} tabIndex={restoring ? -1 : 0}>
+                <SfIcon name={showPassword ? 'eyeSlash' : 'eye'} className="login-input-icon" size={18} />
+              </button>
+            </span>
+            <label className="login-remember" htmlFor="remember-username">
+              <input id="remember-username" type="checkbox" checked={rememberMe} onChange={(event) => { const checked = event.target.checked; setRememberMe(checked); if (!checked) writeRememberedUsername(null) }} tabIndex={restoring ? -1 : 0} />
+              <span>Recordar usuario</span>
+            </label>
+            {(error || restoreError) && <p className="field-error" role="alert">{error || getApiErrorMessage(restoreError)}</p>}
+            <button className="button button-primary login-submit" disabled={submitting || restoring} tabIndex={restoring ? -1 : 0}>
+              {submitting ? 'Validando…' : 'Entrar'}
+            </button>
+          </form>
+        </div>
+      </div>
     </section>
   </main>
 }
 
+function NotFoundScreen() {
+  const navigate = useNavigate()
+  return (
+    <HttpErrorScreen
+      family="4xx"
+      title="Contenido no disponible"
+      detail="No encontramos la página que buscabas. Verifica la dirección o vuelve al inicio."
+      primaryLabel="Volver al inicio"
+      onPrimary={() => navigate('/')}
+    />
+  )
+}
+
+function StatusErrorRoute({ code }: { code: '403' | '404' | '500' | '503' }) {
+  const navigate = useNavigate()
+  if (code === '403') {
+    return (
+      <HttpErrorScreen
+        family="4xx"
+        title="No pudimos validar tu acceso"
+        detail="No tienes permisos suficientes para abrir esta vista. Si necesitas acceso, comparte el identificador con un administrador."
+        onPrimary={() => navigate('/')}
+      />
+    )
+  }
+  if (code === '500' || code === '503') {
+    return (
+      <HttpErrorScreen
+        family="5xx"
+        title="Tuvimos un inconveniente temporal"
+        detail="No pudimos completar esta operación en este momento. Inténtalo nuevamente en unos instantes o comparte el identificador con soporte."
+        onPrimary={() => navigate('/')}
+      />
+    )
+  }
+  return <NotFoundScreen />
+}
+
 function AuthenticatedRoutes() {
-  const { session, restoring } = useAuth()
+  const { session, restoring, expectingSession } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  const knownPath = ['/', '/services', '/incidents', '/ai', '/settings'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  if (normalizedPath === '/error/403') return <StatusErrorRoute code="403" />
+  if (normalizedPath === '/error/404') return <StatusErrorRoute code="404" />
+  if (normalizedPath === '/error/500') return <StatusErrorRoute code="500" />
+  if (normalizedPath === '/error/503') return <StatusErrorRoute code="503" />
+  const knownPath = ['/', '/services', '/incidents', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
-  if (restoring) return <LoadingScreen label="Verificando sesión…" />
-  if (!session) return <LoginScreen />
-  return <LiveEventsProvider><Suspense fallback={<LoadingScreen label="Cargando sección…" />}><Routes>
+  if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
+  if (restoring || !session) return <LoginScreen restoring={restoring} />
+  return <ActiveApplicationProvider><LiveEventsProvider><Suspense fallback={<div className="page-stack"><SectionSkeleton label="Cargando sección…" /></div>}><Routes>
     <Route element={<AppShell />}>
       <Route index element={<OverviewPage />} />
       <Route path="services" element={<ServicesPage />} />
       <Route path="incidents" element={<IncidentsPage />} />
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
-      <Route path="ai" element={<IntelligencePage />} />
+      <Route path="rules" element={<RulesPage />} />
+      <Route path="training" element={<TrainingPage />} />
       <Route path="settings" element={<SettingsPage />} />
+      <Route path="profile" element={<ProfilePage />} />
       <Route path="*" element={<NotFoundScreen />} />
     </Route>
-  </Routes></Suspense></LiveEventsProvider>
+  </Routes></Suspense></LiveEventsProvider></ActiveApplicationProvider>
 }
 
 export default function App() {
-  return <AuthProvider><BrowserRouter><AuthenticatedRoutes /></BrowserRouter></AuthProvider>
+  return (
+    <GlobalErrorBoundary>
+      <AuthProvider>
+        <svg className="liquid-svg-defs" aria-hidden="true" focusable="false">
+          <defs>
+            <filter id="ios-liquid-glass" x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.009 0.009" numOctaves="2" seed="7" result="noise" />
+              <feGaussianBlur in="noise" stdDeviation="4" result="smoothNoise" />
+              <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="10" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+            <filter id="ios-liquid-lens" x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.007 0.007" numOctaves="2" seed="3" result="lensNoise" />
+              <feGaussianBlur in="lensNoise" stdDeviation="5" result="smoothLens" />
+              <feDisplacementMap in="SourceGraphic" in2="smoothLens" scale="16" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </defs>
+        </svg>
+        <BrowserRouter>
+          <AuthenticatedRoutes />
+        </BrowserRouter>
+      </AuthProvider>
+    </GlobalErrorBoundary>
+  )
 }

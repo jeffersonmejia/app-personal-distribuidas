@@ -31,7 +31,6 @@ const PRODUCTS_URL: &str = "http://127.0.0.1:18082";
 const ORDERS_URL: &str = "http://127.0.0.1:18083";
 const OBSERVER_METRICS_URL: &str = "http://127.0.0.1:9091/metrics";
 const PROMETHEUS_URL: &str = "http://127.0.0.1:9090";
-const AIOPS_METRICS_URL: &str = "http://127.0.0.1:8080/actuator/prometheus";
 const WSL_DISTRIBUTION: &str = "Ubuntu";
 const MAX_WAIT: Duration = Duration::from_secs(30);
 // Human-controlled cold startup is setup, separate from stage004's automated
@@ -177,7 +176,6 @@ async fn real_signals_scenario() -> TestResult<()> {
     wait_for_two_prometheus_counter_samples(&client).await?;
     wait_for_healthy_signals(&adapter).await?;
     let healthy = signal_evidence(&adapter)?;
-    let development_inference = wait_for_development_inference(&client, &auth, &product_id).await?;
 
     let product_container = format!("microservices-products{suffix}");
     let mut container_guard = ProductsContainerGuard::new(product_container);
@@ -212,8 +210,7 @@ async fn real_signals_scenario() -> TestResult<()> {
                 "telemetry": "real_local_services",
                 "verdict": "PASS",
                 "healthy": healthy,
-                "developmentInference": development_inference,
-                "hybridDiagnosis": hybrid_diagnosis,
+                "ruleDiagnosis": hybrid_diagnosis,
                 "failure": failure,
                 "restored": restored,
                 "stopCompletedAtUnixMs": stop_completed_at,
@@ -271,13 +268,14 @@ async fn wait_for_hybrid_evidence(
                 .ok_or("persisted hybrid conclusion is missing")?;
             if !["probable_origin", "ambiguous", "unknown"].contains(&kind)
                 || evidence.pointer("/outcome/decisionEligible") != Some(&Value::Bool(false))
-                || evidence.pointer("/outcome/model/decisionEligible") != Some(&Value::Bool(false))
-                || evidence.pointer("/outcome/model/advisoryOnly") != Some(&Value::Bool(true))
+                || evidence
+                    .pointer("/outcome/model")
+                    .is_some_and(|v| !v.is_null())
                 || row.get::<_, String>("event_type") != "DIAGNOSIS"
                 || row.get::<_, Option<f64>>("confidence").is_some()
             {
                 return Err(
-                    "development hybrid evidence violated its persisted eligibility contract"
+                    "rule-based diagnosis evidence violated its persisted eligibility contract"
                         .into(),
                 );
             }
@@ -303,63 +301,6 @@ async fn wait_for_hybrid_evidence(
             "hybrid fault evidence traffic",
         )
         .await?;
-        sleep(Duration::from_millis(500)).await;
-    }
-}
-
-async fn wait_for_development_inference(
-    client: &Client,
-    token: &str,
-    product_id: &str,
-) -> TestResult<Value> {
-    let started = std::time::Instant::now();
-    let deadline = started + Duration::from_secs(90);
-    loop {
-        // Real authenticated traffic supplies measured attempts for consecutive
-        // one-second windows. This creates orders, never synthetic metric values.
-        expect_order_status(
-            client,
-            token,
-            product_id,
-            StatusCode::CREATED,
-            "window warmup traffic",
-        )
-        .await?;
-        let response = client.get(AIOPS_METRICS_URL).send().await?;
-        let body = require_status(response, StatusCode::OK, "development inference metrics")
-            .await?
-            .text()
-            .await?;
-        let metric = |name: &str| -> Option<f64> {
-            body.lines()
-                .find(|line| {
-                    line.starts_with(&format!("{name}{{"))
-                        && line.contains("application=\"aiops-app\"")
-                        && line.contains("service=\"microservices-orders\"")
-                })
-                .and_then(|line| line.split_whitespace().last())
-                .and_then(|value| value.parse::<f64>().ok())
-                .filter(|value| value.is_finite())
-        };
-        if metric("aiops_development_inference_available") == Some(1.0)
-            && metric("aiops_development_inference_eligible_for_decision") == Some(0.0)
-            && let Some(window_end) = metric("aiops_development_inference_window_end_seconds")
-            && let Some(probability) = metric("aiops_development_prediction_probability_60s")
-            && (0.0..=1.0).contains(&probability)
-            && (0.0..=4.0).contains(&(chrono::Utc::now().timestamp() as f64 - window_end))
-        {
-            return Ok(json!({
-                "source": "real authenticated Orders→Products traffic",
-                "windowEndUnixSeconds": window_end,
-                "predictionProbability60s": probability,
-                "eligibleForDecision": false,
-                "warmupElapsedMs": started.elapsed().as_millis(),
-                "note": "Both checksum-validated synthetic ONNX tasks ran in the actual Rust runtime on CPU; this is compatibility evidence, not external model evaluation."
-            }));
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err("real consecutive telemetry did not reach the development CPU inference worker within 90 seconds".into());
-        }
         sleep(Duration::from_millis(500)).await;
     }
 }

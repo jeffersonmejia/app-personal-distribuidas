@@ -24,7 +24,7 @@ Microservicio de identidad del entorno de microservicios. Permite crear el prime
 
 ## 3. Tecnologías usadas
 
-- Java 25
+- Java 21
 - Quarkus 3.40.1.2
 - Maven Wrapper
 - PostgreSQL con Hibernate ORM y Flyway
@@ -72,7 +72,7 @@ flowchart TD
 
 ## 6. Instalación
 
-Requisitos: Windows, Java 25, Docker Desktop y los archivos locales de configuración y secretos.
+Requisitos: Windows, Java 21, Docker Desktop y los archivos locales de configuración y secretos.
 
 Ejecuta los comandos desde la raíz del repositorio. En una instalación nueva, si `.env` todavía no existe, inicializa la configuración local una sola vez:
 

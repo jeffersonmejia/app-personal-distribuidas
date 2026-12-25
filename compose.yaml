@@ -13,7 +13,7 @@ services:
       - "127.0.0.1:${AIOPS_POSTGRES_PORT:-55432}:5432"
     volumes:
       - aiops_pgdata:/var/lib/postgresql
-      - ./infrastructure/database/init/10-create-aiops-app-role.sh:/docker-entrypoint-initdb.d/10-create-aiops-app-role.sh:ro
+      - ./infrastructure/database/10-create-aiops-app-role.sh:/docker-entrypoint-initdb.d/10-create-aiops-app-role.sh:ro
     secrets:
       - aiops_bootstrap_password
       - aiops_app_password
@@ -52,7 +52,7 @@ services:
       - "127.0.0.1:${LAB_POSTGRES_PORT:-55433}:5432"
     volumes:
       - microservices_pgdata:/var/lib/postgresql
-      - ./infrastructure/database/init/10-create-microservices-service-databases.sh:/docker-entrypoint-initdb.d/10-create-microservices-service-databases.sh:ro
+      - ./infrastructure/database/10-create-microservices-service-databases.sh:/docker-entrypoint-initdb.d/10-create-microservices-service-databases.sh:ro
     secrets:
       - microservices_bootstrap_password
       - auth_db_password
@@ -81,10 +81,60 @@ services:
       - -c
       - idle_in_transaction_session_timeout=${POSTGRES_IDLE_TRANSACTION_TIMEOUT_MS:-60000}ms
 
+  nats:
+    image: nats:2.11-alpine
+    restart: unless-stopped
+    command:
+      - "-js"
+      - "-sd"
+      - "/data/jetstream"
+      - "-m"
+      - "8222"
+    ports:
+      - "127.0.0.1:${NATS_PORT:-4222}:4222"
+      - "127.0.0.1:${NATS_MONITOR_PORT:-8222}:8222"
+    volumes:
+      - nats_jetstream_data:/data/jetstream
+    cpus: 0.5
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  healops-files:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    command:
+      - "sh"
+      - "-c"
+      - "mkdir -p /data/files/avatars && chown -R nginx:nginx /data/files && exec nginx -g 'daemon off;'"
+    ports:
+      - "127.0.0.1:${HEALOPS_FILES_PORT:-9005}:8080"
+    volumes:
+      - healops_files_data:/data/files
+      - ./infrastructure/files/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    cpus: 0.25
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+
 volumes:
   aiops_pgdata:
   microservices_pgdata:
     name: ${LAB_POSTGRES_VOLUME:-app-personal-distribuidas_laboratory_pgdata}
+  nats_jetstream_data:
+  healops_files_data:
 
 secrets:
   aiops_bootstrap_password:

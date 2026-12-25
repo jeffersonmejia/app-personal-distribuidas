@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package healops.lab.products.v1;
+
+option java_multiple_files = true;
+option java_package = "ec.com.jeffersonmejia.laboratorio.contracts.products.v1";
+option java_outer_classname = "ProductsCatalogProto";
+
+service ProductCatalogGrpcService {
+  rpc GetActiveProduct (GetActiveProductRequest) returns (ProductReply);
+}
+
+message GetActiveProductRequest {
+  string product_id = 1;
+}
+
+message ProductReply {
+  string id = 1;
+  string sku = 2;
+  string name = 3;
+  string unit_price = 4;
+  string currency = 5;
+}

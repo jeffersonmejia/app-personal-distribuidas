@@ -1,5 +1,13 @@
 use std::fmt;
 
+#[path = "domain/telemetry_signals.rs"]
+pub mod telemetry_signals;
+
+pub use telemetry_signals::{
+    ContainerRuntimeSample, DatabasePoolOccupancy, DatabasePoolOccupancySource,
+    DependencyFailureRatio,
+};
+
 pub const STALE_AFTER_MS: i64 = 15_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

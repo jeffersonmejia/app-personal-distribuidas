@@ -132,7 +132,6 @@ pub(crate) struct RecoveryRuntime {
     approval_service: Arc<RecoveryApprovalService>,
     local_policy: LocalPolicy,
     policy: RecoveryPolicy,
-    require_eligible_model: bool,
     signing_key: Arc<ed25519_dalek::SigningKey>,
     signing_key_id: String,
     agent_id: AgentId,
@@ -159,7 +158,6 @@ impl RecoveryRuntime {
             approval_service: Arc::clone(&self.approval_service),
             local_policy: self.local_policy.clone(),
             policy: self.policy.clone(),
-            require_eligible_model: self.require_eligible_model,
             signing_key: Arc::clone(&self.signing_key),
             signing_key_id: self.signing_key_id.clone(),
             agent_id: self.agent_id,
@@ -373,7 +371,6 @@ pub(crate) async fn configured(
         approval_service,
         local_policy,
         policy,
-        require_eligible_model: config.require_eligible_model,
         signing_key,
         signing_key_id: config.command_signing_key_id,
         agent_id: config.verifier_agent_id,
@@ -390,6 +387,12 @@ pub(crate) async fn configured(
 fn validate_config(
     config: &RecoveryConfig,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if config.require_eligible_model {
+        return Err(
+            "require_eligible_model is unsupported after replacing ML inference with deterministic rules"
+                .into(),
+        );
+    }
     if config.bind_address.port() == 0
         || !config.bind_address.ip().is_loopback()
         || config.verifier_agent_id.is_nil()

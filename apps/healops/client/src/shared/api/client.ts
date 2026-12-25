@@ -1,16 +1,31 @@
 import type {
   AccessTokenResponse,
+  ActiveSessionList,
   ApiProblem,
+  ApplicationSecretList,
+  ApplicationSecretMetadata,
+  CreateRuleRequest,
   CsrfTokenResponse,
   EventTicket,
   IncidentDetail,
   IncidentPage,
   IncidentStatus,
-  ModelList,
   NotificationPage,
   ObservabilityOverview,
-  PredictionResponse,
+  RuleAssessmentResponse,
+  RuleCatalog,
+  RuleDefinition,
+  RuleEvaluationRequest,
+  RuleEvaluationResult,
+  ServiceActionResponse,
+  ServiceLifecycleAction,
+  ServiceRuntimeInfoList,
   ServiceTopology,
+  SupervisedApplicationDetail,
+  SupervisedApplicationList,
+  SupervisedApplicationSummary,
+  UpsertApplicationSecretRequest,
+  UpsertSupervisedApplicationRequest,
 } from './contracts'
 
 const apiBase = ((import.meta.env.VITE_AIOPS_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '')
@@ -36,19 +51,36 @@ export class ApiError extends Error {
 interface RequestOptions {
   token?: string | null
   csrf?: string | null
-  method?: 'GET' | 'POST' | 'PUT'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  body?: unknown
+  _csrfRetried?: boolean
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+let activeCsrfToken: string | null = null
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json', 'X-Correlation-Id': crypto.randomUUID() })
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
-  if (options.csrf) headers.set('X-CSRF-TOKEN', options.csrf)
+  const csrfHeader = options.csrf ? (activeCsrfToken ?? options.csrf) : null
+  if (csrfHeader) headers.set('X-CSRF-TOKEN', csrfHeader)
+  let serializedBody: string | undefined
+  if (options.body !== undefined) {
+    headers.set('Content-Type', 'application/json')
+    serializedBody = JSON.stringify(options.body)
+  }
 
   const response = await fetch(`${apiBase}${path}`, {
     method: options.method ?? 'GET',
     credentials: 'include',
     headers,
+    ...(serializedBody !== undefined ? { body: serializedBody } : {}),
   })
+  if (response.status === 403 && options.csrf && !options._csrfRetried) {
+    const freshCsrf = await loadCsrfToken().catch(() => null)
+    if (freshCsrf) {
+      return request<T>(path, { ...options, csrf: freshCsrf, _csrfRetried: true })
+    }
+  }
   if (response.status === 204) return undefined as T
   const body = (await response.json().catch(() => null)) as ApiProblem | T | null
   if (!response.ok) {
@@ -60,6 +92,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 export async function loadCsrfToken(): Promise<string> {
   const csrf = await request<CsrfTokenResponse>('/api/v1/auth/csrf')
+  activeCsrfToken = csrf.token
   return csrf.token
 }
 
@@ -91,6 +124,14 @@ export function logout(csrf: string): Promise<void> {
   return request('/api/v1/auth/logout', { method: 'POST', csrf })
 }
 
+export function listActiveSessions(token: string): Promise<ActiveSessionList> {
+  return request('/api/v1/auth/sessions', { token })
+}
+
+export function revokeActiveSession(token: string, csrf: string, sessionId: string): Promise<void> {
+  return request(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE', token, csrf })
+}
+
 export function getOverview(token: string): Promise<ObservabilityOverview> {
   return request('/api/v1/observability/overview', { token })
 }
@@ -99,8 +140,26 @@ export function getTopology(token: string): Promise<ServiceTopology> {
   return request('/api/v1/services', { token })
 }
 
-export function getIncidents(token: string, page: number, status?: IncidentStatus): Promise<IncidentPage> {
-  const query = new URLSearchParams({ page: String(page), size: '20' })
+export function getServicesRuntimeInfo(token: string): Promise<ServiceRuntimeInfoList> {
+  return request('/api/v1/services/runtime-info', { token })
+}
+
+export function executeServiceAction(
+  token: string,
+  csrf: string,
+  serviceId: string,
+  action: ServiceLifecycleAction,
+): Promise<ServiceActionResponse> {
+  return request(`/api/v1/services/${encodeURIComponent(serviceId)}/actions`, {
+    method: 'POST',
+    token,
+    csrf,
+    body: { action },
+  })
+}
+
+export function getIncidents(token: string, page: number, status?: IncidentStatus, size = 20): Promise<IncidentPage> {
+  const query = new URLSearchParams({ page: String(page), size: String(size) })
   if (status) query.set('status', status)
   return request(`/api/v1/incidents?${query}`, { token })
 }
@@ -109,12 +168,114 @@ export function getIncident(token: string, id: string): Promise<IncidentDetail> 
   return request(`/api/v1/incidents/${encodeURIComponent(id)}`, { token })
 }
 
-export function getModels(token: string): Promise<ModelList> {
-  return request('/api/v1/ai/models', { token })
+export function getRules(token: string): Promise<RuleCatalog> {
+  return request('/api/v1/rules', { token })
 }
 
-export function getPredictions(token: string): Promise<PredictionResponse> {
-  return request('/api/v1/ai/predictions', { token })
+export function createRule(token: string, csrf: string, payload: CreateRuleRequest): Promise<RuleDefinition> {
+  return request('/api/v1/rules', { method: 'POST', token, csrf, body: payload })
+}
+
+export function deleteRule(token: string, csrf: string, ruleId: string): Promise<void> {
+  return request(`/api/v1/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE', token, csrf })
+}
+
+export function getRuleAssessment(token: string): Promise<RuleAssessmentResponse> {
+  return request('/api/v1/rules/assessment', { token })
+}
+
+export function evaluateRules(
+  token: string,
+  csrf: string,
+  payload: RuleEvaluationRequest,
+): Promise<RuleEvaluationResult> {
+  return request('/api/v1/rules/evaluate', { method: 'POST', token, csrf, body: payload })
+}
+
+export function listApplications(token: string): Promise<SupervisedApplicationList> {
+  return request('/api/v1/applications', { token })
+}
+
+export function getApplication(token: string, applicationId: string): Promise<SupervisedApplicationDetail> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { token })
+}
+
+export function createApplication(
+  token: string,
+  csrf: string,
+  payload: UpsertSupervisedApplicationRequest,
+): Promise<SupervisedApplicationDetail> {
+  return request('/api/v1/applications', { method: 'POST', token, csrf, body: payload })
+}
+
+export function updateApplication(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  payload: UpsertSupervisedApplicationRequest,
+): Promise<SupervisedApplicationDetail> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { method: 'PUT', token, csrf, body: payload })
+}
+
+export function updateApplicationAccentColor(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  accentColor: string,
+): Promise<SupervisedApplicationSummary> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}/accent-color`, {
+    method: 'PUT',
+    token,
+    csrf,
+    body: { accentColor },
+  })
+}
+
+export function updateApplicationRefreshInterval(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  scrapeIntervalSeconds: number,
+): Promise<SupervisedApplicationSummary> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}/refresh-interval`, {
+    method: 'PUT',
+    token,
+    csrf,
+    body: { scrapeIntervalSeconds },
+  })
+}
+
+export function deleteApplication(token: string, csrf: string, applicationId: string): Promise<void> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { method: 'DELETE', token, csrf })
+}
+
+export function listApplicationSecrets(token: string, applicationId: string): Promise<ApplicationSecretList> {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}/secrets`, { token })
+}
+
+export function upsertApplicationSecret(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  secretKey: string,
+  payload: UpsertApplicationSecretRequest,
+): Promise<ApplicationSecretMetadata> {
+  return request(
+    `/api/v1/applications/${encodeURIComponent(applicationId)}/secrets/${encodeURIComponent(secretKey)}`,
+    { method: 'PUT', token, csrf, body: payload },
+  )
+}
+
+export function deleteApplicationSecret(
+  token: string,
+  csrf: string,
+  applicationId: string,
+  secretKey: string,
+): Promise<void> {
+  return request(
+    `/api/v1/applications/${encodeURIComponent(applicationId)}/secrets/${encodeURIComponent(secretKey)}`,
+    { method: 'DELETE', token, csrf },
+  )
 }
 
 export function getNotifications(token: string, page = 0): Promise<NotificationPage> {
@@ -127,6 +288,206 @@ export function markNotificationRead(token: string, csrf: string, id: string): P
 
 export function createEventTicket(token: string, csrf: string): Promise<EventTicket> {
   return request('/api/v1/events/tickets', { method: 'POST', token, csrf })
+}
+
+export async function uploadProfileAvatar(
+  token: string,
+  csrf: string,
+  file: File,
+): Promise<{ avatarUrl: string }> {
+  const send = async (csrfValue: string) => {
+    const headers = new Headers({
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'X-CSRF-TOKEN': csrfValue,
+      'X-Correlation-Id': crypto.randomUUID(),
+      'Content-Type': file.type || 'application/octet-stream',
+    })
+    return fetch(`${apiBase}/api/v1/auth/profile/avatar`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers,
+      body: file,
+    })
+  }
+
+  let response = await send(activeCsrfToken ?? csrf)
+  if (response.status === 403) {
+    const fresh = await loadCsrfToken().catch(() => null)
+    if (fresh) response = await send(fresh)
+  }
+  const body = (await response.json().catch(() => null)) as { avatarUrl?: string; message?: string; code?: string } | null
+  if (!response.ok || !body?.avatarUrl) {
+    throw new ApiError(response.status, body?.code ?? 'AVATAR_UPLOAD_FAILED', null)
+  }
+  return { avatarUrl: body.avatarUrl }
+}
+
+export interface UserProfilePayload {
+  firstNames: string
+  lastNames: string
+  email: string
+  phone: string
+}
+
+export function getUserProfile(token: string): Promise<UserProfilePayload> {
+  return request('/api/v1/auth/profile', { token })
+}
+
+export function updateUserProfile(
+  token: string,
+  csrf: string,
+  payload: UserProfilePayload,
+): Promise<UserProfilePayload> {
+  return request('/api/v1/auth/profile', {
+    method: 'PUT',
+    token,
+    csrf,
+    body: JSON.stringify(payload),
+  })
+}
+
+export interface ServiceProbeResult {
+  serviceId: string
+  reachable: boolean
+  protocol: 'HTTP' | 'TCP'
+  target: string
+  httpStatus: number | null
+  latencyMs: number
+  message: string
+}
+
+export function probeService(
+  token: string,
+  csrf: string,
+  serviceId: string,
+): Promise<ServiceProbeResult> {
+  return request(`/api/v1/services/${encodeURIComponent(serviceId)}/probe`, {
+    method: 'POST',
+    token,
+    csrf,
+  })
+}
+
+export function deleteProfileAvatar(token: string, csrf: string): Promise<void> {
+  return request('/api/v1/auth/profile/avatar', { method: 'DELETE', token, csrf })
+}
+
+export interface ContainerSnapshot {
+  mode: 'containers'
+  checkedAt: string | null
+  items: {
+    name: string
+    label: string
+    kind: 'service' | 'database'
+    engine: string
+    dependsOn: string[]
+    state: 'RUNNING' | 'STOPPED' | 'MISSING' | 'UNKNOWN'
+    observedAt: string | null
+    changedAt: string | null
+    affectedBy: string[]
+    metadata?: {
+      containerId: string
+      image: string
+      health: string | null
+      startedAt: string | null
+      restartCount: number
+      restartPolicy: string
+      exitCode: number | null
+      oomKilled: boolean
+      observedAt: string | null
+    } | null
+  }[]
+}
+
+export function getContainers(token: string): Promise<ContainerSnapshot> {
+  return request('/api/v1/containers', { token })
+}
+
+export interface NetworkSnapshot {
+  configured: boolean
+  observedAt: string
+  windowSeconds: number
+  logAvailable: boolean
+  proxyAvailable: boolean
+  bouncerAvailable: boolean
+  activeDecisions: number | null
+  sampled: boolean
+  requests: number
+  blocked: number
+  rateLimited: number
+  serverErrors: number
+  uniqueIps: number
+  ips: {
+    ip: string
+    requests: number
+    blocked: number
+    rateLimited: number
+    serverErrors: number
+    averageLatencyMs: number
+    services: string[]
+  }[]
+  timeline: { minute: number; requests: number; blocked: number; serverErrors: number }[]
+}
+
+export function getNetwork(token: string): Promise<NetworkSnapshot> {
+  return request('/api/v1/network', { token })
+}
+
+export interface FireTestPayload {
+  testType: string
+  serviceId: string
+  virtualUsers: number
+  durationSeconds: number
+  confirmNonProduction: boolean
+}
+
+export interface FireTimelinePoint {
+  second: number
+  requests: number
+  p95LatencyMs: number
+  errors: number
+}
+
+export interface ServiceResourceSnapshot {
+  cpuUsagePct: number | null
+  cpuQuotaVcpus: number
+  heapUsedMb: number | null
+  memoryQuotaMb: number
+  heapUsagePct: number | null
+  liveThreads: number | null
+  estimatedMaxRps: number | null
+  estimatedSafeVus: number | null
+  bottleneckResource: string
+  quotaSource: string
+  methodology: string
+}
+
+export interface FireTestResult {
+  engine: string
+  testType: string
+  serviceId: string
+  targetUrl: string
+  k6Script: string | null
+  virtualUsers: number
+  workerConcurrency?: number
+  durationSeconds: number
+  totalRequests: number
+  success2xx: number
+  errors4xx: number
+  errors5xx: number
+  networkErrors: number
+  requestsPerSecond: number
+  avgLatencyMs: number
+  p95LatencyMs: number
+  maxLatencyMs: number
+  summary: string
+  timeline?: FireTimelinePoint[]
+  serviceResources?: ServiceResourceSnapshot | null
+}
+
+export function runFireTest(token: string, csrf: string, payload: FireTestPayload): Promise<FireTestResult> {
+  return request('/api/v1/rules/fire-test', { method: 'POST', token, csrf, body: payload })
 }
 
 export function eventWebSocketUrl(path: string): string {

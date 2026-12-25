@@ -10,11 +10,12 @@ use aiops_platform::features::{
         domain::{IncidentObservation, IncidentStatus, ObservationState},
         infrastructure::{PostgresIncidentObservationStore, PostgresIncidentReader},
     },
-    intelligence::{
+    observability::domain::ServiceEdge,
+    rules::{
         application::{
             hybrid_diagnosis::{
                 DiagnosisFreshness, DiagnosisModelEvidence, DiagnosisWindowMetadata, FaultState,
-                HybridDiagnosisInput, TimedIncidentObservation, VerifiedCallGraph, diagnose_hybrid,
+                HybridDiagnosisInput, TimedIncidentObservation, VerifiedCallGraph, diagnose_rules,
             },
             ports::diagnosis_context::DiagnosisContextSource,
             ports::diagnosis_evidence::{
@@ -26,7 +27,6 @@ use aiops_platform::features::{
             postgres_diagnosis_context::PostgresDiagnosisContextSource,
         },
     },
-    observability::domain::ServiceEdge,
 };
 use deadpool_postgres::{Config as PgConfig, Pool, Runtime, tokio_postgres::NoTls};
 use uuid::Uuid;
@@ -184,7 +184,7 @@ async fn assert_fixture_services_are_unused(pool: &Pool) {
 
 fn record_for(
     target_id: Uuid,
-    dependency_id: Uuid,
+    related_observations: Vec<TimedIncidentObservation>,
     now_ms: i64,
     window_end_ms: i64,
     model: Option<DiagnosisModelEvidence>,
@@ -197,13 +197,7 @@ fn record_for(
             first_observed_at_unix_ms: now_ms - 5_000,
             last_observed_at_unix_ms: now_ms - 5_000,
         },
-        related_observations: vec![TimedIncidentObservation {
-            incident_id: dependency_id,
-            service_id: PRODUCTS.to_owned(),
-            state: FaultState::Down,
-            first_observed_at_unix_ms: now_ms - 10_000,
-            last_observed_at_unix_ms: now_ms - 4_000,
-        }],
+        related_observations,
         window: DiagnosisWindowMetadata {
             first_sample_unix_ms: window_end_ms - 29_000,
             last_sample_unix_ms: window_end_ms,
@@ -217,7 +211,7 @@ fn record_for(
         )
         .expect("verified test graph"),
     };
-    let outcome = diagnose_hybrid(
+    let outcome = diagnose_rules(
         input,
         now_ms,
         DiagnosisFreshness {
@@ -226,7 +220,7 @@ fn record_for(
             observation_max_age_ms: 35_000,
         },
     )
-    .expect("valid development diagnosis evidence");
+    .expect("valid rule-based diagnosis evidence");
     DiagnosisEvidenceRecord::new(
         target_id,
         DiagnosisWindowMetadata {
@@ -239,13 +233,14 @@ fn record_for(
     )
 }
 
-fn development_model(hash: &str) -> DiagnosisModelEvidence {
-    DiagnosisModelEvidence {
-        artifact_id: "integration-development-only".into(),
-        sha256: hash.into(),
-        decision_eligible: false,
-        fault_label: Some("dependency_unavailable".into()),
-    }
+fn dependency_observation(dependency_id: Uuid, now_ms: i64) -> Vec<TimedIncidentObservation> {
+    vec![TimedIncidentObservation {
+        incident_id: dependency_id,
+        service_id: PRODUCTS.to_owned(),
+        state: FaultState::Down,
+        first_observed_at_unix_ms: now_ms - 10_000,
+        last_observed_at_unix_ms: now_ms - 4_000,
+    }]
 }
 
 #[tokio::test]
@@ -309,10 +304,15 @@ async fn postgres_diagnosis_evidence_is_atomic_deduplicated_and_latest_only() {
 
     let probable = record_for(
         target_id,
-        dependency_id,
+        dependency_observation(dependency_id, now_ms),
         now_ms,
         now_ms - 1_000,
-        Some(development_model(DEVELOPMENT_HASH_UPPER)),
+        Some(DiagnosisModelEvidence {
+            artifact_id: "integration-advisory".into(),
+            sha256: DEVELOPMENT_HASH_UPPER.into(),
+            decision_eligible: false,
+            fault_label: Some("dependency_unavailable".into()),
+        }),
     );
     let canonical_hash = DEVELOPMENT_HASH_UPPER.to_ascii_lowercase();
     assert_eq!(
@@ -402,7 +402,7 @@ async fn postgres_diagnosis_evidence_is_atomic_deduplicated_and_latest_only() {
         "duplicate concurrent writes add one event"
     );
 
-    let unknown = record_for(target_id, dependency_id, now_ms, now_ms - 100, None);
+    let unknown = record_for(target_id, Vec::new(), now_ms, now_ms - 100, None);
     assert!(unknown.outcome.model.is_none());
     assert_eq!(
         writer
@@ -444,16 +444,14 @@ async fn postgres_diagnosis_evidence_is_atomic_deduplicated_and_latest_only() {
 
     let older_probable = record_for(
         target_id,
-        dependency_id,
+        dependency_observation(dependency_id, now_ms),
         now_ms,
         now_ms - 200,
-        Some(development_model(
-            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        )),
+        None,
     );
     assert!(matches!(
         &older_probable.outcome.conclusion,
-        aiops_platform::features::intelligence::application::hybrid_diagnosis::DiagnosisConclusion::ProbableOrigin { .. }
+        aiops_platform::features::rules::application::hybrid_diagnosis::DiagnosisConclusion::ProbableOrigin { .. }
     ));
     assert_eq!(
         writer

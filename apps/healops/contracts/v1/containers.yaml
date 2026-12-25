@@ -1,0 +1,114 @@
+openapi: 3.1.1
+info:
+  title: HealOps Container Monitoring API
+  version: 1.0.0
+  description: Read-only container availability without model inference or recovery actions.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - accessToken: []
+tags:
+  - name: containers
+    description: Service and microservices database container availability.
+paths:
+  /api/v1/containers:
+    get:
+      operationId: getContainerSnapshot
+      tags: [containers]
+      summary: Returns the latest deterministic container observations.
+      description: >-
+        RUNNING describes the container process, not application health.
+        STOPPED includes non-running containers. MISSING means the engine answered
+        successfully but the configured name was absent. UNKNOWN means the engine
+        could not be queried. affectedBy reports directly unavailable dependencies,
+        without claiming that a running service has itself stopped.
+      responses:
+        '200':
+          description: Latest observation, including UNKNOWN before the first engine response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '401':
+          description: A valid authenticated session is required.
+        '503':
+          description: Authentication storage is unavailable.
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Snapshot:
+      type: object
+      required: [mode, checkedAt, items]
+      properties:
+        mode:
+          const: containers
+        checkedAt:
+          type: [string, 'null']
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Container'
+    Container:
+      type: object
+      required: [name, label, kind, engine, dependsOn, state, observedAt, changedAt, affectedBy]
+      properties:
+        name:
+          type: string
+        label:
+          type: string
+        kind:
+          enum: [service, database]
+        engine:
+          enum: [docker, wsl]
+        dependsOn:
+          type: array
+          items: { type: string }
+        state:
+          enum: [RUNNING, STOPPED, MISSING, UNKNOWN]
+        observedAt:
+          type: [string, 'null']
+          format: date-time
+        changedAt:
+          type: [string, 'null']
+          format: date-time
+        affectedBy:
+          type: array
+          items: { type: string }
+        metadata:
+          description: Allowlisted Docker inspection fields sampled every 15 seconds; null when unavailable.
+          anyOf:
+            - $ref: '#/components/schemas/ContainerMetadata'
+            - type: 'null'
+    ContainerMetadata:
+      type: object
+      required: [containerId, image, health, startedAt, restartCount, restartPolicy, exitCode, oomKilled, observedAt]
+      properties:
+        containerId:
+          type: string
+        image:
+          type: string
+        health:
+          type: [string, 'null']
+          description: Docker health-check status; null when no health check exists.
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        restartCount:
+          type: integer
+          minimum: 0
+          description: Docker automatic restart count; does not count all manual recovery actions.
+        restartPolicy:
+          type: string
+        exitCode:
+          type: [integer, 'null']
+          description: Null while the container is running.
+        oomKilled:
+          type: boolean
+        observedAt:
+          type: [string, 'null']
+          format: date-time
