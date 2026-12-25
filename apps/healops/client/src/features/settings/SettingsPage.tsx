@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
+import { TrainingIntegrationsSection } from './TrainingIntegrationsSection'
 import { APP_ACCENT_COLORS, DEFAULT_ACCENT_COLOR } from '../../shared/theme/initializeTheme'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { SfIcon } from '../../shared/ui/SfIcon'
@@ -1102,7 +1103,9 @@ export function SettingsPage() {
 
   // viewMode: 'list' shows only the clean CRUD table; 'create' or 'edit' shows the focused sectioned workspace.
   const [searchParams, setSearchParams] = useSearchParams()
-  const [settingsTab, setSettingsTab] = useState<'apps' | 'api'>('apps')
+  const [settingsTab, setSettingsTab] = useState<'apps' | 'api' | 'training'>(() =>
+    searchParams.get('tab') === 'training' ? 'training' : 'apps',
+  )
   const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>(() => (
     isAdmin && searchParams.get('newApp') === '1' ? 'create' : 'list'
   ))
@@ -1390,6 +1393,15 @@ export function SettingsPage() {
             >
               Documentación API
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settingsTab === 'training'}
+              className={`ios-segment${settingsTab === 'training' ? ' is-active' : ''}`}
+              onClick={() => setSettingsTab('training')}
+            >
+              Entrenamiento
+            </button>
           </div>
         </div>
       )}
@@ -1406,6 +1418,10 @@ export function SettingsPage() {
 
           {viewMode === 'list' && settingsTab === 'api' && (
             <ApiIntegrationGuide onStartCreateApp={startCreateApp} isAdmin={isAdmin} />
+          )}
+
+          {viewMode === 'list' && settingsTab === 'training' && (
+            <TrainingIntegrationsSection isAdmin={isAdmin} />
           )}
 
           {viewMode === 'list' && settingsTab === 'apps' && (

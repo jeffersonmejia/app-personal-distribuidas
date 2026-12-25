@@ -298,6 +298,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         applications_router(ApplicationsHttpState::new(applications_repository)).route_layer(
             middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
         );
+    let training_state = super::training::TrainingHttpState::new(telemetry_source.clone());
 
     let app =
         Router::new()
@@ -313,6 +314,12 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .merge(super::fire_tests::protected_router().route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
             ))
+            .merge(super::training::colab_sync_router(training_state.clone()))
+            .merge(
+                super::training::protected_router(training_state).route_layer(
+                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+                ),
+            )
             .merge(protected_incidents)
             .merge(protected_recovery)
             .merge(protected_rules)

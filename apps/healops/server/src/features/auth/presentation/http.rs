@@ -889,6 +889,7 @@ pub async fn require_csrf(request: Request<Body>, next: Next) -> Response {
             | axum::http::Method::OPTIONS
             | axum::http::Method::TRACE
     ) || (method == axum::http::Method::POST && path == "/api/v1/auth/bootstrap")
+        || (method == axum::http::Method::POST && path.starts_with("/api/v1/training/colab/"))
     {
         return next.run(request).await;
     }
