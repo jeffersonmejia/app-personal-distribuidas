@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   createRule,
   deleteRule,
@@ -511,6 +511,7 @@ function MatchedRuleList({
   showFilters?: boolean
 }) {
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<string>('5')
   const [stateFilter, setStateFilter] = useState<'all' | 'triggered' | 'ok'>('all')
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | RuleCategory>('ALL')
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
@@ -543,13 +544,14 @@ function MatchedRuleList({
     return true
   })
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / RULES_PER_PAGE))
+  const pageSizeNum = Math.max(1, Number(pageSize) || RULES_PER_PAGE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSizeNum))
   const safePage = Math.min(page, totalPages)
-  const start = (safePage - 1) * RULES_PER_PAGE
-  const paged = filtered.slice(start, start + RULES_PER_PAGE)
+  const start = (safePage - 1) * pageSizeNum
+  const paged = filtered.slice(start, start + pageSizeNum)
 
   return (
-    <div className="page-stack">
+    <div className="incident-recent-section">
       {showFilters && (
         <div className="overview-toolbar">
           <div className="ios-segmented-control" role="tablist" aria-label="Filtrar reglas por disparo">
@@ -582,18 +584,34 @@ function MatchedRuleList({
             </button>
           </div>
 
-          <IosSelect
-            ariaLabel="Filtrar por categoría"
-            icon="sliders"
-            value={categoryFilter}
-            options={[
-              { value: 'ALL', label: 'Todas las categorías' },
-              { value: 'HEALTH', label: 'Salud' },
-              { value: 'DIAGNOSIS', label: 'Diagnóstico' },
-              { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
-            ]}
-            onChange={(next) => triggerFilterTransition(() => setCategoryFilter(next))}
-          />
+          <div className="incident-recent-controls">
+            <IosSelect
+              ariaLabel="Filtrar por categoría"
+              icon="sliders"
+              value={categoryFilter}
+              options={[
+                { value: 'ALL', label: 'Todas las categorías' },
+                { value: 'HEALTH', label: 'Salud' },
+                { value: 'DIAGNOSIS', label: 'Diagnóstico' },
+                { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
+              ]}
+              onChange={(next) => triggerFilterTransition(() => setCategoryFilter(next))}
+            />
+            <IosSelect
+              ariaLabel="Reglas por página"
+              value={pageSize}
+              options={[
+                { value: '5', label: '5 por página' },
+                { value: '10', label: '10 por página' },
+                { value: '20', label: '20 por página' },
+                { value: '50', label: '50 por página' },
+              ]}
+              onChange={(next) => {
+                setPageSize(next)
+                setPage(1)
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -602,79 +620,104 @@ function MatchedRuleList({
       ) : paged.length === 0 ? (
         <EmptyState>No hay reglas que coincidan con este filtro.</EmptyState>
       ) : (
-        <ul key={`${stateFilter}-${categoryFilter}-${safePage}`} className="matched-rule-list section-fade-in">
-          {paged.map((rule) => {
-            const canEdit = isAdmin && Boolean(thresholds && onSaveThresholds) && isEditableRule(rule.ruleId)
-            const isEditing = editingRuleId === rule.ruleId
-            return (
-              <li key={rule.ruleId} className={`matched-rule-item ${rule.triggered ? 'is-triggered' : ''}`}>
-                <div className="matched-rule-header">
-                  <div className="health-card-top">
-                    <span className={`health-icon-badge health-tone-${categoryTone(rule.category)}`} aria-hidden="true">
-                      <SfIcon name={categoryIcon(rule.category)} size={14} />
-                    </span>
-                    <strong>{rule.ruleName}</strong>
-                  </div>
-                  <div className="inline-pills">
-                    <span className="pill-tag">{formatCategory(rule.category)}</span>
-                    <span className={`severity severity-${rule.severity.toLowerCase()}`}>{localizeOperationalLabel(rule.severity)}</span>
-                    <span className={`status-traffic-pill service-node-pill ${rule.triggered ? 'tone-red' : 'tone-green'}`}>
-                      <i className="traffic-dot" aria-hidden="true" />
-                      <span>{rule.triggered ? 'Activada' : 'Sin disparo'}</span>
-                    </span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        className="button button-secondary crud-action-btn"
-                        onClick={() => setEditingRuleId(isEditing ? null : rule.ruleId)}
-                      >
-                        <SfIcon name="sliders" size={12} />
-                        <span>{isEditing ? 'Cerrar' : 'Editar'}</span>
-                      </button>
+        <div key={`${stateFilter}-${categoryFilter}-${safePage}-${pageSize}`} className="incident-recent-table-wrap section-fade-in">
+          <table className="incident-recent-table">
+            <thead>
+              <tr>
+                <th>No.</th>
+                <th>Regla</th>
+                <th>Categoría</th>
+                <th>Estado</th>
+                <th>Observado / Umbral</th>
+                <th>Detalle</th>
+                {isAdmin && <th>Acción</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {paged.map((rule, idx) => {
+                const rowNumber = start + idx + 1
+                const canEdit = isAdmin && Boolean(thresholds && onSaveThresholds) && isEditableRule(rule.ruleId)
+                const isEditing = editingRuleId === rule.ruleId
+                return (
+                  <Fragment key={rule.ruleId}>
+                    <tr>
+                      <td className="incident-recent-num">{rowNumber}</td>
+                      <td><strong>{rule.ruleName}</strong></td>
+                      <td>
+                        <span className="pill-badge">
+                          <SfIcon name={categoryIcon(rule.category)} size={11} />
+                          <span>{formatCategory(rule.category)}</span>
+                        </span>
+                      </td>
+                      <td>
+                        <span className="status-traffic-pill setup-decision-pill">
+                          <span className={`traffic-dot ${rule.triggered ? 'tone-red' : 'tone-green'}`} aria-hidden="true" />
+                          <span>{rule.triggered ? 'Activada' : 'Sin disparo'}</span>
+                        </span>
+                      </td>
+                      <td className="incident-recent-time">
+                        {rule.observedValue === null ? 'Sin dato' : rule.observedValue}
+                        {' / '}
+                        {rule.threshold === null ? '—' : rule.threshold}
+                      </td>
+                      <td className="incident-recent-detail">
+                        <strong>{rule.reason}</strong>
+                        <div>{humanRuleExplanation(rule)}</div>
+                      </td>
+                      {isAdmin && (
+                        <td>
+                          {canEdit ? (
+                            <button
+                              type="button"
+                              className="button button-secondary crud-action-btn"
+                              onClick={() => setEditingRuleId(isEditing ? null : rule.ruleId)}
+                            >
+                              <SfIcon name="sliders" size={12} />
+                              <span>{isEditing ? 'Cerrar' : 'Editar'}</span>
+                            </button>
+                          ) : (
+                            <span className="incident-recent-time">—</span>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                    {isEditing && thresholds && onSaveThresholds && (
+                      <tr>
+                        <td colSpan={isAdmin ? 7 : 6}>
+                          <RuleThresholdInlineEditor
+                            ruleId={rule.ruleId}
+                            thresholds={thresholds}
+                            saving={savingThreshold}
+                            onSave={async (next) => {
+                              await onSaveThresholds(next)
+                              setEditingRuleId(null)
+                            }}
+                            onCancel={() => setEditingRuleId(null)}
+                          />
+                        </td>
+                      </tr>
                     )}
-                  </div>
-                </div>
-                <p>{rule.reason}</p>
-                <div className="matched-rule-meta">
-                  <span>Regla: <code>{rule.ruleId}</code></span>
-                  <span>Observado: {rule.observedValue === null ? 'N/D' : rule.observedValue}</span>
-                  <span>Umbral: {rule.threshold === null ? 'N/D' : rule.threshold}</span>
-                </div>
-                <p className="rule-human-note">
-                  <SfIcon name="shieldCheck" size={13} className="service-metric-icon" />
-                  <span>{humanRuleExplanation(rule)}</span>
-                </p>
-                {isEditing && thresholds && onSaveThresholds && (
-                  <RuleThresholdInlineEditor
-                    ruleId={rule.ruleId}
-                    thresholds={thresholds}
-                    saving={savingThreshold}
-                    onSave={async (next) => {
-                      await onSaveThresholds(next)
-                      setEditingRuleId(null)
-                    }}
-                    onCancel={() => setEditingRuleId(null)}
-                  />
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      {totalPages > 1 && (
-        <div className="pagination">
-          <span>Mostrando {start + 1}–{Math.min(start + RULES_PER_PAGE, filtered.length)} de {filtered.length} reglas, página {safePage} de {totalPages}</span>
-          <div>
-            <button type="button" className="button button-secondary" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-              Anterior
-            </button>
-            <button type="button" className="button button-secondary" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
-              Siguiente
-            </button>
-          </div>
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
+
+      <nav className="incident-pagination-bar" aria-label="Paginación de reglas">
+        <span className="incident-pagination-meta">
+          Página {safePage} de {totalPages}
+        </span>
+        <div className="incident-pagination-actions">
+          <button type="button" className="button button-secondary" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+            Anterior
+          </button>
+          <button type="button" className="button button-secondary" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+            Siguiente
+          </button>
+        </div>
+      </nav>
     </div>
   )
 }

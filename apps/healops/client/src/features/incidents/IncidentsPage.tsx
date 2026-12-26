@@ -19,6 +19,20 @@ type SeverityFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'INFO'
 type OriginFilter = 'ALL' | 'RULES' | 'MODEL' | 'MANUAL'
 type DetectionOrigin = 'RULES' | 'MODEL' | 'MANUAL'
 
+function formatRelativeTime(iso: string | undefined, nowMs: number): string {
+  if (!iso) return 'Ahora'
+  const parsed = Date.parse(iso)
+  if (Number.isNaN(parsed)) return 'Ahora'
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000))
+  if (diffSec < 45) return 'Ahora'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `Hace ${diffMin} min`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `Hace ${diffHr} h`
+  const diffDays = Math.floor(diffHr / 24)
+  return `Hace ${diffDays} d`
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -294,7 +308,13 @@ export function IncidentsPage() {
   const [completedMessage, setCompletedMessage] = useState<string | null>(null)
   const [decisionsPage, setDecisionsPage] = useState(1)
   const [decisionsPageSize, setDecisionsPageSize] = useState<string>('5')
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now())
   const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTickMs(Date.now()), 30000)
+    return () => window.clearInterval(id)
+  }, [])
 
   const loadOnnxInference = useCallback(async () => {
     if (!session) return
@@ -535,7 +555,7 @@ export function IncidentsPage() {
                       className={`ios-segment${mainTab === 'approvals' ? ' is-active' : ''}`}
                       onClick={() => setMainTab('approvals')}
                     >
-                      Aprobación humana{pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}
+                      Aprobación humana ({onnxState?.decisions?.length ?? 0})
                     </button>
                     <button
                       type="button"
@@ -707,7 +727,6 @@ export function IncidentsPage() {
                                   setDecisionsPage(1)
                                 }}
                               />
-                              <span className="pill-badge">{allDecisions.length} registros</span>
                             </div>
                           </div>
 
@@ -715,21 +734,25 @@ export function IncidentsPage() {
                             <table className="incident-recent-table">
                               <thead>
                                 <tr>
+                                  <th>No.</th>
                                   <th>Servicio</th>
                                   <th>Origen</th>
                                   <th>Diagnóstico</th>
                                   <th>Estado</th>
+                                  <th>Tiempo</th>
                                   <th>Detalle</th>
                                   <th>Aprobar</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {pagedDecisions.map((item) => {
+                                {pagedDecisions.map((item, idx) => {
+                                  const rowNumber = (safePage - 1) * pageSizeNum + idx + 1
                                   const isPending = item.status === 'pending_approval'
                                   const isApproved = item.status === 'approved_executed' || item.status === 'auto_executed'
                                   const isLocked = !isPending || !isAdmin || decidingId === item.id
                                   return (
                                     <tr key={item.id}>
+                                      <td className="incident-recent-num">{rowNumber}</td>
                                       <td><strong>{item.serviceName}</strong></td>
                                       <td>
                                         <span className="pill-badge">
@@ -743,6 +766,12 @@ export function IncidentsPage() {
                                           <span className={`traffic-dot tone-${decisionStatusTone(item.status)}`} aria-hidden="true" />
                                           <span>{decisionStatusLabel(item.status)}</span>
                                         </span>
+                                      </td>
+                                      <td
+                                        className="incident-recent-time"
+                                        title={item.updatedAt || item.createdAt ? new Date(item.updatedAt || item.createdAt).toLocaleString('es-EC') : undefined}
+                                      >
+                                        {formatRelativeTime(item.updatedAt || item.createdAt, nowTickMs)}
                                       </td>
                                       <td className="incident-recent-detail">
                                         {renderDecisionDetail(item, approverName).map((segment, segIdx) =>
