@@ -29,7 +29,6 @@ const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: b
   { to: '/services', label: 'Servicios', icon: 'server' },
   { to: '/incidents', label: 'Incidentes', icon: 'clock' },
   { to: '/rules', label: 'Reglas', icon: 'sliders' },
-  { to: '/training', label: 'Entrenamiento', icon: 'cpu' },
   { to: '/settings', label: 'Ajustes', icon: 'gear' },
 ]
 
@@ -236,17 +235,43 @@ export function AppShell() {
   const { lastEvent, connection } = useLiveEvents()
   const [asideAvatarBroken, setAsideAvatarBroken] = useState(false)
   const [islandAlert, setIslandAlert] = useState<IslandAlert | null>(null)
+  const [renderedIslandAlert, setRenderedIslandAlert] = useState<IslandAlert | null>(null)
   const islandTimerRef = useRef<number | null>(null)
+  const islandExitRef = useRef<number | null>(null)
   const displayName = getDisplayFirstName(profile, session?.username)
   const fullName = [profile.firstNames, profile.lastNames].filter(Boolean).join(' ')
   const frameRef = useRef<HTMLDivElement>(null)
 
+  const clearIslandAlert = () => {
+    setIslandAlert(null)
+    if (islandExitRef.current !== null) window.clearTimeout(islandExitRef.current)
+    islandExitRef.current = window.setTimeout(() => {
+      setRenderedIslandAlert(null)
+      islandExitRef.current = null
+    }, 440)
+  }
+
   const showIslandAlert = (alert: IslandAlert, durationMs = 9000) => {
+    if (islandExitRef.current !== null) {
+      window.clearTimeout(islandExitRef.current)
+      islandExitRef.current = null
+    }
     setIslandAlert(alert)
+    setRenderedIslandAlert(alert)
     if (islandTimerRef.current !== null) window.clearTimeout(islandTimerRef.current)
     if (!alert.sticky) {
       islandTimerRef.current = window.setTimeout(() => {
-        setIslandAlert((current) => (current?.id === alert.id ? null : current))
+        setIslandAlert((current) => {
+          if (current?.id === alert.id) {
+            if (islandExitRef.current !== null) window.clearTimeout(islandExitRef.current)
+            islandExitRef.current = window.setTimeout(() => {
+              setRenderedIslandAlert((shown) => (shown?.id === alert.id ? null : shown))
+              islandExitRef.current = null
+            }, 440)
+            return null
+          }
+          return current
+        })
         islandTimerRef.current = null
       }, durationMs)
     }
@@ -255,6 +280,7 @@ export function AppShell() {
   useEffect(() => {
     return () => {
       if (islandTimerRef.current !== null) window.clearTimeout(islandTimerRef.current)
+      if (islandExitRef.current !== null) window.clearTimeout(islandExitRef.current)
     }
   }, [])
 
@@ -334,39 +360,46 @@ export function AppShell() {
       <header className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}`}>
         <ColorSchemeToggle />
 
-        {islandAlert && (
-          <div key={islandAlert.id} className="island-activity" role="status" aria-live="polite">
-            <button
-              type="button"
-              className="island-activity-trigger"
-              onClick={() => {
-                if (islandAlert.route) navigate(islandAlert.route)
-                if (!islandAlert.sticky) setIslandAlert(null)
-              }}
-            >
-              <span className={`island-pulse-badge island-badge-${islandAlert.tone}`} aria-hidden="true">
-                <SfIcon name={islandAlert.icon} size={13} />
-              </span>
-              <span className="island-activity-copy">
-                <strong>{islandAlert.title}</strong>
-                <small>{islandAlert.detail}</small>
-              </span>
-              <span className={`island-wave island-wave-${islandAlert.tone}`} aria-hidden="true">
-                <i /><i /><i /><i />
-              </span>
-            </button>
-            {!islandAlert.sticky && (
+        <div
+          className={`island-activity-shell${islandAlert ? ' is-open' : ''}`}
+          aria-hidden={!islandAlert}
+        >
+          {renderedIslandAlert && (
+            <div key={renderedIslandAlert.id} className="island-activity" role="status" aria-live="polite">
               <button
                 type="button"
-                className="island-dismiss-btn"
-                aria-label="Cerrar aviso"
-                onClick={() => setIslandAlert(null)}
+                className="island-activity-trigger"
+                tabIndex={islandAlert ? 0 : -1}
+                onClick={() => {
+                  if (renderedIslandAlert.route) navigate(renderedIslandAlert.route)
+                  if (!renderedIslandAlert.sticky) clearIslandAlert()
+                }}
               >
-                ×
+                <span className={`island-pulse-badge island-badge-${renderedIslandAlert.tone}`} aria-hidden="true">
+                  <SfIcon name={renderedIslandAlert.icon} size={13} />
+                </span>
+                <span className="island-activity-copy">
+                  <strong>{renderedIslandAlert.title}</strong>
+                  <small>{renderedIslandAlert.detail}</small>
+                </span>
+                <span className={`island-wave island-wave-${renderedIslandAlert.tone}`} aria-hidden="true">
+                  <i /><i /><i /><i />
+                </span>
               </button>
-            )}
-          </div>
-        )}
+              {!renderedIslandAlert.sticky && (
+                <button
+                  type="button"
+                  className="island-dismiss-btn"
+                  aria-label="Cerrar aviso"
+                  tabIndex={islandAlert ? 0 : -1}
+                  onClick={clearIslandAlert}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {session && <NotificationCenter />}
       </header>

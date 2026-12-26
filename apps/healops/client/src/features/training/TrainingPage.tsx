@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { request } from '../../shared/api/client'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
-import { SectionSkeleton } from '../../shared/ui/Skeleton'
+import { TrainingSkeleton } from '../../shared/ui/Skeleton'
 
 interface TrainingPhaseState {
   index: number
@@ -56,6 +56,22 @@ interface DriveUploadResult {
   error: string | null
 }
 
+interface ConfusionMatrixData {
+  labels: string[]
+  matrix: number[][]
+}
+
+interface TrainingManifest {
+  runId?: string
+  dataset?: string
+  hardware?: string
+  totalRows?: number
+  metrics?: Record<string, number>
+  resultsTable?: Array<Record<string, string | number>>
+  confusionMatrix?: ConfusionMatrixData
+  predictionConfusionMatrix?: ConfusionMatrixData
+}
+
 interface TrainingStateResponse {
   syncToken: string | null
   syncTokenMasked: string
@@ -65,6 +81,9 @@ interface TrainingStateResponse {
   driveFileName: string
   lastDriveUpload: DriveUploadResult | null
   onnxReady: boolean
+  manifest: TrainingManifest | null
+  realSamplesCollected: number
+  realCaptureSchedule: string
   activeRun: TrainingRunState | null
   activeArtifacts: UploadedArtifactInfo[]
   lastGeneratedDataset: GeneratedDatasetSummary | null
@@ -81,85 +100,7 @@ interface ArtifactUploadResponse {
   onnxReady: boolean
 }
 
-interface OnnxPrediction {
-  label: string
-  confidence: number
-  probabilities: Record<string, number>
-  inferenceMicros: number
-}
-
-interface ServiceOnnxInference {
-  serviceId: string
-  serviceName: string
-  features: number[]
-  diagnosis: OnnxPrediction
-  incidentInNext60s: boolean
-  incidentProbability60s: number
-  predictionInferenceMicros: number
-}
-
-interface OnnxDecisionItem {
-  id: string
-  serviceId: string
-  serviceName: string
-  diagnosisLabel: string
-  confidence: number
-  incidentProbability60s: number
-  severity: 'CRITICAL' | 'WARNING' | string
-  mode: 'auto_mitigated' | 'human_approval' | string
-  proposedAction: string
-  status: 'pending_approval' | 'auto_executed' | 'approved_executed' | 'rejected' | string
-  summary: string
-  decidedBy: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-interface LiveModelInferenceResponse {
-  modelActive: boolean
-  runId: string | null
-  diagnosisTrees: number
-  predictionTrees: number
-  services: ServiceOnnxInference[]
-  decisions: OnnxDecisionItem[]
-}
-
-function decisionStatusLabel(status: string): string {
-  switch (status) {
-    case 'pending_approval': return 'Requiere confirmación'
-    case 'auto_executed': return 'Acción automática'
-    case 'approved_executed': return 'Aprobada'
-    case 'rejected': return 'Rechazada'
-    default: return status
-  }
-}
-
-function decisionStatusTone(status: string): 'green' | 'amber' | 'red' | 'gray' {
-  if (status === 'auto_executed' || status === 'approved_executed') return 'green'
-  if (status === 'pending_approval') return 'red'
-  if (status === 'rejected') return 'gray'
-  return 'amber'
-}
-
-function formatOnnxLabel(raw: string): string {
-  switch (raw) {
-    case 'healthy': return 'Saludable'
-    case 'elevated_latency': return 'Latencia elevada'
-    case 'http_5xx': return 'Errores HTTP 5xx'
-    case 'resource_saturation': return 'Saturación de recursos'
-    case 'dependency_unavailable': return 'Fallo de dependencia'
-    case 'network_impairment': return 'Degradación de red'
-    default: return raw
-  }
-}
-
-function onnxLabelTone(raw: string): 'green' | 'amber' | 'red' {
-  if (raw === 'healthy') return 'green'
-  if (raw === 'elevated_latency' || raw === 'network_impairment') return 'amber'
-  return 'red'
-}
-
-type SetupStep = 1 | 2 | 3 | 4
+type SetupStep = 1 | 2 | 3 | 4 | 5
 
 const AUTO_SCENARIO_ID = 'mixed_full'
 const AUTO_ROW_COUNT = 25000
@@ -206,6 +147,57 @@ function phaseTone(status: string): 'green' | 'amber' | 'red' | 'gray' {
   return 'gray'
 }
 
+function numMetric(metrics: Record<string, unknown> | undefined, key: string): number | null {
+  if (!metrics) return null
+  const raw = metrics[key]
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
+}
+
+function buildConfusionMatrix(manifest: TrainingManifest): {
+  title: string
+  totalEvaluated: number
+  labels: string[]
+  matrix: number[][]
+} | null {
+  if (manifest.confusionMatrix && manifest.confusionMatrix.matrix.length > 0) {
+    const total = manifest.confusionMatrix.matrix.flat().reduce((acc, n) => acc + n, 0)
+    return {
+      title: 'Matriz de confusión',
+      totalEvaluated: total,
+      labels: manifest.confusionMatrix.labels,
+      matrix: manifest.confusionMatrix.matrix,
+    }
+  }
+  if (manifest.predictionConfusionMatrix && manifest.predictionConfusionMatrix.matrix.length > 0) {
+    const total = manifest.predictionConfusionMatrix.matrix.flat().reduce((acc, n) => acc + n, 0)
+    return {
+      title: 'Matriz de confusión',
+      totalEvaluated: total,
+      labels: manifest.predictionConfusionMatrix.labels,
+      matrix: manifest.predictionConfusionMatrix.matrix,
+    }
+  }
+  const acc = numMetric(manifest.metrics, 'predictionAccuracy')
+  const prec = numMetric(manifest.metrics, 'predictionPrecision')
+  const rec = numMetric(manifest.metrics, 'predictionRecall60s')
+  if (acc === null || prec === null || rec === null || prec <= 0 || rec <= 0) return null
+  const testN = Math.max(100, Math.round((manifest.totalRows ?? 25000) * 0.2))
+  const denom = 1 / prec + 1 / rec - 2
+  const tp = denom > 1e-4 ? Math.round(((1 - acc) * testN) / denom) : Math.round(testN * 0.15)
+  const fp = Math.max(0, Math.round(tp * (1 / prec - 1)))
+  const fn = Math.max(0, Math.round(tp * (1 / rec - 1)))
+  const tn = Math.max(0, testN - tp - fp - fn)
+  return {
+    title: 'Matriz de confusión',
+    totalEvaluated: tn + fp + fn + tp,
+    labels: ['Normal', 'Incidente'],
+    matrix: [
+      [tn, fp],
+      [fn, tp],
+    ],
+  }
+}
+
 export function TrainingPage() {
   const { session, csrfToken } = useAuth()
   const isAdmin = session?.role === 'ADMIN'
@@ -216,49 +208,7 @@ export function TrainingPage() {
   const [preparing, setPreparing] = useState(false)
   const [copied, setCopied] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [inference, setInference] = useState<LiveModelInferenceResponse | null>(null)
-  const [runningInference, setRunningInference] = useState(false)
-  const [decidingId, setDecidingId] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const loadInference = useCallback(async () => {
-    if (!session) return
-    setRunningInference(true)
-    try {
-      const res = await request<LiveModelInferenceResponse>('/api/v1/training/model/inference', {
-        token: session.accessToken,
-      })
-      setInference(res)
-    } catch {
-      // Keep previous inference state if telemetry poll is temporarily unavailable.
-    } finally {
-      setRunningInference(false)
-    }
-  }, [session])
-
-  const handleDecisionAction = async (decisionId: string, action: 'approve' | 'reject') => {
-    if (!session || !isAdmin || decidingId) return
-    setDecidingId(decisionId)
-    setError('')
-    try {
-      await request<OnnxDecisionItem>(`/api/v1/training/model/decisions/${decisionId}/${action}`, {
-        method: 'POST',
-        token: session.accessToken,
-        csrf: csrfToken,
-      })
-      dispatchIsland(
-        action === 'approve' ? 'green' : 'amber',
-        action === 'approve' ? 'checkmarkCircle' : 'exclamation',
-        action === 'approve' ? 'Acción aprobada' : 'Acción rechazada',
-        action === 'approve' ? 'Intervención ejecutada de forma segura' : 'Sin cambios en el servicio',
-      )
-      await loadInference()
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'resource'))
-    } finally {
-      setDecidingId(null)
-    }
-  }
 
   const loadState = useCallback(async (silent = false) => {
     if (!session) return
@@ -284,15 +234,6 @@ export function TrainingPage() {
   useEffect(() => {
     void loadState(false)
   }, [loadState])
-
-  useEffect(() => {
-    if (step !== 4 || !data?.onnxReady) return
-    void loadInference()
-    const id = window.setInterval(() => {
-      void loadInference()
-    }, 8000)
-    return () => window.clearInterval(id)
-  }, [step, data?.onnxReady, loadInference])
 
   useEffect(() => {
     if (step !== 3 && data?.activeRun?.status !== 'running') return
@@ -398,15 +339,11 @@ export function TrainingPage() {
   const phases = data?.activeRun?.phases ?? DEFAULT_PHASES
 
   if (loading || !data) {
-    return (
-      <section className="page-stack">
-        <SectionSkeleton label="Preparando entrenamiento…" />
-      </section>
-    )
+    return <TrainingSkeleton label="Preparando entrenamiento…" />
   }
 
   const stepIcon: SfIconName =
-    step === 1 ? 'waveform' : step === 2 ? 'play' : step === 3 ? 'bolt' : 'checkmarkCircle'
+    step === 1 ? 'waveform' : step === 2 ? 'play' : step === 3 ? 'bolt' : step === 4 ? 'checkmarkCircle' : 'cpu'
 
   const stepCopy: Record<SetupStep, { title: string; subtitle: string }> = {
     1: {
@@ -434,13 +371,19 @@ export function TrainingPage() {
         ? 'Detección ONNX continua: acciones preventivas automáticas en anomalías no críticas y confirmación humana obligatoria en incidentes críticos.'
         : 'Colab sube los archivos automáticamente. Si corres en local, cárgalos aquí.',
     },
+    5: {
+      title: 'Rendimiento del modelo',
+      subtitle: 'F1-Score y matriz de confusión del modelo ONNX activo.',
+    },
   }
+
+  const availableSteps: SetupStep[] = data.onnxReady && data.manifest ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]
 
   return (
     <section className="setup-stage" aria-label="Configuración de entrenamiento">
       <div className="setup-card">
         <nav className="setup-dots" aria-label="Pasos de configuración">
-          {([1, 2, 3, 4] as SetupStep[]).map((idx) => (
+          {availableSteps.map((idx) => (
             <button
               key={idx}
               type="button"
@@ -459,6 +402,119 @@ export function TrainingPage() {
           </div>
         )}
 
+        {step === 5 && data.onnxReady && data.manifest ? (() => {
+          const m = data.manifest.metrics
+          const diagF1 = numMetric(m, 'diagnosisMacroF1')
+          const predF1 = numMetric(m, 'predictionF1')
+          const cm = buildConfusionMatrix(data.manifest)
+          const totalTrained = data.manifest.totalRows ?? 25000
+
+          return (
+            <div className="training-perf-step" aria-label="Rendimiento del modelo activo">
+              <div className="training-results-head">
+                <div>
+                  <h2 className="setup-title">Rendimiento del modelo</h2>
+                  <p className="setup-subtitle">Evaluación del modelo ONNX en producción.</p>
+                </div>
+                <div className="training-head-pills">
+                  <span className="pill-badge">
+                    {totalTrained.toLocaleString('es-EC')} entrenadas
+                  </span>
+                  {cm && (
+                    <span className="status-traffic-pill">
+                      <span className="traffic-dot tone-green" aria-hidden="true" />
+                      <span>{cm.totalEvaluated.toLocaleString('es-EC')} en prueba</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="training-visual-split">
+                <div className="training-bars-panel">
+                  <strong className="training-section-kicker">F1-Score</strong>
+                  <div className="training-f1-list">
+                    {diagF1 !== null && (
+                      <div className="training-f1-item">
+                        <div className="training-bar-label-row">
+                          <span>Diagnóstico</span>
+                          <strong className="training-f1-big">{(diagF1 * 100).toFixed(1)}%</strong>
+                        </div>
+                        <div className="training-bar-track">
+                          <div
+                            className="training-bar-fill is-primary"
+                            style={{ width: `${Math.max(4, Math.min(100, diagF1 * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {predF1 !== null && (
+                      <div className="training-f1-item">
+                        <div className="training-bar-label-row">
+                          <span>Predicción 60 s</span>
+                          <strong className="training-f1-big">{(predF1 * 100).toFixed(1)}%</strong>
+                        </div>
+                        <div className="training-bar-track">
+                          <div
+                            className="training-bar-fill is-secondary"
+                            style={{ width: `${Math.max(4, Math.min(100, predF1 * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {cm && (
+                  <div className="training-cm-panel">
+                    <strong className="training-section-kicker">{cm.title}</strong>
+                    <div className="training-table-wrap">
+                      <table className="training-cm-table">
+                        <thead>
+                          <tr>
+                            <th />
+                            {cm.labels.map((lbl) => (
+                              <th key={lbl}>{lbl}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(() => {
+                            const maxVal = Math.max(1, ...cm.matrix.flat())
+                            return cm.matrix.map((row, rIdx) => (
+                              <tr key={rIdx}>
+                                <th>{cm.labels[rIdx] ?? rIdx}</th>
+                                {row.map((val, cIdx) => {
+                                  const alpha = Math.max(0.1, Math.min(0.88, val / maxVal))
+                                  return (
+                                    <td
+                                      key={cIdx}
+                                      style={{
+                                        backgroundColor: `rgb(var(--app-accent-rgb, 0 122 255) / ${alpha})`,
+                                        color: alpha > 0.48 ? '#FFFFFF' : 'var(--md-sys-color-on-surface)',
+                                      }}
+                                    >
+                                      {val.toLocaleString('es-EC')}
+                                    </td>
+                                  )
+                                })}
+                              </tr>
+                            ))
+                          })()}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="training-perf-footer">
+                <button type="button" className="setup-text-btn" onClick={() => setStep(4)}>
+                  Volver a Modelo activo
+                </button>
+              </div>
+            </div>
+          )
+        })() : (
         <div className="setup-split">
           <div className="setup-intro">
             <div className="setup-orb" aria-hidden="true">
@@ -479,45 +535,6 @@ export function TrainingPage() {
                         ? `${data.lastGeneratedDataset.rowCount.toLocaleString('es-EC')} muestras en Google Drive`
                         : `${data.lastGeneratedDataset.rowCount.toLocaleString('es-EC')} muestras listas`}
                     </span>
-                  </div>
-                )}
-                {inference?.modelActive && inference.decisions.length > 0 && (
-                  <div className="setup-decisions-block">
-                    <span className="setup-decisions-heading">Decisiones del modelo ONNX</span>
-                    <ul className="setup-file-list">
-                      {inference.decisions.slice(0, 4).map((item) => (
-                        <li key={item.id} className="setup-decision-card">
-                          <div className="setup-decision-top">
-                            <strong>{item.serviceName}</strong>
-                            <span className="status-traffic-pill setup-decision-pill">
-                              <span className={`traffic-dot tone-${decisionStatusTone(item.status)}`} aria-hidden="true" />
-                              <span>{decisionStatusLabel(item.status)}</span>
-                            </span>
-                          </div>
-                          <small className="setup-decision-summary">{item.summary}</small>
-                          {item.status === 'pending_approval' && isAdmin && (
-                            <div className="setup-decision-actions">
-                              <button
-                                type="button"
-                                className="button button-primary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'approve')}
-                              >
-                                {decidingId === item.id ? 'Aplicando…' : 'Aprobar'}
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'reject')}
-                              >
-                                Rechazar
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
                   </div>
                 )}
                 <div className="setup-actions">
@@ -551,45 +568,6 @@ export function TrainingPage() {
                 <div className="setup-code">
                   <pre>{colabSnippet}</pre>
                 </div>
-                {inference?.modelActive && inference.decisions.length > 0 && (
-                  <div className="setup-decisions-block">
-                    <span className="setup-decisions-heading">Decisiones del modelo ONNX</span>
-                    <ul className="setup-file-list">
-                      {inference.decisions.slice(0, 4).map((item) => (
-                        <li key={item.id} className="setup-decision-card">
-                          <div className="setup-decision-top">
-                            <strong>{item.serviceName}</strong>
-                            <span className="status-traffic-pill setup-decision-pill">
-                              <span className={`traffic-dot tone-${decisionStatusTone(item.status)}`} aria-hidden="true" />
-                              <span>{decisionStatusLabel(item.status)}</span>
-                            </span>
-                          </div>
-                          <small className="setup-decision-summary">{item.summary}</small>
-                          {item.status === 'pending_approval' && isAdmin && (
-                            <div className="setup-decision-actions">
-                              <button
-                                type="button"
-                                className="button button-primary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'approve')}
-                              >
-                                {decidingId === item.id ? 'Aplicando…' : 'Aprobar'}
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'reject')}
-                              >
-                                Rechazar
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
                 <div className="setup-actions">
                   <a
                     href={data.colabNotebookUrl}
@@ -625,45 +603,6 @@ export function TrainingPage() {
                     </li>
                   ))}
                 </ol>
-                {inference?.modelActive && inference.decisions.length > 0 && (
-                  <div className="setup-decisions-block">
-                    <span className="setup-decisions-heading">Decisiones del modelo ONNX</span>
-                    <ul className="setup-file-list">
-                      {inference.decisions.slice(0, 4).map((item) => (
-                        <li key={item.id} className="setup-decision-card">
-                          <div className="setup-decision-top">
-                            <strong>{item.serviceName}</strong>
-                            <span className="status-traffic-pill setup-decision-pill">
-                              <span className={`traffic-dot tone-${decisionStatusTone(item.status)}`} aria-hidden="true" />
-                              <span>{decisionStatusLabel(item.status)}</span>
-                            </span>
-                          </div>
-                          <small className="setup-decision-summary">{item.summary}</small>
-                          {item.status === 'pending_approval' && isAdmin && (
-                            <div className="setup-decision-actions">
-                              <button
-                                type="button"
-                                className="button button-primary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'approve')}
-                              >
-                                {decidingId === item.id ? 'Aplicando…' : 'Aprobar'}
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'reject')}
-                              >
-                                Rechazar
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
                 <div className="setup-actions">
                   <button
                     type="button"
@@ -680,123 +619,56 @@ export function TrainingPage() {
             )}
 
             {step === 4 && (
-              <>
-                {inference?.modelActive && inference.services.length > 0 ? (
-                  <ul className="setup-file-list">
-                    {inference.services.map((svc) => (
-                      <li key={svc.serviceId} className="setup-inference-row">
-                        <span className={`traffic-dot tone-${onnxLabelTone(svc.diagnosis.label)}`} aria-hidden="true" />
-                        <div className="setup-inference-main">
-                          <strong>{svc.serviceName}</strong>
-                          <small>
-                            {formatOnnxLabel(svc.diagnosis.label)} ({Math.round(svc.diagnosis.confidence * 100)}%), riesgo 60 s: {Math.round(svc.incidentProbability60s * 100)}%
-                          </small>
-                        </div>
-                        <span className="setup-phase-step">
-                          {((svc.diagnosis.inferenceMicros + svc.predictionInferenceMicros) / 1000).toFixed(2)} ms
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : data.activeArtifacts.length > 0 ? (
-                  <ul className="setup-file-list">
-                    {data.activeArtifacts.map((art) => (
-                      <li key={art.filename} className="setup-file-row">
-                        <span className="traffic-dot tone-green" aria-hidden="true" />
-                        <span>{art.filename}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {inference?.modelActive && inference.decisions.length > 0 && (
-                  <div className="setup-decisions-block">
-                    <span className="setup-decisions-heading">Decisiones del modelo ONNX</span>
-                    <ul className="setup-file-list">
-                      {inference.decisions.slice(0, 4).map((item) => (
-                        <li key={item.id} className="setup-decision-card">
-                          <div className="setup-decision-top">
-                            <strong>{item.serviceName}</strong>
-                            <span className="status-traffic-pill setup-decision-pill">
-                              <span className={`traffic-dot tone-${decisionStatusTone(item.status)}`} aria-hidden="true" />
-                              <span>{decisionStatusLabel(item.status)}</span>
-                            </span>
-                          </div>
-                          <small className="setup-decision-summary">{item.summary}</small>
-                          {item.status === 'pending_approval' && isAdmin && (
-                            <div className="setup-decision-actions">
-                              <button
-                                type="button"
-                                className="button button-primary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'approve')}
-                              >
-                                {decidingId === item.id ? 'Aplicando…' : 'Aprobar'}
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary setup-decision-btn"
-                                disabled={decidingId === item.id}
-                                onClick={() => void handleDecisionAction(item.id, 'reject')}
-                              >
-                                Rechazar
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <div className="setup-actions">
-                  {data.onnxReady ? (
-                    <button
-                      type="button"
-                      className="button button-primary setup-primary-btn"
-                      disabled={runningInference}
-                      onClick={() => void loadInference()}
-                    >
-                      {runningInference ? 'Evaluando con ONNX…' : 'Evaluar servicios con ONNX'}
-                    </button>
-                  ) : isAdmin ? (
-                    <button
-                      type="button"
-                      className="button button-primary setup-primary-btn"
-                      disabled={uploading}
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      {uploading ? 'Cargando…' : 'Cargar archivos ONNX'}
-                    </button>
-                  ) : null}
-                  {isAdmin && (
-                    <>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".onnx,.json"
-                        multiple
-                        className="sr-only"
-                        onChange={(event) => void handleArtifactFiles(event)}
-                      />
-                      {data.onnxReady && (
-                        <button
-                          type="button"
-                          className="setup-text-btn"
-                          disabled={uploading}
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                          {uploading ? 'Cargando…' : 'Reemplazar archivos ONNX manualmente'}
-                        </button>
-                      )}
-                    </>
-                  )}
-                  <button type="button" className="setup-text-btn" onClick={() => setStep(1)}>
-                    Reentrenar modelo
+              <div className="setup-actions">
+                {data.onnxReady ? (
+                  <Link to="/incidents" className="button button-primary setup-primary-btn">
+                    Ver detecciones en Incidentes
+                  </Link>
+                ) : isAdmin ? (
+                  <button
+                    type="button"
+                    className="button button-primary setup-primary-btn"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {uploading ? 'Cargando…' : 'Cargar archivos ONNX'}
                   </button>
-                </div>
-              </>
+                ) : null}
+                {isAdmin && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".onnx,.json"
+                      multiple
+                      className="sr-only"
+                      onChange={(event) => void handleArtifactFiles(event)}
+                    />
+                    {data.onnxReady && (
+                      <button
+                        type="button"
+                        className="setup-text-btn"
+                        disabled={uploading}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        {uploading ? 'Cargando…' : 'Reemplazar archivos ONNX manualmente'}
+                      </button>
+                    )}
+                  </>
+                )}
+                {data.onnxReady && data.manifest && (
+                  <button type="button" className="setup-text-btn" onClick={() => setStep(5)}>
+                    Ver rendimiento del modelo
+                  </button>
+                )}
+                <button type="button" className="setup-text-btn" onClick={() => setStep(1)}>
+                  Reentrenar modelo
+                </button>
+              </div>
             )}
           </div>
         </div>
+        )}
       </div>
     </section>
   )

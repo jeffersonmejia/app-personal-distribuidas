@@ -1,23 +1,175 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { getIncidents } from '../../shared/api/client'
+import { getIncidents, request } from '../../shared/api/client'
 import type { IncidentStatus } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { IosSelect, type IosSelectOption } from '../../shared/ui/IosSelect'
 import { EmptyState, localizeOperationalLabel, ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon } from '../../shared/ui/SfIcon'
-import { OverviewSectionSkeleton, OverviewSkeleton } from '../../shared/ui/Skeleton'
+import { IncidentsSkeleton, OverviewSectionSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
+import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
 import { useLiveEvents } from '../events/LiveEventsContext'
 
+type IncidentsMainTab = 'approvals' | 'history'
 type IncidentGroup = 'all' | 'active' | 'closed'
 type SeverityFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'INFO'
 type OriginFilter = 'ALL' | 'RULES' | 'MODEL' | 'MANUAL'
 type DetectionOrigin = 'RULES' | 'MODEL' | 'MANUAL'
 
-function inferIncidentOrigin(title: string, correlationId: string): DetectionOrigin {
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function renderDecisionDetail(
+  item: OnnxDecisionItem,
+  fallbackActorName: string,
+): Array<string | { key: string; bold: string }> {
+  const resolvedActor =
+    item.decidedBy && item.decidedBy.trim() && item.decidedBy.trim().toLowerCase() !== 'admin'
+      ? item.decidedBy.trim()
+      : fallbackActorName
+
+  const normalizedText = item.summary
+    .replace(/\bpor\s+admin\b/gi, `por ${resolvedActor}`)
+    .replace(/\bmicroservices-products\b/gi, 'Productos')
+    .replace(/\bmicroservices-auth\b/gi, 'Auth')
+    .replace(/\bmicroservices-orders\b/gi, 'Pedidos')
+    .replace(/\bpara\s+products\b/gi, 'para Productos')
+    .replace(/\bpara\s+auth\b/gi, 'para Auth')
+    .replace(/\bpara\s+orders\b/gi, 'para Pedidos')
+
+  const highlights = [
+    resolvedActor,
+    'HTTP 200 OK',
+    'sin respuesta directa',
+    'Recuperación lanzada',
+    'Esperando confirmación humana',
+    'Mitigación automática',
+    'No se ejecutó ninguna intervención',
+    item.serviceName,
+    'Productos',
+    'Auth',
+    'Pedidos',
+  ]
+    .filter((token, idx, arr) => Boolean(token) && arr.indexOf(token) === idx)
+    .sort((a, b) => b.length - a.length)
+
+  if (highlights.length === 0) return [normalizedText]
+  const pattern = new RegExp(`(${highlights.map(escapeRegex).join('|')})`, 'g')
+  return normalizedText.split(pattern).filter(Boolean).map((part, idx) =>
+    highlights.includes(part) ? { key: `b-${idx}`, bold: part } : part,
+  )
+}
+
+function actionPlanDetails(item: OnnxDecisionItem): {
+  title: string
+  impact: string
+  steps: string[]
+} {
+  if (item.severity === 'CRITICAL') {
+    return {
+      title: item.proposedAction || `Recuperar ${item.serviceName} y validar salud`,
+      impact: `Intervención controlada sobre ${item.serviceName} autorizada por administrador.`,
+      steps: [
+        `Verifica disponibilidad directa del endpoint de salud de ${item.serviceName}.`,
+        'Confirma si el servicio responde dentro de los umbrales operativos.',
+        'Registra el resultado y tu aprobación en el historial de auditoría.',
+      ],
+    }
+  }
+  return {
+    title: item.proposedAction || `Verificación preventiva en ${item.serviceName}`,
+    impact: 'Sin interrupción del servicio.',
+    steps: [
+      `Ejecuta una comprobación rápida de respuesta sobre ${item.serviceName}.`,
+      'Confirma estabilidad de latencia y errores en la ventana actual.',
+    ],
+  }
+}
+
+interface OnnxPrediction {
+  label: string
+  confidence: number
+  probabilities: Record<string, number>
+  inferenceMicros: number
+}
+
+interface ServiceOnnxInference {
+  serviceId: string
+  serviceName: string
+  features: number[]
+  diagnosis: OnnxPrediction
+  incidentInNext60s: boolean
+  incidentProbability60s: number
+  predictionInferenceMicros: number
+}
+
+interface OnnxDecisionItem {
+  id: string
+  serviceId: string
+  serviceName: string
+  diagnosisLabel: string
+  confidence: number
+  incidentProbability60s: number
+  severity: 'CRITICAL' | 'WARNING' | string
+  mode: 'auto_mitigated' | 'human_approval' | string
+  source?: 'MODEL' | 'RULES' | string
+  justification?: string
+  proposedAction: string
+  status: 'pending_approval' | 'auto_executed' | 'approved_executed' | 'rejected' | string
+  summary: string
+  decidedBy: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+interface LiveModelInferenceResponse {
+  modelActive: boolean
+  runId: string | null
+  diagnosisTrees: number
+  predictionTrees: number
+  services: ServiceOnnxInference[]
+  decisions: OnnxDecisionItem[]
+}
+
+function formatOnnxLabel(raw: string): string {
+  switch (raw) {
+    case 'healthy': return 'Saludable'
+    case 'elevated_latency': return 'Respuesta lenta'
+    case 'http_5xx': return 'Errores del servidor'
+    case 'resource_saturation': return 'CPU o RAM al límite'
+    case 'dependency_unavailable': return 'Dependencia caída'
+    case 'network_impairment': return 'Problema de red'
+    case 'predictive_warning_60s': return 'Posible fallo próximo'
+    default: return raw
+  }
+}
+
+function decisionStatusLabel(status: string): string {
+  switch (status) {
+    case 'pending_approval': return 'Requiere confirmación'
+    case 'auto_executed': return 'Acción automática'
+    case 'approved_executed': return 'Aprobada'
+    case 'rejected': return 'Rechazada'
+    default: return status
+  }
+}
+
+function decisionStatusTone(status: string): 'green' | 'amber' | 'red' | 'gray' {
+  if (status === 'auto_executed' || status === 'approved_executed') return 'green'
+  if (status === 'pending_approval') return 'red'
+  if (status === 'rejected') return 'gray'
+  return 'amber'
+}
+
+function inferIncidentOrigin(
+  title: string,
+  correlationId: string,
+  modelActive: boolean,
+): DetectionOrigin {
   const haystack = `${title} ${correlationId}`.toLowerCase()
   if (
     haystack.includes('manual')
@@ -31,7 +183,8 @@ function inferIncidentOrigin(title: string, correlationId: string): DetectionOri
     return 'MANUAL'
   }
   if (
-    haystack.includes('onnx')
+    modelActive
+    || haystack.includes('onnx')
     || haystack.includes('modelo')
     || haystack.includes('model')
     || haystack.includes('random forest')
@@ -116,10 +269,17 @@ function formatServiceShort(serviceId: string): string {
 }
 
 export function IncidentsPage() {
-  const { session } = useAuth()
+  const { session, csrfToken } = useAuth()
+  const { profile } = useUserProfile(session?.userId)
+  const approverName = useMemo(() => {
+    const full = [profile.firstNames.trim(), profile.lastNames.trim()].filter(Boolean).join(' ')
+    return full || getDisplayFirstName(profile, session?.username)
+  }, [profile, session?.username])
+  const isAdmin = session?.role === 'ADMIN'
   const { refreshMs } = useActiveApplication()
   const { lastEvent, connection } = useLiveEvents()
   const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
+  const [mainTab, setMainTab] = useState<IncidentsMainTab>('approvals')
   const [page, setPage] = useState(1)
   const [group, setGroup] = useState<IncidentGroup>('all')
   const [subStatus, setSubStatus] = useState<'' | IncidentStatus>('')
@@ -128,7 +288,76 @@ export function IncidentsPage() {
   const [serviceFilter, setServiceFilter] = useState<string>('ALL')
   const [sectionLoading, setSectionLoading] = useState(false)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
+  const [onnxState, setOnnxState] = useState<LiveModelInferenceResponse | null>(null)
+  const [decidingId, setDecidingId] = useState<string | null>(null)
+  const [executingStep, setExecutingStep] = useState<number>(0)
+  const [completedMessage, setCompletedMessage] = useState<string | null>(null)
+  const [decisionsPage, setDecisionsPage] = useState(1)
+  const [decisionsPageSize, setDecisionsPageSize] = useState<string>('5')
   const timerRef = useRef<number | null>(null)
+
+  const loadOnnxInference = useCallback(async () => {
+    if (!session) return
+    try {
+      const res = await request<LiveModelInferenceResponse>('/api/v1/training/model/inference', {
+        token: session.accessToken,
+      })
+      setOnnxState(res)
+    } catch {
+      // Keep previous ONNX state if temporarily unavailable.
+    }
+  }, [session])
+
+  useEffect(() => {
+    void loadOnnxInference()
+    const intervalMs = Math.max(8000, refreshMs || 15000)
+    const id = window.setInterval(() => {
+      void loadOnnxInference()
+    }, intervalMs)
+    return () => window.clearInterval(id)
+  }, [loadOnnxInference, refreshMs])
+
+  const handleOnnxDecision = async (decisionId: string, action: 'approve' | 'reject') => {
+    if (!session || !isAdmin || decidingId) return
+    setDecidingId(decisionId)
+    setCompletedMessage(null)
+    setExecutingStep(action === 'approve' ? 1 : 0)
+    try {
+      if (action === 'approve') {
+        await new Promise((resolve) => window.setTimeout(resolve, 520))
+        setExecutingStep(2)
+      }
+      const updated = await request<OnnxDecisionItem>(`/api/v1/training/model/decisions/${decisionId}/${action}`, {
+        method: 'POST',
+        token: session.accessToken,
+        csrf: csrfToken,
+        body: { actorName: approverName },
+      })
+      if (action === 'approve') {
+        setExecutingStep(3)
+        await new Promise((resolve) => window.setTimeout(resolve, 650))
+        setExecutingStep(4)
+        setCompletedMessage(updated.summary)
+        await new Promise((resolve) => window.setTimeout(resolve, 2200))
+      }
+      window.dispatchEvent(
+        new CustomEvent('healops:island', {
+          detail: {
+            id: `onnx-dec-${Date.now()}`,
+            tone: action === 'approve' ? 'green' : 'amber',
+            icon: action === 'approve' ? 'checkmarkCircle' : 'exclamation',
+            title: action === 'approve' ? 'Acción crítica aprobada' : 'Acción crítica rechazada',
+            detail: action === 'approve' ? 'Recuperación iniciada con confirmación humana' : 'Sin cambios en el servicio',
+          },
+        }),
+      )
+      await loadOnnxInference()
+    } finally {
+      setExecutingStep(0)
+      setCompletedMessage(null)
+      setDecidingId(null)
+    }
+  }
 
   const load = useCallback(async () => {
     const data = await getIncidents(session!.accessToken, 0, subStatus || undefined, 100)
@@ -197,9 +426,9 @@ export function IncidentsPage() {
       </div>
 
       {initialSkeleton ? (
-        <OverviewSkeleton label="Cargando incidentes…" />
+        <IncidentsSkeleton label="Cargando incidentes…" />
       ) : (
-        <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<OverviewSectionSkeleton cards={3} charts={0} label="Cargando incidentes…" />}>
+        <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<IncidentsSkeleton label="Cargando incidentes…" />}>
           {(result) => {
             const supervisedItems = result.items.filter((i) => !INTERNAL_CONTROL_PLANE_IDS.has(i.serviceId))
             const groupFiltered = subStatus
@@ -228,16 +457,24 @@ export function IncidentsPage() {
               ? serviceFiltered
               : serviceFiltered.filter((i) => i.severity === severityFilter)
 
-            const rulesCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === 'RULES').length
-            const modelCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === 'MODEL').length
-            const manualCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === 'MANUAL').length
+            const modelActive = Boolean(onnxState?.modelActive)
+            const onnxDecisions = (onnxState?.decisions ?? []).filter((d) => {
+              if (serviceFilter !== 'ALL' && d.serviceId !== serviceFilter) return false
+              if (severityFilter === 'CRITICAL' && d.severity !== 'CRITICAL') return false
+              if (severityFilter === 'WARNING' && d.severity !== 'WARNING') return false
+              if (severityFilter === 'INFO') return false
+              return true
+            })
+            const rulesCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId, modelActive) === 'RULES').length
+            const modelCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId, modelActive) === 'MODEL').length + onnxDecisions.length
+            const manualCount = severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId, modelActive) === 'MANUAL').length
 
             const visibleItems = originFilter === 'ALL'
               ? severityFiltered
-              : severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId) === originFilter)
+              : severityFiltered.filter((i) => inferIncidentOrigin(i.title, i.correlationId, modelActive) === originFilter)
 
             const originOptions: Array<IosSelectOption<OriginFilter>> = [
-              { value: 'ALL', label: `Origen: Todos (${severityFiltered.length})` },
+              { value: 'ALL', label: `Origen: Todos (${severityFiltered.length + onnxDecisions.length})` },
               { value: 'RULES', label: `Por reglas (${rulesCount})` },
               { value: 'MODEL', label: `Por modelo (${modelCount})` },
               { value: 'MANUAL', label: `Manual (${manualCount})` },
@@ -285,8 +522,291 @@ export function IncidentsPage() {
             const startIdx = (safePage - 1) * INCIDENTS_PER_PAGE
             const pagedItems = visibleItems.slice(startIdx, startIdx + INCIDENTS_PER_PAGE)
 
+            const pendingApprovals = (onnxState?.decisions ?? []).filter((d) => d.status === 'pending_approval')
+
             return (
               <>
+                <div className="overview-toolbar">
+                  <div className="ios-segmented-control" role="tablist" aria-label="Secciones de incidentes">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mainTab === 'approvals'}
+                      className={`ios-segment${mainTab === 'approvals' ? ' is-active' : ''}`}
+                      onClick={() => setMainTab('approvals')}
+                    >
+                      Aprobación humana{pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mainTab === 'history'}
+                      className={`ios-segment${mainTab === 'history' ? ' is-active' : ''}`}
+                      onClick={() => setMainTab('history')}
+                    >
+                      Histórico ({supervisedItems.length})
+                    </button>
+                  </div>
+
+                  <div className="overview-inline-status">
+                    {onnxState?.modelActive && (
+                      <div className="status-popover-wrap" tabIndex={0}>
+                        <span className="status-traffic-pill incident-onnx-feedback-pill">
+                          <span className="traffic-dot tone-green" aria-hidden="true" />
+                          <span>Modelo IA principal</span>
+                        </span>
+                        <div className="status-tooltip-card" role="tooltip">
+                          <ul className="traffic-legend">
+                            <li className="is-current">
+                              <span className="traffic-dot tone-green" aria-hidden="true" />
+                              <div>
+                                <strong>Modelo IA (Principal)</strong>
+                                <span>Mitiga fallos leves y pide aprobación en graves.</span>
+                              </div>
+                            </li>
+                            <li>
+                              <span className="traffic-dot tone-amber" aria-hidden="true" />
+                              <div>
+                                <strong>Reglas (Respaldo)</strong>
+                                <span>Cubre caídas si el modelo no interviene.</span>
+                              </div>
+                            </li>
+                            <li>
+                              <span className="traffic-dot tone-red" aria-hidden="true" />
+                              <div>
+                                <strong>Manual (Crítico)</strong>
+                                <span>Requiere tu confirmación para ejecutarse.</span>
+                              </div>
+                            </li>
+                          </ul>
+                        </div>
+                      </div>
+                    )}
+                    <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
+                  </div>
+                </div>
+
+                {mainTab === 'approvals' && (
+                  <div className="incident-approvals-stack section-fade-in">
+                    {pendingApprovals.length > 0 && (
+                      <div className="incident-approval-list">
+                        {pendingApprovals.map((item) => {
+                          const plan = actionPlanDetails(item)
+                          const isExecuting = decidingId === item.id && executingStep > 0
+                          return (
+                            <article key={item.id} className="detail-card incident-ios-approval">
+                              <div className="incident-ios-split">
+                                <div className="incident-ios-intro">
+                                  <div className="incident-ios-orb" aria-hidden="true">
+                                    <SfIcon name={item.source === 'RULES' ? 'sliders' : 'cpu'} size={24} />
+                                  </div>
+                                  <div className="incident-onnx-dec-title">
+                                    <span className="pill-badge">
+                                      <SfIcon name={item.source === 'RULES' ? 'sliders' : 'cpu'} size={12} />
+                                      <span>{item.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
+                                    </span>
+                                    <span className="pill-badge">{formatOnnxLabel(item.diagnosisLabel)}</span>
+                                    <span className="pill-badge">{Math.round(item.confidence * 100)}%</span>
+                                  </div>
+                                  <h3>{item.serviceName}</h3>
+                                  <p className="incident-ios-lead">{plan.title}</p>
+                                  <p className="incident-ios-note">{item.justification || plan.impact}</p>
+                                </div>
+
+                                <div className="incident-ios-right">
+                                  <ol className="setup-phase-list">
+                                    {plan.steps.map((stepText, idx) => {
+                                      const stepNum = idx + 1
+                                      const tone = isExecuting
+                                        ? executingStep > stepNum
+                                          ? 'green'
+                                          : executingStep === stepNum
+                                            ? 'amber'
+                                            : 'gray'
+                                        : 'gray'
+                                      return (
+                                        <li key={idx} className="setup-phase-row incident-ios-step-row">
+                                          <span className={`traffic-dot tone-${tone}`} aria-hidden="true" />
+                                          <span className="setup-phase-name">{stepText}</span>
+                                          <span className="setup-phase-step">{stepNum}/{plan.steps.length}</span>
+                                        </li>
+                                      )
+                                    })}
+                                  </ol>
+
+                                  {isAdmin && (
+                                    <div className="incident-ios-actions">
+                                      <button
+                                        type="button"
+                                        className="button button-primary setup-primary-btn"
+                                        disabled={decidingId === item.id}
+                                        onClick={() => void handleOnnxDecision(item.id, 'approve')}
+                                      >
+                                        <SfIcon name="checkmark" size={15} />
+                                        <span>
+                                          {isExecuting
+                                            ? executingStep > plan.steps.length
+                                              ? 'Completado'
+                                              : `Ejecutando paso ${executingStep} de ${plan.steps.length}…`
+                                            : 'Aprobar y ejecutar'}
+                                        </span>
+                                      </button>
+                                      {isExecuting && completedMessage && (
+                                        <small className="setup-decision-summary">{completedMessage}</small>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="setup-text-btn"
+                                        disabled={decidingId === item.id}
+                                        onClick={() => void handleOnnxDecision(item.id, 'reject')}
+                                      >
+                                        Rechazar
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </article>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    {(onnxState?.decisions?.length ?? 0) > 0 && (() => {
+                      const allDecisions = onnxState?.decisions ?? []
+                      const pageSizeNum = Math.max(1, Number(decisionsPageSize) || 5)
+                      const totalPages = Math.max(1, Math.ceil(allDecisions.length / pageSizeNum))
+                      const safePage = Math.min(decisionsPage, totalPages)
+                      const pagedDecisions = allDecisions.slice(
+                        (safePage - 1) * pageSizeNum,
+                        safePage * pageSizeNum,
+                      )
+                      const pageSizeOptions: Array<IosSelectOption<string>> = [
+                        { value: '5', label: '5 por página' },
+                        { value: '10', label: '10 por página' },
+                        { value: '20', label: '20 por página' },
+                        { value: '50', label: '50 por página' },
+                      ]
+                      return (
+                        <section className="incident-recent-section" aria-label="Actividad y aprobaciones">
+                          <div className="incident-recent-header">
+                            <div className="incident-onnx-title">
+                              <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={15} /></span>
+                              <div>
+                                <h3>Actividad y aprobaciones</h3>
+                                <p>Activa el interruptor para aprobar; una vez ejecutada queda bloqueada e irreversible.</p>
+                              </div>
+                            </div>
+                            <div className="incident-recent-controls">
+                              <IosSelect
+                                ariaLabel="Registros por página"
+                                value={decisionsPageSize}
+                                options={pageSizeOptions}
+                                onChange={(next) => {
+                                  setDecisionsPageSize(next)
+                                  setDecisionsPage(1)
+                                }}
+                              />
+                              <span className="pill-badge">{allDecisions.length} registros</span>
+                            </div>
+                          </div>
+
+                          <div className="incident-recent-table-wrap">
+                            <table className="incident-recent-table">
+                              <thead>
+                                <tr>
+                                  <th>Servicio</th>
+                                  <th>Origen</th>
+                                  <th>Diagnóstico</th>
+                                  <th>Estado</th>
+                                  <th>Detalle</th>
+                                  <th>Aprobar</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {pagedDecisions.map((item) => {
+                                  const isPending = item.status === 'pending_approval'
+                                  const isApproved = item.status === 'approved_executed' || item.status === 'auto_executed'
+                                  const isLocked = !isPending || !isAdmin || decidingId === item.id
+                                  return (
+                                    <tr key={item.id}>
+                                      <td><strong>{item.serviceName}</strong></td>
+                                      <td>
+                                        <span className="pill-badge">
+                                          <SfIcon name={item.source === 'RULES' ? 'sliders' : 'cpu'} size={11} />
+                                          <span>{item.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
+                                        </span>
+                                      </td>
+                                      <td>{formatOnnxLabel(item.diagnosisLabel)}</td>
+                                      <td>
+                                        <span className="status-traffic-pill setup-decision-pill">
+                                          <span className={`traffic-dot tone-${decisionStatusTone(item.status)}`} aria-hidden="true" />
+                                          <span>{decisionStatusLabel(item.status)}</span>
+                                        </span>
+                                      </td>
+                                      <td className="incident-recent-detail">
+                                        {renderDecisionDetail(item, approverName).map((segment, segIdx) =>
+                                          typeof segment === 'string'
+                                            ? <span key={`t-${segIdx}`}>{segment}</span>
+                                            : <strong key={segment.key}>{segment.bold}</strong>,
+                                        )}
+                                      </td>
+                                      <td>
+                                        <div className="incident-toggle-cell">
+                                          <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={isApproved}
+                                            aria-label={isPending ? `Aprobar acción en ${item.serviceName}` : `Acción ${decisionStatusLabel(item.status)} (irreversible)`}
+                                            title={isPending ? 'Aprobar y ejecutar' : 'Irreversible'}
+                                            disabled={isLocked}
+                                            className={`ios-approve-switch${isApproved ? ' is-on' : ''}${!isPending ? ' is-locked' : ''}`}
+                                            onClick={() => void handleOnnxDecision(item.id, 'approve')}
+                                          >
+                                            <span className="ios-approve-thumb" aria-hidden="true">
+                                              {!isPending && <SfIcon name="lock" size={10} />}
+                                            </span>
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          <nav className="incident-pagination-bar" aria-label="Paginación de aprobaciones">
+                            <span className="incident-pagination-meta">
+                              Página {safePage} de {totalPages}
+                            </span>
+                            <div className="incident-pagination-actions">
+                              <button
+                                type="button"
+                                className="button button-secondary"
+                                disabled={safePage <= 1}
+                                onClick={() => setDecisionsPage((p) => Math.max(1, p - 1))}
+                              >
+                                Anterior
+                              </button>
+                              <button
+                                type="button"
+                                className="button button-secondary"
+                                disabled={safePage >= totalPages}
+                                onClick={() => setDecisionsPage((p) => Math.min(totalPages, p + 1))}
+                              >
+                                Siguiente
+                              </button>
+                            </div>
+                          </nav>
+                        </section>
+                      )
+                    })()}
+                  </div>
+                )}
+
+                {mainTab === 'history' && (
+                  <>
                 <div className="overview-toolbar">
                   <div className="overview-inline-status">
                     <div className="ios-segmented-control" role="tablist" aria-label="Estado de incidentes">
@@ -356,7 +876,6 @@ export function IncidentsPage() {
                       options={severityOptions}
                       onChange={selectSeverity}
                     />
-                    <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
                   </div>
                 </div>
 
@@ -406,7 +925,7 @@ export function IncidentsPage() {
                       <>
                         <ul className="incident-list">
                           {pagedItems.map((incident) => {
-                            const origin = inferIncidentOrigin(incident.title, incident.correlationId)
+                            const origin = inferIncidentOrigin(incident.title, incident.correlationId, modelActive)
                             const originInfo = originMeta(origin)
                             return (
                             <li
@@ -471,6 +990,8 @@ export function IncidentsPage() {
                       </>
                     )}
                   </div>
+                )}
+                  </>
                 )}
               </>
             )

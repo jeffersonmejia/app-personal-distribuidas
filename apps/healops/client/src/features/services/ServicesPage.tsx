@@ -8,7 +8,7 @@ import { EmptyState, getApiErrorMessage, ResourceMessage } from '../../shared/ui
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
-import { OverviewSectionSkeleton, OverviewSkeleton, ServicesTopologySkeleton } from '../../shared/ui/Skeleton'
+import { OverviewSectionSkeleton, ServicesSkeleton, ServicesTopologySkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
@@ -16,7 +16,7 @@ import { TopologyTextAlternative } from './TopologyTextAlternative'
 import { sourceHandleId, targetHandleId, toFlowEdges } from './topology'
 
 type ServicesSection = 'summary' | 'topology' | 'dependencies'
-type ServiceCardTab = 'metrics' | 'tech'
+type ServiceCardTab = 'metrics' | 'tech' | 'control'
 type ServiceStateFilter = 'ALL' | 'UP' | 'DEGRADED' | 'DOWN' | 'UNKNOWN'
 type ServiceKindFilter = 'ALL' | ServiceNode['kind']
 type HealthTone = 'accent' | 'blue' | 'red' | 'indigo' | 'orange' | 'green' | 'teal' | 'pink'
@@ -277,7 +277,7 @@ function ServiceLifecycleControls({
         className={`service-action-btn service-action-icon-btn service-action-probe${isProbing ? ' is-busy' : ''}`}
         disabled={isBusy}
         aria-label={`Probar conexión de ${service.name}`}
-        title={`Probar conexión real de ${service.name}`}
+        title={`Probar conexión de ${service.name}`}
         onClick={() => onProbe(service)}
       >
         <SfIcon name="waveform" size={15} />
@@ -597,10 +597,10 @@ export function ServicesPage() {
         serviceName: service.name,
         action: 'START',
         phase: 'verifying',
-        summary: `Probando conexión real con ${service.name}…`,
-        hint: 'Ejecutando sondeo real desde el backend…',
+        summary: `Probando conexión con ${service.name}…`,
+        hint: 'Ejecutando sondeo directo desde el backend…',
         startedAtMs,
-        steps: [{ at: nowTimeLabel(), text: `Enviando sondeo real a ${service.id}…` }],
+        steps: [{ at: nowTimeLabel(), text: `Enviando sondeo directo a ${service.id}…` }],
       },
     }))
     try {
@@ -690,9 +690,9 @@ export function ServicesPage() {
       </div>
 
       {initialSkeleton ? (
-        <OverviewSkeleton label="Cargando servicios…" />
+        <ServicesSkeleton label="Cargando servicios…" />
       ) : (
-        <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<OverviewSkeleton label="Cargando servicios…" />}>
+        <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<ServicesSkeleton label="Cargando servicios…" />}>
           {(topology) => {
             const supervisedNodes = topology.nodes.filter(isSupervisedNode)
             const supervisedIds = new Set(supervisedNodes.map((n) => n.id))
@@ -859,6 +859,15 @@ export function ServicesPage() {
                                             >
                                               Tecnologías
                                             </button>
+                                            <button
+                                              type="button"
+                                              role="tab"
+                                              aria-selected={activeCardTab === 'control'}
+                                              className={`service-card-tab${activeCardTab === 'control' ? ' is-active' : ''}`}
+                                              onClick={() => setCardTabs((prev) => ({ ...prev, [service.id]: 'control' }))}
+                                            >
+                                              Control
+                                            </button>
                                           </div>
 
                                           {activeCardTab === 'metrics' ? (
@@ -909,7 +918,7 @@ export function ServicesPage() {
                                                   </span>
                                                   <div>
                                                     <dt>Solicitudes</dt>
-                                                    <dd>{service.requestsPerSecond === null ? 'Desconocido' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
+                                                    <dd>{service.requestsPerSecond === null ? 'Sin dato' : `${service.requestsPerSecond.toFixed(2)} / s`}</dd>
                                                   </div>
                                                 </div>
                                                 <div className="service-metric-tile">
@@ -918,7 +927,7 @@ export function ServicesPage() {
                                                   </span>
                                                   <div>
                                                     <dt>Latencia p95</dt>
-                                                    <dd>{service.httpP95Milliseconds === null ? 'Desconocido' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
+                                                    <dd>{service.httpP95Milliseconds === null ? 'Sin dato' : `${service.httpP95Milliseconds.toFixed(1)} ms`}</dd>
                                                   </div>
                                                 </div>
                                                 <div className="service-metric-tile">
@@ -927,7 +936,7 @@ export function ServicesPage() {
                                                   </span>
                                                   <div>
                                                     <dt>Errores 5xx</dt>
-                                                    <dd>{service.http5xxRate === null ? 'Desconocido' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
+                                                    <dd>{service.http5xxRate === null ? 'Sin dato' : `${(service.http5xxRate * 100).toFixed(2)}%`}</dd>
                                                   </div>
                                                 </div>
                                                 <div className="service-metric-tile">
@@ -936,26 +945,28 @@ export function ServicesPage() {
                                                   </span>
                                                   <div>
                                                     <dt>RAM</dt>
-                                                    <dd>{service.systemMemoryUsageRatio === null ? 'Desconocido' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
+                                                    <dd>{service.systemMemoryUsageRatio === null ? 'Sin dato' : `${(service.systemMemoryUsageRatio * 100).toFixed(1)}%`}</dd>
                                                   </div>
                                                 </div>
                                               </dl>
                                             )
-                                          ) : (
+                                          ) : activeCardTab === 'tech' ? (
                                             <ServiceStackBadges info={runtimeMap[service.id]} detailed />
+                                          ) : (
+                                            <div className="service-control-panel">
+                                              <ServiceLifecycleControls
+                                                service={service}
+                                                isAdmin={isAdmin}
+                                                busyKey={busyActionKey}
+                                                onAction={(svc, act) => void handleServiceAction(svc, act)}
+                                                onProbe={(svc) => void handleServiceProbe(svc)}
+                                              />
+                                              <ServiceInlineActivity
+                                                activity={activities[service.id]}
+                                                onClose={() => dismissActivity(service.id)}
+                                              />
+                                            </div>
                                           )}
-
-                                          <ServiceLifecycleControls
-                                            service={service}
-                                            isAdmin={isAdmin}
-                                            busyKey={busyActionKey}
-                                            onAction={(svc, act) => void handleServiceAction(svc, act)}
-                                            onProbe={(svc) => void handleServiceProbe(svc)}
-                                          />
-                                          <ServiceInlineActivity
-                                            activity={activities[service.id]}
-                                            onClose={() => dismissActivity(service.id)}
-                                          />
                                         </article>
                                       )
                                 })}
@@ -1020,7 +1031,7 @@ export function ServicesPage() {
                               </>
                             )
                           })() : (
-                            <p>Selecciona un nodo para ver su estado y métricas reales.</p>
+                            <p>Selecciona un nodo para ver su estado y métricas.</p>
                           )}
                         </aside>
                       </section>

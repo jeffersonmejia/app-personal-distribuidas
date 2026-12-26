@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
+import { TrainingPage } from '../training/TrainingPage'
 import { TrainingIntegrationsSection } from './TrainingIntegrationsSection'
 import { APP_ACCENT_COLORS, DEFAULT_ACCENT_COLOR } from '../../shared/theme/initializeTheme'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { SfIcon } from '../../shared/ui/SfIcon'
-import { OverviewSkeleton } from '../../shared/ui/Skeleton'
+import { SettingsSkeleton } from '../../shared/ui/Skeleton'
 import {
   createApplication,
   deleteApplication,
@@ -1407,7 +1408,7 @@ export function SettingsPage() {
       )}
 
       {initialSkeleton ? (
-        <OverviewSkeleton label="Cargando aplicaciones…" />
+        <SettingsSkeleton label="Cargando aplicaciones…" />
       ) : (
         <div className="section-fade-in">
           {!isAdmin && settingsTab === 'apps' && (
@@ -1421,7 +1422,10 @@ export function SettingsPage() {
           )}
 
           {viewMode === 'list' && settingsTab === 'training' && (
-            <TrainingIntegrationsSection isAdmin={isAdmin} />
+            <div className="settings-training-stack">
+              <TrainingPage />
+              <TrainingIntegrationsSection isAdmin={isAdmin} />
+            </div>
           )}
 
           {viewMode === 'list' && settingsTab === 'apps' && (

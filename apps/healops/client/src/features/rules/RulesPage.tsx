@@ -31,7 +31,7 @@ import {
 } from '../../shared/ui/ResourceMessage'
 import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
-import { OverviewSectionSkeleton, OverviewSkeleton } from '../../shared/ui/Skeleton'
+import { OverviewSectionSkeleton, RulesSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
@@ -1233,7 +1233,7 @@ export function RulesPage() {
       </div>
 
       {initialSkeleton ? (
-        <OverviewSkeleton label="Cargando motor de reglas…" />
+        <RulesSkeleton label="Cargando motor de reglas…" />
       ) : (
         <>
           <div className="overview-toolbar">

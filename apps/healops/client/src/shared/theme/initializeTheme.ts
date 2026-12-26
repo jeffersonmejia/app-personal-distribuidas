@@ -101,93 +101,28 @@ export function applyColorScheme(scheme: ColorScheme): void {
   applyAccentColor(currentAccentHex)
 }
 
-function spawnTouchMagicHalo(x: number, y: number, colorHex: string): void {
-  const halo = document.createElement('span')
-  halo.className = 'ios-touch-halo'
-  halo.style.left = `${x}px`
-  halo.style.top = `${y}px`
-  halo.style.setProperty('--halo-color', colorHex)
-  document.body.appendChild(halo)
-  window.setTimeout(() => halo.remove(), 760)
-}
-
 export function runCircularThemeTransition(
   applyUpdate: () => void,
-  origin?: HTMLElement | { x: number; y: number } | null,
-  haloColor?: string,
+  _origin?: HTMLElement | { x: number; y: number } | null,
+  _haloColor?: string,
 ): void {
-  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  const doc = document as Document & {
-    startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> }
-  }
-
-  let x = window.innerWidth / 2
-  let y = window.innerHeight / 2
-  if (origin instanceof HTMLElement) {
-    const rect = origin.getBoundingClientRect()
-    x = rect.left + rect.width / 2
-    y = rect.top + rect.height / 2
-  } else if (origin) {
-    x = origin.x
-    y = origin.y
-  }
-
-  if (!doc.startViewTransition || reducedMotion) {
-    applyUpdate()
-    return
-  }
-
-  const endRadius = Math.hypot(
-    Math.max(x, window.innerWidth - x),
-    Math.max(y, window.innerHeight - y),
-  )
-
   if (activeTransition) {
     activeTransition.cancel()
     activeTransition = null
   }
-
-  spawnTouchMagicHalo(x, y, haloColor ?? currentAccentHex)
-
-  const transition = doc.startViewTransition(() => {
-    applyUpdate()
-  })
-
-  void transition.ready.then(() => {
-    activeTransition = document.documentElement.animate(
-      {
-        clipPath: [
-          `circle(0px at ${x}px ${y}px)`,
-          `circle(${endRadius}px at ${x}px ${y}px)`,
-        ],
-      },
-      {
-        duration: 720,
-        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-        pseudoElement: '::view-transition-new(root)',
-      },
-    )
-    activeTransition.onfinish = () => { activeTransition = null }
-    activeTransition.oncancel = () => { activeTransition = null }
-  })
+  applyUpdate()
 }
 
 export function toggleColorSchemeWithCircle(
   next: ColorScheme,
-  origin?: HTMLElement | { x: number; y: number } | null,
+  _origin?: HTMLElement | { x: number; y: number } | null,
 ): void {
-  runCircularThemeTransition(
-    () => {
-      applyColorScheme(next)
-      try {
-        localStorage.setItem('aiops.color-scheme', next)
-      } catch {
-        // Keep active theme even if storage is unavailable.
-      }
-    },
-    origin,
-    next === 'dark' ? currentAccentHex : '#FF9500',
-  )
+  applyColorScheme(next)
+  try {
+    localStorage.setItem('aiops.color-scheme', next)
+  } catch {
+    // Keep active theme even if storage is unavailable.
+  }
   window.dispatchEvent(new CustomEvent('srap:theme-changed', { detail: next }))
 }
 

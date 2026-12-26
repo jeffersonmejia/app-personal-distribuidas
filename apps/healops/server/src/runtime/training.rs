@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
 use crate::features::intelligence::onnx_diagnosis::{OnnxPrediction, OnnxTreeEnsembleModel};
 use crate::features::observability::application::ports::TelemetrySnapshotSource;
-use crate::features::observability::domain::ServiceNode;
+use crate::features::observability::domain::{ObservationState, ServiceNode};
 use crate::features::rules::application::hybrid_diagnosis::DiagnosisModelEvidence;
 
 const MAX_ARTIFACT_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
@@ -73,12 +73,20 @@ pub struct OnnxDecisionItem {
     pub incident_probability_60s: f64,
     pub severity: String,
     pub mode: String,
+    #[serde(default = "default_decision_source")]
+    pub source: String,
+    #[serde(default)]
+    pub justification: String,
     pub proposed_action: String,
     pub status: String,
     pub summary: String,
     pub decided_by: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+fn default_decision_source() -> String {
+    "MODEL".to_owned()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -260,6 +268,9 @@ struct TrainingStateResponse {
     drive_file_name: String,
     last_drive_upload: Option<DriveUploadResult>,
     onnx_ready: bool,
+    manifest: Option<serde_json::Value>,
+    real_samples_collected: usize,
+    real_capture_schedule: String,
     base_datasets: Vec<BaseDatasetOption>,
     scenarios: Vec<ScenarioPreset>,
     active_run: Option<TrainingRunState>,
@@ -414,6 +425,78 @@ impl TrainingHttpState {
         };
         state.reload_onnx_models();
         state
+    }
+
+    pub fn read_manifest(&self) -> Option<serde_json::Value> {
+        let bytes = fs::read(self.artifacts_dir.join("manifest.json")).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub fn real_samples_count(&self) -> usize {
+        let path = self.artifacts_dir.join("real_telemetry_buffer.csv");
+        let Ok(content) = fs::read_to_string(&path) else {
+            return 0;
+        };
+        content.lines().count().saturating_sub(1)
+    }
+
+    pub fn append_real_telemetry_sample(&self) {
+        let Ok(snapshot) = self.telemetry.latest_snapshot() else {
+            return;
+        };
+        let path = self.artifacts_dir.join("real_telemetry_buffer.csv");
+        let needs_header = !path.is_file();
+        let now_iso = Utc::now().to_rfc3339();
+        let mut lines = String::new();
+        if needs_header {
+            lines.push_str("timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s\n");
+        }
+        let mut added = 0usize;
+        for node in snapshot.topology.nodes {
+            if node.id == "aiops-app" || node.is_database() {
+                continue;
+            }
+            let rps = node.requests_per_second.unwrap_or(0.0);
+            let err = if node.state == ObservationState::Down {
+                1.0
+            } else {
+                node.http5xx_rate.unwrap_or(0.0)
+            };
+            let p50 = node.http_p50_milliseconds.unwrap_or(0.0);
+            let p95 = node.http_p95_milliseconds.unwrap_or(p50);
+            let p99 = node.http_p99_milliseconds.unwrap_or(p95);
+            let cpu = node.process_cpu_usage_ratio.unwrap_or(0.0);
+            let mem = node.system_memory_usage_ratio.unwrap_or(0.0);
+            let heap = node.jvm_heap_usage_ratio.unwrap_or(mem * 0.8);
+            let running = if node.state == ObservationState::Down {
+                0.0
+            } else {
+                1.0
+            };
+            let label = if node.state == ObservationState::Down {
+                "dependency_unavailable"
+            } else if err >= 0.05 {
+                "http_5xx"
+            } else if cpu >= 0.85 || mem >= 0.88 {
+                "resource_saturation"
+            } else if p95 >= 400.0 {
+                "elevated_latency"
+            } else {
+                "healthy"
+            };
+            let inc_next = usize::from(label != "healthy");
+            lines.push_str(&format!(
+                "{now_iso},{},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},0.2000,0.0000,{running:.1},{label},{inc_next}\n",
+                node.id
+            ));
+            added += 1;
+        }
+        if added > 0
+            && let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(lines.as_bytes());
+        }
     }
 
     pub fn reload_onnx_models(&self) {
@@ -750,6 +833,9 @@ fn load_model_with_sha(path: &Path) -> Option<(OnnxTreeEnsembleModel, String, St
 }
 
 fn extract_service_features(node: &ServiceNode) -> [f32; 5] {
+    if node.state == ObservationState::Down {
+        return [1.0, 4.0, 8.0, 0.0, 0.0];
+    }
     let err = node.http5xx_rate.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
     let lat_mean_s = (node
         .http_p50_milliseconds
@@ -823,8 +909,13 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut tick_count: u64 = 0;
         loop {
             interval.tick().await;
+            tick_count = tick_count.wrapping_add(1);
+            if tick_count % 6 == 1 {
+                state.append_real_telemetry_sample();
+            }
             let (diag_opt, pred_opt) = {
                 let guard = state.models.read();
                 (
@@ -835,6 +926,8 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
             if let Some(diag_model) = diag_opt {
                 let services = evaluate_all_services(&state, &diag_model, pred_opt.as_ref());
                 process_onnx_decisions(&state, &services).await;
+            } else {
+                process_rule_fallback_decisions(&state).await;
             }
         }
     })
@@ -954,7 +1047,9 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                 incident_probability_60s: svc.incident_probability_60s,
                 severity: "CRITICAL".to_owned(),
                 mode: "human_approval".to_owned(),
-                proposed_action: "Reiniciar servicio y validar salud".to_owned(),
+                source: "MODEL".to_owned(),
+                justification: "Detectado por modelo IA como motor principal al correlacionar latencia, errores y disponibilidad por encima de un patrón normal.".to_owned(),
+                proposed_action: "Levantar servicio y verificar salud".to_owned(),
                 status: "pending_approval".to_owned(),
                 summary: format!(
                     "Incidente crítico detectado por modelo ONNX en {} ({}% de confianza). Esperando confirmación humana.",
@@ -976,7 +1071,9 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                 incident_probability_60s: svc.incident_probability_60s,
                 severity: "WARNING".to_owned(),
                 mode: "auto_mitigated".to_owned(),
-                proposed_action: "Sonda preventiva y verificación de salud".to_owned(),
+                source: "MODEL".to_owned(),
+                justification: "Detectado por modelo IA como anomalía leve; mitigación preventiva automática sin interrupción.".to_owned(),
+                proposed_action: "Verificación preventiva de salud".to_owned(),
                 status: "auto_executed".to_owned(),
                 summary: format!(
                     "Anomalía no crítica atendida automáticamente por modelo ONNX. {probe_note}"
@@ -994,10 +1091,152 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
     }
 }
 
+async fn process_rule_fallback_decisions(state: &TrainingHttpState) {
+    let Ok(snapshot) = state.telemetry.latest_snapshot() else {
+        return;
+    };
+    let now = Utc::now();
+    let now_iso = now.to_rfc3339();
+    for node in snapshot.topology.nodes {
+        if node.id == "aiops-app" || node.is_database() {
+            continue;
+        }
+        let (is_critical, label, reason) = if node.state == ObservationState::Down {
+            (
+                true,
+                "dependency_unavailable",
+                "Regla determinista: servicio sin respuesta (DOWN).",
+            )
+        } else if node.http5xx_rate.unwrap_or(0.0) >= 0.05 {
+            (
+                true,
+                "http_5xx",
+                "Regla determinista: tasa de errores HTTP 5xx >= 5%.",
+            )
+        } else if node.http_p95_milliseconds.unwrap_or(0.0) >= 400.0 {
+            (
+                false,
+                "elevated_latency",
+                "Regla determinista: latencia p95 >= 400 ms.",
+            )
+        } else {
+            continue;
+        };
+
+        let recently_recorded = {
+            let guard = state.inner.read();
+            guard.decisions.iter().any(|item| {
+                item.service_id == node.id
+                    && (item.status == "pending_approval"
+                        || chrono::DateTime::parse_from_rfc3339(&item.created_at)
+                            .ok()
+                            .is_some_and(|dt| (now - dt.with_timezone(&Utc)).num_seconds() < 90))
+            })
+        };
+        if recently_recorded {
+            continue;
+        }
+
+        let decision = if is_critical {
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: node.id.clone(),
+                service_name: node.name.clone(),
+                diagnosis_label: label.to_owned(),
+                confidence: 1.0,
+                incident_probability_60s: 1.0,
+                severity: "CRITICAL".to_owned(),
+                mode: "human_approval".to_owned(),
+                source: "RULES".to_owned(),
+                justification: format!(
+                    "{reason} Respaldo determinista cuando el modelo IA no cubre el evento."
+                ),
+                proposed_action: "Levantar servicio y verificar salud".to_owned(),
+                status: "pending_approval".to_owned(),
+                summary: format!(
+                    "Incidente crítico detectado por reglas en {}. Esperando confirmación humana.",
+                    node.name
+                ),
+                decided_by: None,
+                created_at: now_iso.clone(),
+                updated_at: now_iso.clone(),
+            }
+        } else {
+            let probe_note = run_safe_service_probe(&state.http_client, &node.id).await;
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: node.id.clone(),
+                service_name: node.name.clone(),
+                diagnosis_label: label.to_owned(),
+                confidence: 1.0,
+                incident_probability_60s: 0.5,
+                severity: "WARNING".to_owned(),
+                mode: "auto_mitigated".to_owned(),
+                source: "RULES".to_owned(),
+                justification: reason.to_owned(),
+                proposed_action: "Verificación preventiva de salud".to_owned(),
+                status: "auto_executed".to_owned(),
+                summary: format!("Anomalía leve atendida automáticamente por reglas. {probe_note}"),
+                decided_by: Some("Motor de reglas".to_owned()),
+                created_at: now_iso.clone(),
+                updated_at: now_iso.clone(),
+            }
+        };
+
+        let mut guard = state.inner.write();
+        guard.decisions.insert(0, decision);
+        guard.decisions.truncate(20);
+        state.persist(&guard);
+    }
+}
+
+fn trigger_local_service_recovery(service_id: &str) -> Option<String> {
+    let cli_service = match service_id {
+        "microservices-auth" => "auth",
+        "microservices-products" => "products",
+        "microservices-orders" => "orders",
+        _ => return None,
+    };
+    let dev_tools = PathBuf::from("tools/target/release/dev-tools.exe");
+    if !dev_tools.is_file() {
+        return None;
+    }
+    let spawned = std::process::Command::new(&dev_tools)
+        .args(["microservices", "start", cli_service])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(_) => Some(format!(
+            "Recuperación lanzada para {cli_service} (arranque en segundo plano)."
+        )),
+        Err(_) => None,
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DecisionActorRequest {
+    #[serde(default)]
+    actor_name: Option<String>,
+}
+
+fn resolve_actor_display_name(
+    payload: Option<Json<DecisionActorRequest>>,
+    fallback_username: &str,
+) -> String {
+    payload
+        .and_then(|Json(body)| body.actor_name)
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| fallback_username.to_owned())
+}
+
 async fn approve_onnx_decision(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
     AxumPath(decision_id): AxumPath<String>,
+    payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
     if actor.role != AioPsRole::Admin {
         return (
@@ -1008,6 +1247,7 @@ async fn approve_onnx_decision(
         )
             .into_response();
     }
+    let actor_display_name = resolve_actor_display_name(payload, &actor.username);
     let service_id = {
         let guard = state.inner.read();
         guard
@@ -1026,7 +1266,12 @@ async fn approve_onnx_decision(
             .into_response();
     };
 
-    let probe_note = run_safe_service_probe(&state.http_client, &service_id).await;
+    let mut probe_note = run_safe_service_probe(&state.http_client, &service_id).await;
+    if probe_note.contains("sin respuesta")
+        && let Some(recovery_msg) = trigger_local_service_recovery(&service_id)
+    {
+        probe_note = format!("{probe_note} {recovery_msg}");
+    }
     let now_iso = Utc::now().to_rfc3339();
     let updated = {
         let mut guard = state.inner.write();
@@ -1036,11 +1281,10 @@ async fn approve_onnx_decision(
             .find(|d| d.id == decision_id)
             .expect("decision verified above");
         item.status = "approved_executed".to_owned();
-        item.decided_by = Some(actor.username.clone());
+        item.decided_by = Some(actor_display_name.clone());
         item.updated_at = now_iso;
         item.summary = format!(
-            "Acción crítica aprobada por {} y ejecutada de forma segura. {probe_note}",
-            actor.username
+            "Acción crítica aprobada por {actor_display_name} y ejecutada de forma segura. {probe_note}"
         );
         let cloned = item.clone();
         state.persist(&guard);
@@ -1053,6 +1297,7 @@ async fn reject_onnx_decision(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
     AxumPath(decision_id): AxumPath<String>,
+    payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
     if actor.role != AioPsRole::Admin {
         return (
@@ -1063,6 +1308,7 @@ async fn reject_onnx_decision(
         )
             .into_response();
     }
+    let actor_display_name = resolve_actor_display_name(payload, &actor.username);
     let now_iso = Utc::now().to_rfc3339();
     let updated = {
         let mut guard = state.inner.write();
@@ -1080,11 +1326,10 @@ async fn reject_onnx_decision(
                 .into_response();
         };
         item.status = "rejected".to_owned();
-        item.decided_by = Some(actor.username.clone());
+        item.decided_by = Some(actor_display_name.clone());
         item.updated_at = now_iso;
         item.summary = format!(
-            "Acción crítica rechazada por {}. No se ejecutó ninguna intervención.",
-            actor.username
+            "Acción crítica rechazada por {actor_display_name}. No se ejecutó ninguna intervención."
         );
         let cloned = item.clone();
         state.persist(&guard);
@@ -1113,6 +1358,9 @@ async fn get_training_state(
         drive_file_name: guard.integrations.drive_file_name.clone(),
         last_drive_upload: guard.last_drive_upload.clone(),
         onnx_ready: onnx_artifacts_ready(&guard.active_artifacts),
+        manifest: state.read_manifest(),
+        real_samples_collected: state.real_samples_count(),
+        real_capture_schedule: "Captura automática cada 60 s con fusión al reentrenar".to_owned(),
         base_datasets: base_dataset_catalog(),
         scenarios: scenario_presets(),
         active_run: guard.active_run.clone(),
@@ -1929,6 +2177,16 @@ async fn generate_dataset_csv(
         baseline_end_utc,
         generated_at: now.to_rfc3339(),
     };
+
+    let real_buffer_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
+    if let Ok(real_buf) = fs::read_to_string(&real_buffer_path) {
+        for line in real_buf.lines().skip(1) {
+            if !line.trim().is_empty() {
+                csv.push_str(line);
+                csv.push('\n');
+            }
+        }
+    }
 
     let latest_csv_path = state.artifacts_dir.join("latest_dataset.csv");
     let _ = fs::write(&latest_csv_path, csv.as_bytes());
