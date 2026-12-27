@@ -1056,9 +1056,52 @@ export function TrainingPage() {
         })()}
       </div>
 
-      <div className={`training-bento-grid${cm ? '' : ' is-two-col'}`}>
+      {(() => {
+        const isDiagWide = Boolean(cm && cm.activeMode === 'diagnosis' && cm.labels.length > 3)
+        return (
+      <div className={`training-bento-grid${cm ? (isDiagWide ? ' is-diag-wide' : '') : ' is-two-col'}`}>
         <div className="training-metric-card">
           <strong className="training-section-kicker">Rendimiento F1</strong>
+          {isDiagWide ? (() => {
+            const diagPct = Math.min(100, Math.max(0, (diagF1 ?? 0) * 100))
+            const predPct = Math.min(100, Math.max(0, (predF1 ?? 0) * 100))
+            const diagOnTop = diagPct <= predPct
+            return (
+              <div className="training-vchart-merged" role="img" aria-label={`F1 Diagnóstico ${fmtPct(diagF1)}, F1 Predicción 60 s ${fmtPct(predF1)}`}>
+                <div className="training-vchart-merged-plot">
+                  <div className="training-vchart-yaxis is-merged" aria-hidden="true">
+                    <span>100%</span>
+                    <span>50%</span>
+                    <span>0%</span>
+                  </div>
+                  <div className="training-vchart-merged-track">
+                    <div
+                      className="training-vchart-merged-layer is-secondary"
+                      style={{ height: `${predPct}%`, zIndex: diagOnTop ? 1 : 2 }}
+                      title={`Predicción 60 s: ${fmtPct(predF1)}`}
+                    />
+                    <div
+                      className="training-vchart-merged-layer is-primary"
+                      style={{ height: `${diagPct}%`, zIndex: diagOnTop ? 2 : 1 }}
+                      title={`Diagnóstico: ${fmtPct(diagF1)}`}
+                    />
+                  </div>
+                </div>
+                <div className="training-vchart-legend">
+                  <div className="training-vchart-legend-item">
+                    <span className="training-vchart-swatch is-primary" aria-hidden="true" />
+                    <span>Diagnóstico</span>
+                    <strong>{fmtPct(diagF1)}</strong>
+                  </div>
+                  <div className="training-vchart-legend-item">
+                    <span className="training-vchart-swatch is-secondary" aria-hidden="true" />
+                    <span>Predicción</span>
+                    <strong>{fmtPct(predF1)}</strong>
+                  </div>
+                </div>
+              </div>
+            )
+          })() : (
           <div className="training-vchart" role="img" aria-label={`F1 Diagnóstico ${fmtPct(diagF1)}, F1 Predicción 60 s ${fmtPct(predF1)}`}>
             <div className="training-vchart-yaxis" aria-hidden="true">
               <span>100%</span>
@@ -1088,6 +1131,7 @@ export function TrainingPage() {
               })}
             </div>
           </div>
+          )}
         </div>
 
         <div className="training-metric-card is-centered">
@@ -1197,6 +1241,8 @@ export function TrainingPage() {
           </div>
         )}
       </div>
+        )
+      })()}
 
       <div className="training-usage-card">
         <div className="training-usage-head">

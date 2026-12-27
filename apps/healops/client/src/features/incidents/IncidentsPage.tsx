@@ -723,6 +723,24 @@ export function IncidentsPage() {
                 {mainTab === 'approvals' && (
                   <div className="incident-approvals-stack section-fade-in">
 
+                    {onnxState === null ? (
+                      <section className="card incident-empty-state" aria-label="Cargando aprobaciones">
+                        <span className="incident-empty-orb" aria-hidden="true">
+                          <SfIcon name="refresh" size={18} className="is-spinning" />
+                        </span>
+                        <strong>Cargando decisiones del modelo…</strong>
+                        <p>Consultando evaluaciones recientes y acciones pendientes de confirmación.</p>
+                      </section>
+                    ) : groupedDecisions.length === 0 ? (
+                      <section className="card incident-empty-state" aria-label="Sin acciones pendientes">
+                        <span className="incident-empty-orb" aria-hidden="true">
+                          <SfIcon name="shieldCheck" size={20} />
+                        </span>
+                        <strong>Todo bajo control</strong>
+                        <p>No hay incidentes ni acciones pendientes de confirmación humana en este momento.</p>
+                      </section>
+                    ) : null}
+
                     {groupedDecisions.length > 0 && (() => {
                       const categoryCounts: Record<IncidentCategoryKey, number> = {
                         LAT: 0,

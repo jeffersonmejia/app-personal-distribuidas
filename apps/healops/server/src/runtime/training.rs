@@ -816,7 +816,8 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 fn load_store(path: &Path) -> Option<TrainingStore> {
     let bytes = fs::read(path).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    let clean = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    serde_json::from_slice(clean).ok()
 }
 
 fn save_store(path: &Path, store: &TrainingStore) -> std::io::Result<()> {
