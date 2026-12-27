@@ -1384,24 +1384,6 @@ export function SettingsPage() {
       ) : (
         <div className="meta-settings-grid section-fade-in">
           <aside className="meta-settings-rail" aria-label="Navegación de ajustes">
-            <button
-              type="button"
-              className="meta-account-hero"
-              onClick={() => {
-                setViewMode('list')
-                setSettingsTab('apps')
-              }}
-            >
-              <span className="meta-hero-orb" aria-hidden="true">
-                <SfIcon name="healopsMark" size={18} />
-              </span>
-              <span className="meta-hero-copy">
-                <strong>Centro de ajustes</strong>
-                <small>{totals.activeApps} activas, {totals.services} servicios</small>
-              </span>
-              <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-            </button>
-
             <nav className="meta-menu-card" aria-label="Subsecciones de ajustes">
               <button
                 type="button"
@@ -1431,7 +1413,7 @@ export function SettingsPage() {
               >
                 <span className="meta-row-icon" aria-hidden="true"><SfIcon name="cpu" size={16} /></span>
                 <span className="meta-row-copy">
-                  <strong>Modelo IA</strong>
+                  <strong>Modelo</strong>
                   <small>Entrenamiento ONNX y métricas</small>
                 </span>
                 <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
@@ -1465,7 +1447,7 @@ export function SettingsPage() {
               >
                 <span className="meta-row-icon" aria-hidden="true"><SfIcon name="waveform" size={16} /></span>
                 <span className="meta-row-copy">
-                  <strong>Google Drive</strong>
+                  <strong>Drive</strong>
                   <small>Sincronización con Colab</small>
                 </span>
                 <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
@@ -1482,27 +1464,12 @@ export function SettingsPage() {
               >
                 <span className="meta-row-icon" aria-hidden="true"><SfIcon name="bolt" size={16} /></span>
                 <span className="meta-row-copy">
-                  <strong>Documentación API</strong>
+                  <strong>API</strong>
                   <small>Contratos y endpoints</small>
                 </span>
                 <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
               </button>
             </nav>
-
-            {isAdmin && (
-              <button
-                type="button"
-                className="meta-action-card"
-                onClick={startCreateApp}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="plus" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Nueva aplicación</strong>
-                  <small>Registrar microservicios</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-            )}
           </aside>
 
           <div className="meta-settings-content">

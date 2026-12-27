@@ -305,14 +305,8 @@ export function SettingsSkeleton({ label = 'Cargando ajustes…' }: { label?: st
     <div className="meta-settings-grid" role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
       <div className="meta-settings-rail" aria-hidden="true">
-        <div className="meta-account-hero">
-          <SkeletonBlock width="2.4rem" height="2.4rem" radius="9999px" />
-          <div style={{ display: 'grid', gap: '0.3rem', flex: 1 }}>
-            <SkeletonBlock width="68%" height="0.92rem" radius="9999px" />
-            <SkeletonBlock width="52%" height="0.72rem" radius="9999px" />
-          </div>
-        </div>
         <div className="meta-menu-card" style={{ padding: '0.6rem', gap: '0.45rem' }}>
+          <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
           <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
           <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
           <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />

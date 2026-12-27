@@ -297,6 +297,9 @@ struct ColabCommand {
 
 #[derive(Subcommand)]
 enum ColabAction {
+    Doctor,
+    Setup,
+    Revoke,
     Auth {
         #[arg(long)]
         login: bool,
@@ -417,6 +420,9 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         },
         Command::Ml(command) => match command.command {
             MlAction::Colab(command) => match command.command {
+                ColabAction::Doctor => colab::doctor()?,
+                ColabAction::Setup => colab::setup()?,
+                ColabAction::Revoke => colab::revoke()?,
                 ColabAction::Auth { login } => colab::auth(login)?,
                 ColabAction::Run {
                     session,
