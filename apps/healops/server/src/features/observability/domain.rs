@@ -237,10 +237,12 @@ pub fn collection_state(nodes: &[ServiceNode]) -> ObservationState {
         .iter()
         .filter(|node| !node.is_database())
         .all(|node| node.state == ObservationState::Up);
-    let any_db_unhealthy = nodes
-        .iter()
-        .filter(|node| node.is_database())
-        .any(|node| matches!(node.state, ObservationState::Down | ObservationState::Degraded));
+    let any_db_unhealthy = nodes.iter().filter(|node| node.is_database()).any(|node| {
+        matches!(
+            node.state,
+            ObservationState::Down | ObservationState::Degraded
+        )
+    });
     if services_all_up && !any_db_unhealthy {
         ObservationState::Up
     } else {

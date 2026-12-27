@@ -668,7 +668,12 @@ impl PrometheusHttpAdapter {
                 }
             }
         }
-        for node in snapshot.topology.nodes.iter_mut().filter(|n| n.is_database()) {
+        for node in snapshot
+            .topology
+            .nodes
+            .iter_mut()
+            .filter(|n| n.is_database())
+        {
             let owner_app = match node.id.as_str() {
                 "auth_db" => Some("microservices-auth"),
                 "products_db" => Some("microservices-products"),

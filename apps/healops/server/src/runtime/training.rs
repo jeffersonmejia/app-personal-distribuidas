@@ -1339,7 +1339,9 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                 severity: "CRITICAL".to_owned(),
                 mode: "auto_mitigated".to_owned(),
                 source: "MODEL".to_owned(),
-                justification: "Servicio caído levantado automáticamente sin requerir aprobación humana.".to_owned(),
+                justification:
+                    "Servicio caído levantado automáticamente sin requerir aprobación humana."
+                        .to_owned(),
                 proposed_action: "Levantar servicio automáticamente".to_owned(),
                 status: "auto_executed".to_owned(),
                 summary: format!(
@@ -1800,7 +1802,8 @@ async fn update_retraining_schedule(
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede configurar la programación automática.".to_owned(),
+                error: "Solo un administrador puede configurar la programación automática."
+                    .to_owned(),
             }),
         )
             .into_response();
@@ -1833,14 +1836,21 @@ async fn update_retraining_schedule(
 async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
     let (schedule, integrations) = {
         let guard = state.inner.read();
-        (guard.retraining_schedule.clone(), guard.integrations.clone())
+        (
+            guard.retraining_schedule.clone(),
+            guard.integrations.clone(),
+        )
     };
     if !schedule.enabled {
         return;
     }
 
     let now = Utc::now();
-    let local_hour = chrono::Local::now().format("%H").to_string().parse::<u8>().unwrap_or(0);
+    let local_hour = chrono::Local::now()
+        .format("%H")
+        .to_string()
+        .parse::<u8>()
+        .unwrap_or(0);
     let min_interval_hours: i64 = match schedule.frequency.as_str() {
         "every_12h" => 12,
         "weekly" => 168,
@@ -1896,7 +1906,10 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
         combined.into_bytes()
     };
 
-    let _ = fs::write(state.artifacts_dir.join("scheduled_dataset.csv"), &csv_bytes);
+    let _ = fs::write(
+        state.artifacts_dir.join("scheduled_dataset.csv"),
+        &csv_bytes,
+    );
     let drive_res = if integrations.drive_configured() {
         Some(upload_csv_to_google_drive(&state.http_client, &integrations, &csv_bytes).await)
     } else {
@@ -1911,9 +1924,9 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
             "Dataset generado ({new_samples} muestras nuevas); Drive: {}",
             res.error.as_deref().unwrap_or("omitido")
         ),
-        None => format!(
-            "Dataset programado generado localmente con {new_samples} muestras nuevas."
-        ),
+        None => {
+            format!("Dataset programado generado localmente con {new_samples} muestras nuevas.")
+        }
     };
 
     let mut guard = state.inner.write();

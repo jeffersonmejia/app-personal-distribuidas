@@ -24,20 +24,29 @@ describe('read-only service topology', () => {
     const edges = toFlowEdges(relationships)
 
     expect(edges.map(({ sourceHandle, targetHandle, label }) => ({ sourceHandle, targetHandle, label }))).toEqual([
-      { sourceHandle: 'dependency-source', targetHandle: 'dependency-target', label: 'CALLS' },
-      { sourceHandle: 'dependency-source', targetHandle: 'dependency-target', label: 'PERSISTS_TO' },
+      { sourceHandle: 'dependency-source', targetHandle: 'dependency-target', label: 'gRPC · HTTP/2' },
+      { sourceHandle: 'dependency-source-bottom', targetHandle: 'dependency-target-top', label: 'JDBC · TCP' },
       { sourceHandle: 'dependency-source', targetHandle: 'dependency-target', label: 'SCRAPES' },
     ])
   })
 
   it('renders matching source and target handles on every service node', () => {
-    const props = { id: service.id, type: 'serviceNode', data: { service }, selected: false } as NodeProps<FlowNode>
+    const props = {
+      id: service.id,
+      type: 'serviceNode',
+      data: { service, isAdmin: false, busyKey: null, onAction: vi.fn(), onProbe: vi.fn() },
+      selected: false,
+    } as unknown as NodeProps<FlowNode>
     render(<ReactFlowProvider><ServiceNodeCard {...props} /></ReactFlowProvider>)
 
     const handles = document.querySelectorAll('.react-flow__handle')
-    expect(handles).toHaveLength(2)
+    expect(handles).toHaveLength(5)
     expect([...handles].map((handle) => handle.getAttribute('data-handleid')).sort()).toEqual([
-      'dependency-source', 'dependency-target',
+      'dependency-source',
+      'dependency-source-bottom',
+      'dependency-source-top',
+      'dependency-target',
+      'dependency-target-top',
     ])
     expect(screen.getByText('AIOps API')).toBeTruthy()
   })

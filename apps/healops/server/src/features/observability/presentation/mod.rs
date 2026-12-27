@@ -285,7 +285,11 @@ async fn databases_metrics() -> Response {
     let items = specs
         .into_iter()
         .map(|(service_id, name, schema)| {
-            let get_val = |metric: &str| values.get(&(service_id.to_owned(), metric.to_owned())).copied();
+            let get_val = |metric: &str| {
+                values
+                    .get(&(service_id.to_owned(), metric.to_owned()))
+                    .copied()
+            };
             let avg_ms = |sum_metric: &str, count_metric: &str| -> Option<f64> {
                 let sum = get_val(sum_metric)?;
                 let count = get_val(count_metric)?;
@@ -366,14 +370,18 @@ async fn services_history() -> Response {
         lat_map = lm;
     }
 
-    let items = ["microservices-auth", "microservices-products", "microservices-orders"]
-        .into_iter()
-        .map(|service_id| ServiceHistoryItem {
-            service_id: service_id.to_owned(),
-            request_history: req_map.remove(service_id).unwrap_or_default(),
-            latency_history: lat_map.remove(service_id).unwrap_or_default(),
-        })
-        .collect();
+    let items = [
+        "microservices-auth",
+        "microservices-products",
+        "microservices-orders",
+    ]
+    .into_iter()
+    .map(|service_id| ServiceHistoryItem {
+        service_id: service_id.to_owned(),
+        request_history: req_map.remove(service_id).unwrap_or_default(),
+        latency_history: lat_map.remove(service_id).unwrap_or_default(),
+    })
+    .collect();
 
     (StatusCode::OK, Json(ServicesHistoryResponse { items })).into_response()
 }
