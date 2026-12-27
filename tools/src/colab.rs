@@ -39,20 +39,25 @@ fn hardware(raw: &str) -> Result<Value, Box<dyn std::error::Error>> {
         .lines()
         .find(|l| l.contains("Hardware:"))
         .ok_or("Colab status omitted hardware metadata")?;
-    let fields: Vec<_> = line.split('|').map(str::trim).collect();
-    if fields.len() < 4 {
-        return Err("Colab status omitted shape, variant, or status".into());
+    let mut map = std::collections::BTreeMap::new();
+    for field in line.split('|').map(str::trim) {
+        if let Some((k, v)) = field.split_once(':') {
+            map.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+        }
     }
-    let value = |s: &str| -> Result<String, &'static str> {
-        Ok(s.split_once(':')
-            .ok_or("invalid Colab status field")?
-            .1
-            .trim()
-            .to_owned())
-    };
-    Ok(
-        json!({"hardware":value(fields[0])?,"shape":value(fields[1])?,"variant":value(fields[2])?,"status":value(fields[3])?}),
-    )
+    let hw = map
+        .remove("hardware")
+        .ok_or("Colab status omitted hardware field")?;
+    let shape = map
+        .remove("shape")
+        .ok_or("Colab status omitted shape field")?;
+    let variant = map
+        .remove("variant")
+        .ok_or("Colab status omitted variant field")?;
+    let status = map
+        .remove("status")
+        .ok_or("Colab status omitted status field")?;
+    Ok(json!({"hardware": hw, "shape": shape, "variant": variant, "status": status}))
 }
 
 fn session_list_contains(listing: &str, session: &str) -> bool {
@@ -199,17 +204,16 @@ fn validate_id(id: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn wsl_path(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let raw = path.to_str().ok_or("invalid path")?.replace('\\', "/");
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
+        let drive = (bytes[0] as char).to_ascii_lowercase();
+        return Ok(format!("/mnt/{drive}/{}", &raw[3..]));
+    }
     Ok(util::checked_output(
         util::command(
             "wsl.exe",
-            [
-                "-d",
-                "Ubuntu",
-                "--",
-                "wslpath",
-                "-a",
-                path.to_str().ok_or("invalid path")?,
-            ],
+            ["-d", "Ubuntu", "--", "wslpath", "-a", &raw],
             Path::new("."),
         )?,
         "WSL path conversion",
@@ -221,7 +225,7 @@ fn sh_quote(arg: &str) -> String {
 
 fn colab(args: &[String], capture: bool) -> Result<String, Box<dyn std::error::Error>> {
     let mut script = String::from(
-        "export PATH=$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH; exec colab --auth=adc",
+        "PATH=\"$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH\"; export PATH; exec colab --auth=adc",
     );
     for arg in args {
         script.push(' ');
@@ -548,29 +552,16 @@ pub fn run(
         state["colab_hardware"]["variant"],
         state["colab_hardware"]["status"]
     );
-    let args = [
-        "-d",
-        "Ubuntu",
-        "--",
-        "colab",
-        "--auth=adc",
-        "exec",
-        "-s",
-        session,
-        "--timeout",
-        "0",
-        "--env",
-        &format!("AIOPS_ML_OUTPUT_DIR={remote}"),
-        "--env",
-        &format!("AIOPS_ML_HARDWARE={hardware_record}"),
-        "--env",
-        "PYTHONUNBUFFERED=1",
-        "-f",
-        &wsl_path(&launcher)?,
-    ];
+    let exec_script = format!(
+        "PATH=\"$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH\"; export PATH; exec colab --auth=adc exec -s {} --timeout 0 --env {} --env {} --env PYTHONUNBUFFERED=1 -f {}",
+        sh_quote(session),
+        sh_quote(&format!("AIOPS_ML_OUTPUT_DIR={remote}")),
+        sh_quote(&format!("AIOPS_ML_HARDWARE={hardware_record}")),
+        sh_quote(&wsl_path(&launcher)?),
+    );
     let log = fs::File::create(out.join("training.log"))?;
     let status = Command::new("wsl.exe")
-        .args(args)
+        .args(["-d", "Ubuntu", "--", "bash", "-lc", &exec_script])
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log))
         .status()?;

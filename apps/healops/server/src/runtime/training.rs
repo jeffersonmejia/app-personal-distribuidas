@@ -2031,32 +2031,6 @@ async fn update_retraining_schedule(
     (StatusCode::OK, Json(updated)).into_response()
 }
 
-fn dev_tools_bin() -> PathBuf {
-    if let Ok(explicit) = std::env::var("AIOPS_DEV_TOOLS_BIN")
-        && !explicit.trim().is_empty()
-    {
-        return PathBuf::from(explicit);
-    }
-    let candidates = [
-        "tools/target/debug/dev-tools.exe",
-        "tools/target/release/dev-tools.exe",
-        "../../../tools/target/debug/dev-tools.exe",
-        "../../../tools/target/release/dev-tools.exe",
-    ];
-    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
-    for raw in candidates {
-        let path = PathBuf::from(raw);
-        if path.is_file()
-            && let Ok(meta) = fs::metadata(&path)
-            && let Ok(modified) = meta.modified()
-            && best.as_ref().is_none_or(|(prev, _)| modified > *prev)
-        {
-            best = Some((modified, path));
-        }
-    }
-    best.map_or_else(|| PathBuf::from("dev-tools"), |(_, p)| p)
-}
-
 async fn wsl_bash_ok(script: &str) -> bool {
     tokio::process::Command::new("wsl.exe")
         .args([
@@ -2879,6 +2853,200 @@ fn set_colab_run_phase(
     state.persist(&guard);
 }
 
+fn sh_quote_wsl(arg: &str) -> String {
+    format!("'{}'", arg.replace('\'', "'\\''"))
+}
+
+fn to_wsl_path(path: &Path) -> Result<String, String> {
+    let abs = fs::canonicalize(path).unwrap_or_else(|_| {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    });
+    let mut raw = abs.to_string_lossy().replace('\\', "/");
+    if let Some(stripped) = raw.strip_prefix("//?/") {
+        raw = stripped.to_owned();
+    }
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
+        let drive = (bytes[0] as char).to_ascii_lowercase();
+        return Ok(format!("/mnt/{drive}/{}", &raw[3..]));
+    }
+    Ok(raw)
+}
+
+async fn run_wsl_colab(args: &[String]) -> Result<String, String> {
+    let mut script = String::from(
+        "PATH=\"$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH\"; export PATH; exec colab --auth=adc",
+    );
+    for arg in args {
+        script.push(' ');
+        script.push_str(&sh_quote_wsl(arg));
+    }
+    let out = tokio::process::Command::new("wsl.exe")
+        .args(["-d", "Ubuntu", "--", "bash", "-lc", &script])
+        .output()
+        .await
+        .map_err(|e| format!("Failed spawning wsl.exe: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        return Err(if stderr.is_empty() { stdout } else { stderr });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn locate_healops_colab_trainer() -> Option<PathBuf> {
+    let candidates = [
+        "apps/workloads/ml/src/train_healops_colab.py",
+        "../../../apps/workloads/ml/src/train_healops_colab.py",
+    ];
+    for c in candidates {
+        let p = PathBuf::from(c);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+async fn execute_healops_colab_training(
+    state: &TrainingHttpState,
+    run_id: &str,
+    dataset_path: &Path,
+) -> Result<usize, String> {
+    let session = "ml";
+    let sessions_out = run_wsl_colab(&["sessions".to_owned()]).await?;
+    let has_session = sessions_out.lines().any(|line| {
+        let trimmed = line.trim();
+        let name = trimmed
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once(']').map(|(n, _)| n))
+            .or_else(|| trimmed.split_whitespace().next());
+        name == Some(session)
+    });
+    if !has_session {
+        run_wsl_colab(&["new".to_owned(), "-s".to_owned(), session.to_owned()]).await?;
+    }
+
+    let trainer_path = locate_healops_colab_trainer().ok_or_else(|| {
+        "No se encontró train_healops_colab.py en apps/workloads/ml/src/".to_owned()
+    })?;
+
+    let dataset_wsl = to_wsl_path(dataset_path)?;
+    let trainer_wsl = to_wsl_path(&trainer_path)?;
+
+    // Upload balanced stratified dataset and trainer script to Colab VM
+    run_wsl_colab(&[
+        "upload".to_owned(),
+        "-s".to_owned(),
+        session.to_owned(),
+        dataset_wsl,
+        "/content/balanced_stratified_dataset.csv".to_owned(),
+    ])
+    .await?;
+
+    run_wsl_colab(&[
+        "upload".to_owned(),
+        "-s".to_owned(),
+        session.to_owned(),
+        trainer_wsl,
+        "/content/train_healops_colab.py".to_owned(),
+    ])
+    .await?;
+
+    // Ensure skl2onnx and onnxruntime are available on the Colab VM
+    let deps_script = state.artifacts_dir.join("_colab_ensure_deps.py");
+    let _ = fs::write(
+        &deps_script,
+        "import subprocess, sys\ntry:\n    import skl2onnx, onnxruntime, onnx, sklearn\nexcept ImportError:\n    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'scikit-learn', 'onnx', 'onnxruntime', 'skl2onnx'])\nprint('deps-ok')\n",
+    );
+    let deps_wsl = to_wsl_path(&deps_script)?;
+    run_wsl_colab(&[
+        "exec".to_owned(),
+        "-s".to_owned(),
+        session.to_owned(),
+        "--timeout".to_owned(),
+        "300".to_owned(),
+        "-f".to_owned(),
+        deps_wsl,
+    ])
+    .await?;
+
+    // Run training on Colab VM
+    let launcher_script = state.artifacts_dir.join("_colab_run_healops.py");
+    let _ = fs::write(
+        &launcher_script,
+        "import runpy\nrunpy.run_path('/content/train_healops_colab.py', run_name='__main__')\n",
+    );
+    let launcher_wsl = to_wsl_path(&launcher_script)?;
+    let train_out = run_wsl_colab(&[
+        "exec".to_owned(),
+        "-s".to_owned(),
+        session.to_owned(),
+        "--timeout".to_owned(),
+        "0".to_owned(),
+        "--env".to_owned(),
+        format!("HEALOPS_RUN_ID={run_id}"),
+        "--env".to_owned(),
+        "HEALOPS_DATASET_PATH=/content/balanced_stratified_dataset.csv".to_owned(),
+        "--env".to_owned(),
+        "HEALOPS_OUTPUT_DIR=/content/healops-out".to_owned(),
+        "-f".to_owned(),
+        launcher_wsl,
+    ])
+    .await?;
+    tracing::info!(run_id = %run_id, output = %train_out.trim(), "Colab remote training finished");
+
+    // Download trained ONNX artifacts and manifest directly into artifacts_dir
+    let mut downloaded = 0usize;
+    let now_iso = Utc::now().to_rfc3339();
+    let mut pulled = Vec::new();
+    for name in [
+        "diagnosis_rf_healops.onnx",
+        "prediction_rf_healops.onnx",
+        "manifest.json",
+    ] {
+        let local_target = state.artifacts_dir.join(name);
+        let target_wsl = to_wsl_path(&local_target)?;
+        run_wsl_colab(&[
+            "download".to_owned(),
+            "-s".to_owned(),
+            session.to_owned(),
+            format!("/content/healops-out/{name}"),
+            target_wsl,
+        ])
+        .await?;
+        if let Ok(bytes) = fs::read(&local_target)
+            && !bytes.is_empty()
+        {
+            pulled.push(UploadedArtifactInfo {
+                filename: name.to_owned(),
+                kind: classify_artifact_kind(name),
+                size_bytes: bytes.len(),
+                sha256: hex::encode(Sha256::digest(&bytes)),
+                uploaded_at: now_iso.clone(),
+                source: "colab-wsl".to_owned(),
+            });
+            downloaded += 1;
+        }
+    }
+    if downloaded < 3 {
+        return Err("Colab no generó todos los artefactos ONNX esperados.".to_owned());
+    }
+    {
+        let mut guard = state.inner.write();
+        for info in pulled {
+            guard
+                .active_artifacts
+                .retain(|existing| existing.filename != info.filename);
+            guard.active_artifacts.push(info);
+        }
+        state.persist(&guard);
+    }
+    Ok(downloaded)
+}
+
 async fn run_colab_wsl_training(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
@@ -2956,7 +3124,6 @@ async fn run_colab_wsl_training(
         guard.integrations.clone()
     };
 
-    let bin = dev_tools_bin();
     let bg_state = state.clone();
     let bg_run_id = run_id.clone();
     tokio::spawn(async move {
@@ -3001,22 +3168,11 @@ async fn run_colab_wsl_training(
             Some("Ejecutando entrenamiento remoto en Google Colab…".to_owned()),
             "running",
         );
-        let res = tokio::process::Command::new(&bin)
-            .args([
-                "ml",
-                "colab",
-                "run",
-                "--session",
-                "ml",
-                "--run-id",
-                &bg_run_id,
-                "--create-session",
-            ])
-            .output()
-            .await;
-
-        let msg = match res {
-            Ok(out) if out.status.success() => {
+        let dataset_path = bg_state
+            .artifacts_dir
+            .join("balanced_stratified_dataset.csv");
+        let msg = match execute_healops_colab_training(&bg_state, &bg_run_id, &dataset_path).await {
+            Ok(_) => {
                 set_colab_run_phase(
                     &bg_state,
                     3,
@@ -3043,16 +3199,9 @@ async fn run_colab_wsl_training(
                     "Entrenamiento {bg_run_id} completado ({total_rows} muestras balanceadas y estratificadas)."
                 )
             }
-            Ok(out) => {
-                let raw_err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                tracing::warn!(run_id = %bg_run_id, stderr = %raw_err, "Colab WSL training failed");
+            Err(raw_err) => {
+                tracing::warn!(run_id = %bg_run_id, error = %raw_err, "Colab WSL training failed");
                 let friendly = humanize_colab_error(&raw_err);
-                set_colab_run_phase(&bg_state, 3, "failed", Some(friendly.clone()), "failed");
-                friendly
-            }
-            Err(err) => {
-                tracing::warn!(run_id = %bg_run_id, error = %err, "Failed to spawn Colab WSL training");
-                let friendly = humanize_colab_error(&err.to_string());
                 set_colab_run_phase(&bg_state, 3, "failed", Some(friendly.clone()), "failed");
                 friendly
             }
@@ -3137,33 +3286,27 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
             return;
         }
         let run_id = format!("healops-sched-{}", now.format("%Y%m%d-%H%M%S"));
-        let bin = dev_tools_bin();
         let bg_state = state.clone();
         let bg_run_id = run_id.clone();
         tokio::spawn(async move {
-            let res = tokio::process::Command::new(&bin)
-                .args([
-                    "ml",
-                    "colab",
-                    "run",
-                    "--session",
-                    "ml",
-                    "--run-id",
-                    &bg_run_id,
-                    "--create-session",
-                ])
-                .output()
-                .await;
-            let status_msg = match res {
-                Ok(out) if out.status.success() => {
+            let dataset_path = bg_state
+                .artifacts_dir
+                .join("balanced_stratified_dataset.csv");
+            let status_msg = match execute_healops_colab_training(
+                &bg_state,
+                &bg_run_id,
+                &dataset_path,
+            )
+            .await
+            {
+                Ok(_) => {
                     bg_state.reload_onnx_models();
                     format!("Entrenamiento automático {bg_run_id} completado en Colab WSL.")
                 }
-                Ok(out) => format!(
-                    "Colab WSL falló: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ),
-                Err(err) => format!("No se pudo lanzar Colab WSL: {err}"),
+                Err(raw_err) => {
+                    tracing::warn!(run_id = %bg_run_id, error = %raw_err, "Scheduled Colab training failed");
+                    humanize_colab_error(&raw_err)
+                }
             };
             let mut guard = bg_state.inner.write();
             guard.retraining_schedule.last_status = Some(status_msg);
