@@ -55,6 +55,68 @@ pub struct TrainingHttpState {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RetrainingScheduleConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_schedule_frequency")]
+    pub frequency: String,
+    #[serde(default = "default_schedule_hour")]
+    pub hour: u8,
+    #[serde(default = "default_schedule_min_samples")]
+    pub min_new_samples: usize,
+    #[serde(default = "default_schedule_dataset_mode")]
+    pub dataset_mode: String,
+    #[serde(default)]
+    pub last_triggered_at: Option<String>,
+    #[serde(default)]
+    pub last_sample_count: usize,
+    #[serde(default)]
+    pub last_status: Option<String>,
+}
+
+fn default_schedule_frequency() -> String {
+    "daily".to_owned()
+}
+
+fn default_schedule_hour() -> u8 {
+    3
+}
+
+fn default_schedule_min_samples() -> usize {
+    200
+}
+
+fn default_schedule_dataset_mode() -> String {
+    "hybrid".to_owned()
+}
+
+impl Default for RetrainingScheduleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            frequency: default_schedule_frequency(),
+            hour: default_schedule_hour(),
+            min_new_samples: default_schedule_min_samples(),
+            dataset_mode: default_schedule_dataset_mode(),
+            last_triggered_at: None,
+            last_sample_count: 0,
+            last_status: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateRetrainingScheduleRequest {
+    enabled: bool,
+    frequency: String,
+    hour: u8,
+    min_new_samples: usize,
+    dataset_mode: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TrainingStore {
     sync_token: String,
     active_run: Option<TrainingRunState>,
@@ -66,6 +128,8 @@ struct TrainingStore {
     last_drive_upload: Option<DriveUploadResult>,
     #[serde(default)]
     decisions: Vec<OnnxDecisionItem>,
+    #[serde(default)]
+    retraining_schedule: RetrainingScheduleConfig,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -282,6 +346,7 @@ struct TrainingStateResponse {
     active_run: Option<TrainingRunState>,
     active_artifacts: Vec<UploadedArtifactInfo>,
     last_generated_dataset: Option<GeneratedDatasetSummary>,
+    retraining_schedule: RetrainingScheduleConfig,
 }
 
 #[derive(Serialize)]
@@ -413,6 +478,7 @@ impl TrainingHttpState {
                 integrations: TrainingIntegrationsConfig::default(),
                 last_drive_upload: None,
                 decisions: Vec::new(),
+                retraining_schedule: RetrainingScheduleConfig::default(),
             };
             let _ = save_store(&state_file, &fresh);
             fresh
@@ -592,6 +658,10 @@ pub fn protected_router(state: TrainingHttpState) -> Router {
             get(get_training_integrations).put(update_training_integrations),
         )
         .route(
+            "/api/v1/training/schedule",
+            axum::routing::put(update_retraining_schedule),
+        )
+        .route(
             "/api/v1/training/integrations/test-drive",
             post(test_drive_connection),
         )
@@ -747,6 +817,9 @@ fn base_dataset_catalog() -> Vec<BaseDatasetOption> {
                 "http_5xx",
                 "resource_saturation",
                 "dependency_unavailable",
+                "db_pool_exhaustion",
+                "grpc_cascade_failure",
+                "traffic_anomaly_abuse",
             ],
         },
     ]
@@ -758,14 +831,17 @@ fn scenario_presets() -> Vec<ScenarioPreset> {
             id: "mixed_full",
             name: "Suite completa híbrida",
             category: "Recomendado",
-            summary: "Combina línea base saludable y las 5 familias de fallo en Auth, Productos y Pedidos con ventanas de aviso previo de 60 s.",
-            default_rows: 15_000,
+            summary: "Combina línea base saludable y las 7 familias de fallo (HTTP, recursos, BD HikariCP, cascada gRPC y tráfico anómalo) con ventanas de aviso previo de 60 s.",
+            default_rows: 21_000,
             labels: vec![
                 "healthy",
                 "elevated_latency",
                 "http_5xx",
                 "resource_saturation",
                 "dependency_unavailable",
+                "db_pool_exhaustion",
+                "grpc_cascade_failure",
+                "traffic_anomaly_abuse",
             ],
         },
         ScenarioPreset {
@@ -807,6 +883,30 @@ fn scenario_presets() -> Vec<ScenarioPreset> {
             summary: "Incremento en fallos de llamadas upstream hacia base de datos y servicios dependientes con impacto en latencia.",
             default_rows: 10_000,
             labels: vec!["healthy", "dependency_unavailable"],
+        },
+        ScenarioPreset {
+            id: "db_pool_exhaustion",
+            name: "Agotamiento del pool de base de datos",
+            category: "Base de datos",
+            summary: "Saturación sostenida de conexiones HikariCP en PostgreSQL con aumento de latencia sin saturación de CPU.",
+            default_rows: 10_000,
+            labels: vec!["healthy", "db_pool_exhaustion"],
+        },
+        ScenarioPreset {
+            id: "grpc_cascade_failure",
+            name: "Degradación en cascada gRPC",
+            category: "Comunicación",
+            summary: "Propagación de latencia y fallos en llamadas gRPC entre Pedidos y Productos con apertura de circuit breaker.",
+            default_rows: 10_000,
+            labels: vec!["healthy", "grpc_cascade_failure"],
+        },
+        ScenarioPreset {
+            id: "traffic_anomaly_abuse",
+            name: "Tráfico anómalo o abuso de red",
+            category: "Seguridad",
+            summary: "Ráfagas súbitas de solicitudes con picos de errores 4xx compatibles con abuso o tráfico no legítimo.",
+            default_rows: 10_000,
+            labels: vec!["healthy", "traffic_anomaly_abuse"],
         },
     ]
 }
@@ -946,6 +1046,7 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
             tick_count = tick_count.wrapping_add(1);
             if tick_count % 6 == 1 {
                 state.append_real_telemetry_sample();
+                maybe_run_scheduled_retraining(&state).await;
             }
             let (diag_opt, pred_opt) = {
                 let guard = state.models.read();
@@ -1072,6 +1173,9 @@ async fn record_onnx_notification(state: &TrainingHttpState, decision: &OnnxDeci
             "http_5xx" => "Errores HTTP 5xx críticos",
             "resource_saturation" => "Saturación de recursos",
             "dependency_unavailable" => "Servicio o dependencia caída",
+            "db_pool_exhaustion" => "Pool de base de datos agotado",
+            "grpc_cascade_failure" => "Cascada de fallos gRPC",
+            "traffic_anomaly_abuse" => "Tráfico anómalo detectado",
             _ => "Anomalía crítica detectada",
         }
     );
@@ -1194,7 +1298,12 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
 
         let is_critical = matches!(
             effective_label.as_str(),
-            "http_5xx" | "resource_saturation" | "dependency_unavailable"
+            "http_5xx"
+                | "resource_saturation"
+                | "dependency_unavailable"
+                | "db_pool_exhaustion"
+                | "grpc_cascade_failure"
+                | "traffic_anomaly_abuse"
         ) || latency_breach
             || http5xx_breach
             || cpu_breach
@@ -1268,6 +1377,27 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                         ),
                     )
                 }
+                "db_pool_exhaustion" => (
+                    "Ampliar pool HikariCP o reiniciar conexiones".to_owned(),
+                    format!(
+                        "{} muestra agotamiento del pool de conexiones hacia PostgreSQL. Acción sugerida: aprobar reinicio de pool o ampliar capacidad.",
+                        svc.service_name,
+                    ),
+                ),
+                "grpc_cascade_failure" => (
+                    "Verificar Productos gRPC y reiniciar servicio afectado".to_owned(),
+                    format!(
+                        "{} presenta degradación en cascada sobre llamadas gRPC. Acción sugerida: validar servicio origen y aprobar reinicio controlado.",
+                        svc.service_name,
+                    ),
+                ),
+                "traffic_anomaly_abuse" => (
+                    "Mitigar ráfaga anómala en gateway y revisar CrowdSec".to_owned(),
+                    format!(
+                        "{} recibe una ráfaga anómala de tráfico con errores elevados. Acción sugerida: aplicar limitación de tráfico y auditar origen.",
+                        svc.service_name,
+                    ),
+                ),
                 _ => {
                     let cpu_pct = svc.cpu_ratio.unwrap_or(0.0) * 100.0;
                     let ram_pct = svc.ram_ratio.unwrap_or(0.0) * 100.0;
@@ -1520,15 +1650,18 @@ async fn approve_onnx_decision(
             .into_response();
     }
     let actor_display_name = resolve_actor_display_name(payload, &actor.username);
-    let service_id = {
+    let (service_id, diagnosis_label) = {
         let guard = state.inner.read();
-        guard
+        match guard
             .decisions
             .iter()
             .find(|d| d.id == decision_id && d.status == "pending_approval")
-            .map(|d| d.service_id.clone())
+        {
+            Some(d) => (Some(d.service_id.clone()), Some(d.diagnosis_label.clone())),
+            None => (None, None),
+        }
     };
-    let Some(service_id) = service_id else {
+    let (Some(service_id), Some(diagnosis_label)) = (service_id, diagnosis_label) else {
         return (
             StatusCode::NOT_FOUND,
             Json(ErrorBody {
@@ -1539,7 +1672,19 @@ async fn approve_onnx_decision(
     };
 
     let mut probe_note = run_safe_service_probe(&state.http_client, &service_id).await;
-    if probe_note.contains("sin respuesta")
+    if diagnosis_label == "traffic_anomaly_abuse" {
+        probe_note = format!(
+            "{probe_note} Mitigación de ráfaga registrada para revisión en gateway y CrowdSec."
+        );
+    } else if (probe_note.contains("sin respuesta")
+        || matches!(
+            diagnosis_label.as_str(),
+            "elevated_latency"
+                | "http_5xx"
+                | "resource_saturation"
+                | "db_pool_exhaustion"
+                | "grpc_cascade_failure"
+        ))
         && let Some(recovery_msg) = trigger_local_service_recovery(&service_id)
     {
         probe_note = format!("{probe_note} {recovery_msg}");
@@ -1614,7 +1759,10 @@ async fn get_training_state(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> impl IntoResponse {
-    sync_from_google_drive_if_configured(&state).await;
+    let bg_state = state.clone();
+    tokio::spawn(async move {
+        sync_from_google_drive_if_configured(&bg_state).await;
+    });
     let guard = state.inner.read();
     let is_admin = actor.role == AioPsRole::Admin;
     let response = TrainingStateResponse {
@@ -1638,8 +1786,144 @@ async fn get_training_state(
         active_run: guard.active_run.clone(),
         active_artifacts: guard.active_artifacts.clone(),
         last_generated_dataset: guard.last_generated_dataset.clone(),
+        retraining_schedule: guard.retraining_schedule.clone(),
     };
     (StatusCode::OK, Json(response))
+}
+
+async fn update_retraining_schedule(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+    Json(body): Json<UpdateRetrainingScheduleRequest>,
+) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo un administrador puede configurar la programación automática.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let frequency = match body.frequency.as_str() {
+        "every_12h" | "daily" | "weekly" => body.frequency,
+        _ => "daily".to_owned(),
+    };
+    let dataset_mode = match body.dataset_mode.as_str() {
+        "hybrid" | "observed_only" => body.dataset_mode,
+        _ => "hybrid".to_owned(),
+    };
+    let hour = body.hour.min(23);
+    let min_new_samples = body.min_new_samples.clamp(50, 50_000);
+
+    let updated = {
+        let mut guard = state.inner.write();
+        guard.retraining_schedule.enabled = body.enabled;
+        guard.retraining_schedule.frequency = frequency;
+        guard.retraining_schedule.hour = hour;
+        guard.retraining_schedule.min_new_samples = min_new_samples;
+        guard.retraining_schedule.dataset_mode = dataset_mode;
+        let cloned = guard.retraining_schedule.clone();
+        state.persist(&guard);
+        cloned
+    };
+    (StatusCode::OK, Json(updated)).into_response()
+}
+
+async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
+    let (schedule, integrations) = {
+        let guard = state.inner.read();
+        (guard.retraining_schedule.clone(), guard.integrations.clone())
+    };
+    if !schedule.enabled {
+        return;
+    }
+
+    let now = Utc::now();
+    let local_hour = chrono::Local::now().format("%H").to_string().parse::<u8>().unwrap_or(0);
+    let min_interval_hours: i64 = match schedule.frequency.as_str() {
+        "every_12h" => 12,
+        "weekly" => 168,
+        _ => 24,
+    };
+
+    if let Some(last_iso) = schedule.last_triggered_at.as_deref()
+        && let Ok(last_dt) = chrono::DateTime::parse_from_rfc3339(last_iso)
+        && (now - last_dt.with_timezone(&Utc)).num_hours() < min_interval_hours
+    {
+        return;
+    }
+
+    if schedule.frequency != "every_12h" && local_hour != schedule.hour {
+        return;
+    }
+
+    let current_samples = state.real_samples_count();
+    let new_samples = current_samples.saturating_sub(schedule.last_sample_count);
+    if new_samples < schedule.min_new_samples {
+        return;
+    }
+
+    let csv_bytes = if schedule.dataset_mode == "observed_only" {
+        let path = state.artifacts_dir.join("real_telemetry_buffer.csv");
+        match fs::read(&path) {
+            Ok(bytes) if !bytes.is_empty() => bytes,
+            _ => return,
+        }
+    } else {
+        let latest_path = state.artifacts_dir.join("latest_dataset.csv");
+        let real_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
+        let base = fs::read_to_string(&latest_path).unwrap_or_default();
+        let observed = fs::read_to_string(&real_path).unwrap_or_default();
+        if base.is_empty() && observed.is_empty() {
+            return;
+        }
+        let mut combined = String::new();
+        if !base.is_empty() {
+            combined.push_str(&base);
+            if !combined.ends_with('\n') {
+                combined.push('\n');
+            }
+            for line in observed.lines().skip(1) {
+                if !line.trim().is_empty() {
+                    combined.push_str(line);
+                    combined.push('\n');
+                }
+            }
+        } else {
+            combined.push_str(&observed);
+        }
+        combined.into_bytes()
+    };
+
+    let _ = fs::write(state.artifacts_dir.join("scheduled_dataset.csv"), &csv_bytes);
+    let drive_res = if integrations.drive_configured() {
+        Some(upload_csv_to_google_drive(&state.http_client, &integrations, &csv_bytes).await)
+    } else {
+        None
+    };
+
+    let status_msg = match &drive_res {
+        Some(res) if res.status == "uploaded" => format!(
+            "Dataset actualizado con {new_samples} muestras nuevas y subido a Google Drive."
+        ),
+        Some(res) => format!(
+            "Dataset generado ({new_samples} muestras nuevas); Drive: {}",
+            res.error.as_deref().unwrap_or("omitido")
+        ),
+        None => format!(
+            "Dataset programado generado localmente con {new_samples} muestras nuevas."
+        ),
+    };
+
+    let mut guard = state.inner.write();
+    guard.retraining_schedule.last_triggered_at = Some(now.to_rfc3339());
+    guard.retraining_schedule.last_sample_count = current_samples;
+    guard.retraining_schedule.last_status = Some(status_msg);
+    if let Some(res) = drive_res {
+        guard.last_drive_upload = Some(res);
+    }
+    state.persist(&guard);
 }
 
 async fn find_drive_file_id(
@@ -2336,6 +2620,9 @@ async fn generate_dataset_csv(
         "http_5xx",
         "resource_saturation",
         "dependency_unavailable",
+        "db_pool_exhaustion",
+        "grpc_cascade_failure",
+        "traffic_anomaly_abuse",
     ];
 
     for i in 0..row_count {
@@ -2358,6 +2645,9 @@ async fn generate_dataset_csv(
             "http_5xx" => Some("http_5xx"),
             "resource_saturation" => Some("resource_saturation"),
             "dependency_cascade" => Some("dependency_unavailable"),
+            "db_pool_exhaustion" => Some("db_pool_exhaustion"),
+            "grpc_cascade_failure" => Some("grpc_cascade_failure"),
+            "traffic_anomaly_abuse" => Some("traffic_anomaly_abuse"),
             _ => {
                 if i < baseline_end_idx {
                     None
@@ -2418,6 +2708,21 @@ async fn generate_dataset_csv(
                     err = (err + rng.range(0.28, 0.72) * ramp).min(0.98);
                     p50 += rng.range(140.0, 380.0) * ramp;
                     hikari = (hikari + 0.50 * ramp).min(0.99);
+                }
+                "db_pool_exhaustion" => {
+                    hikari = (hikari + rng.range(0.62, 0.78) * ramp).min(0.99);
+                    p50 += rng.range(120.0, 290.0) * ramp;
+                    err = (err + rng.range(0.03, 0.14) * ramp).min(0.35);
+                }
+                "grpc_cascade_failure" => {
+                    dep_fail = (dep_fail + rng.range(0.55, 0.96) * ramp).min(0.99);
+                    p50 += rng.range(180.0, 440.0) * ramp;
+                    err = (err + rng.range(0.16, 0.48) * ramp).min(0.90);
+                }
+                "traffic_anomaly_abuse" => {
+                    rps *= 1.0 + rng.range(4.0, 8.5) * ramp;
+                    err = (err + rng.range(0.20, 0.56) * ramp).min(0.95);
+                    cpu = (cpu + rng.range(0.14, 0.30) * ramp).min(0.92);
                 }
                 _ => {}
             }

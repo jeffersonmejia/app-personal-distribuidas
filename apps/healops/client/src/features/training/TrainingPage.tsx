@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
 import { request } from '../../shared/api/client'
+import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { TrainingSkeleton } from '../../shared/ui/Skeleton'
@@ -72,6 +73,17 @@ interface TrainingManifest {
   predictionConfusionMatrix?: ConfusionMatrixData
 }
 
+interface RetrainingScheduleConfig {
+  enabled: boolean
+  frequency: 'every_12h' | 'daily' | 'weekly' | string
+  hour: number
+  minNewSamples: number
+  datasetMode: 'hybrid' | 'observed_only' | string
+  lastTriggeredAt: string | null
+  lastSampleCount: number
+  lastStatus: string | null
+}
+
 interface TrainingStateResponse {
   syncToken: string | null
   syncTokenMasked: string
@@ -87,6 +99,7 @@ interface TrainingStateResponse {
   activeRun: TrainingRunState | null
   activeArtifacts: UploadedArtifactInfo[]
   lastGeneratedDataset: GeneratedDatasetSummary | null
+  retrainingSchedule?: RetrainingScheduleConfig
 }
 
 interface GenerateDatasetResponse {
@@ -208,7 +221,55 @@ export function TrainingPage() {
   const [preparing, setPreparing] = useState(false)
   const [copied, setCopied] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [savingSchedule, setSavingSchedule] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const saveSchedule = async (patch: Partial<RetrainingScheduleConfig>) => {
+    if (!session || !isAdmin || savingSchedule) return
+    const current: RetrainingScheduleConfig = data?.retrainingSchedule ?? {
+      enabled: false,
+      frequency: 'daily',
+      hour: 3,
+      minNewSamples: 200,
+      datasetMode: 'hybrid',
+      lastTriggeredAt: null,
+      lastSampleCount: 0,
+      lastStatus: null,
+    }
+    const next = { ...current, ...patch }
+    setSavingSchedule(true)
+    setData((prev) => (prev ? { ...prev, retrainingSchedule: next } : prev))
+    try {
+      const saved = await request<RetrainingScheduleConfig>('/api/v1/training/schedule', {
+        method: 'PUT',
+        token: session.accessToken,
+        csrf: csrfToken,
+        body: {
+          enabled: next.enabled,
+          frequency: next.frequency,
+          hour: next.hour,
+          minNewSamples: next.minNewSamples,
+          datasetMode: next.datasetMode,
+        },
+      })
+      setData((prev) => (prev ? { ...prev, retrainingSchedule: saved } : prev))
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `training-sched-${Date.now()}`,
+          tone: 'green',
+          icon: 'clock',
+          title: saved.enabled ? 'Horario guardado' : 'Horario desactivado',
+          detail: saved.enabled
+            ? `${saved.frequency === 'every_12h' ? 'Cada 12 h' : saved.frequency === 'weekly' ? 'Semanal' : 'Diario'} · ${String(saved.hour).padStart(2, '0')}:00`
+            : 'Alimentación programada en pausa',
+        },
+      }))
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'resource'))
+    } finally {
+      setSavingSchedule(false)
+    }
+  }
 
   const loadState = useCallback(async (silent = false) => {
     if (!session) return
@@ -507,6 +568,101 @@ export function TrainingPage() {
                   </div>
                 )}
               </div>
+
+              {(() => {
+                const sched: RetrainingScheduleConfig = data.retrainingSchedule ?? {
+                  enabled: false,
+                  frequency: 'daily',
+                  hour: 3,
+                  minNewSamples: 200,
+                  datasetMode: 'hybrid',
+                  lastTriggeredAt: null,
+                  lastSampleCount: 0,
+                  lastStatus: null,
+                }
+                const hourOptions = Array.from({ length: 24 }, (_, h) => ({
+                  value: String(h),
+                  label: `${String(h).padStart(2, '0')}:00`,
+                }))
+                return (
+                  <div className="training-schedule-box">
+                    <div className="training-schedule-head">
+                      <div>
+                        <strong>Programación automática</strong>
+                        <span>
+                          {data.realSamplesCollected.toLocaleString('es-EC')} muestras observadas acumuladas
+                          {sched.lastStatus ? ` · ${sched.lastStatus}` : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={sched.enabled}
+                        aria-label="Activar alimentación programada"
+                        disabled={!isAdmin || savingSchedule}
+                        className={`ios-approve-switch${sched.enabled ? ' is-on' : ''}`}
+                        onClick={() => void saveSchedule({ enabled: !sched.enabled })}
+                      >
+                        <span className="ios-approve-thumb" aria-hidden="true" />
+                      </button>
+                    </div>
+                    {sched.enabled && (
+                      <div className="training-schedule-grid">
+                        <label className="training-schedule-field">
+                          <span>Frecuencia</span>
+                          <IosSelect
+                            ariaLabel="Frecuencia de alimentación"
+                            value={sched.frequency}
+                            options={[
+                              { value: 'every_12h', label: 'Cada 12 horas' },
+                              { value: 'daily', label: 'Diario' },
+                              { value: 'weekly', label: 'Semanal' },
+                            ]}
+                            onChange={(v) => void saveSchedule({ frequency: v })}
+                          />
+                        </label>
+                        {sched.frequency !== 'every_12h' && (
+                          <label className="training-schedule-field">
+                            <span>Hora</span>
+                            <IosSelect
+                              ariaLabel="Hora de ejecución"
+                              value={String(sched.hour)}
+                              options={hourOptions}
+                              onChange={(v) => void saveSchedule({ hour: Number(v) })}
+                            />
+                          </label>
+                        )}
+                        <label className="training-schedule-field">
+                          <span>Mínimo nuevas</span>
+                          <IosSelect
+                            ariaLabel="Muestras nuevas mínimas"
+                            value={String(sched.minNewSamples)}
+                            options={[
+                              { value: '100', label: '100 muestras' },
+                              { value: '200', label: '200 muestras' },
+                              { value: '500', label: '500 muestras' },
+                              { value: '1000', label: '1 000 muestras' },
+                            ]}
+                            onChange={(v) => void saveSchedule({ minNewSamples: Number(v) })}
+                          />
+                        </label>
+                        <label className="training-schedule-field">
+                          <span>Dataset</span>
+                          <IosSelect
+                            ariaLabel="Modo de dataset"
+                            value={sched.datasetMode}
+                            options={[
+                              { value: 'hybrid', label: 'Híbrido' },
+                              { value: 'observed_only', label: 'Solo observado' },
+                            ]}
+                            onChange={(v) => void saveSchedule({ datasetMode: v })}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
 
               <div className="training-perf-footer">
                 <button type="button" className="setup-text-btn" onClick={() => setStep(4)}>

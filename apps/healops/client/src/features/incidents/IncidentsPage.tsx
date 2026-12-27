@@ -5,7 +5,7 @@ import type { IncidentStatus } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { IosSelect, type IosSelectOption } from '../../shared/ui/IosSelect'
 import { EmptyState, localizeOperationalLabel, ResourceMessage } from '../../shared/ui/ResourceMessage'
-import { SfIcon } from '../../shared/ui/SfIcon'
+import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { IncidentsSkeleton, OverviewSectionSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
@@ -169,6 +169,9 @@ function formatOnnxLabel(raw: string): string {
     case 'http_5xx': return 'Errores del servidor'
     case 'resource_saturation': return 'CPU o RAM al límite'
     case 'dependency_unavailable': return 'Dependencia caída'
+    case 'db_pool_exhaustion': return 'Pool de BD agotado'
+    case 'grpc_cascade_failure': return 'Cascada de fallos gRPC'
+    case 'traffic_anomaly_abuse': return 'Tráfico anómalo'
     case 'network_impairment': return 'Problema de red'
     case 'predictive_warning_60s': return 'Posible fallo próximo'
     default: return raw
@@ -295,8 +298,38 @@ function formatServiceShort(serviceId: string): string {
   }
 }
 
+type IncidentCategoryKey = 'LAT' | 'DIS' | 'ERR' | 'REC' | 'BDD' | 'GRP' | 'SEG' | 'PRV'
+
+interface IncidentCategoryMeta {
+  key: IncidentCategoryKey
+  label: string
+  icon: SfIconName
+}
+
+function resolveIncidentCategory(diagnosisLabel: string): IncidentCategoryMeta {
+  switch (diagnosisLabel) {
+    case 'elevated_latency':
+      return { key: 'LAT', label: 'Latencia', icon: 'clock' }
+    case 'dependency_unavailable':
+      return { key: 'DIS', label: 'Disponibilidad', icon: 'bolt' }
+    case 'http_5xx':
+      return { key: 'ERR', label: 'Errores 5xx', icon: 'exclamation' }
+    case 'resource_saturation':
+      return { key: 'REC', label: 'Recursos', icon: 'cpu' }
+    case 'db_pool_exhaustion':
+      return { key: 'BDD', label: 'Base de datos', icon: 'memory' }
+    case 'grpc_cascade_failure':
+      return { key: 'GRP', label: 'Cascada gRPC', icon: 'server' }
+    case 'traffic_anomaly_abuse':
+      return { key: 'SEG', label: 'Tráfico anómalo', icon: 'lock' }
+    default:
+      return { key: 'PRV', label: 'Preventivo', icon: 'waveform' }
+  }
+}
+
 interface GroupedIncidentDecision {
   hashId: string
+  category: IncidentCategoryMeta
   key: string
   serviceId: string
   serviceName: string
@@ -338,9 +371,11 @@ function groupIncidentDecisions(decisions: OnnxDecisionItem[]): GroupedIncidentD
         if (!match.pendingAction) match.status = item.status
       }
     } else {
+      const category = resolveIncidentCategory(item.diagnosisLabel)
       const cleanHex = item.id.replace(/[^a-f0-9]/gi, '').slice(0, 6).toLowerCase()
       groups.push({
-        hashId: `#${cleanHex || 'inc001'}`,
+        hashId: `${category.key}-${cleanHex || '000001'}`,
+        category,
         key: item.id,
         serviceId: item.serviceId,
         serviceName: item.serviceName,
@@ -395,19 +430,24 @@ export function IncidentsPage() {
   const [completedMessage, setCompletedMessage] = useState<string | null>(null)
   const [decisionsPage, setDecisionsPage] = useState(1)
   const [decisionsPageSize, setDecisionsPageSize] = useState<string>('5')
+  const [decisionCategoryFilter, setDecisionCategoryFilter] = useState<'ALL' | IncidentCategoryKey>('ALL')
   const [nowTickMs, setNowTickMs] = useState(() => Date.now())
   const [seenBeforeEnterMs, setSeenBeforeEnterMs] = useState<number>(() => readLastSeenMs())
   const [detailGroup, setDetailGroup] = useState<GroupedIncidentDecision | null>(null)
+  const [approveGroup, setApproveGroup] = useState<GroupedIncidentDecision | null>(null)
   const timerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    if (!detailGroup) return
+    if (!detailGroup && !approveGroup) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDetailGroup(null)
+      if (e.key === 'Escape' && !decidingId) {
+        setDetailGroup(null)
+        setApproveGroup(null)
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [detailGroup])
+  }, [detailGroup, approveGroup, decidingId])
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTickMs(Date.now()), 30000)
@@ -653,7 +693,6 @@ export function IncidentsPage() {
             const startIdx = (safePage - 1) * INCIDENTS_PER_PAGE
             const pagedItems = visibleItems.slice(startIdx, startIdx + INCIDENTS_PER_PAGE)
 
-            const pendingApprovals = (onnxState?.decisions ?? []).filter((d) => d.status === 'pending_approval')
             const groupedDecisions = groupIncidentDecisions(onnxState?.decisions ?? [])
 
             return (
@@ -683,95 +722,44 @@ export function IncidentsPage() {
 
                 {mainTab === 'approvals' && (
                   <div className="incident-approvals-stack section-fade-in">
-                    {pendingApprovals.length > 0 && (
-                      <div className="incident-approval-list">
-                        {pendingApprovals.map((item) => {
-                          const plan = actionPlanDetails(item)
-                          const isExecuting = decidingId === item.id && executingStep > 0
-                          return (
-                            <article key={item.id} className="detail-card incident-ios-approval">
-                              <div className="incident-ios-split">
-                                <div className="incident-ios-intro">
-                                  <div className="incident-ios-orb" aria-hidden="true">
-                                    <SfIcon name={item.source === 'RULES' ? 'sliders' : 'cpu'} size={24} />
-                                  </div>
-                                  <div className="incident-onnx-dec-title">
-                                    <span className="pill-badge">
-                                      <SfIcon name={item.source === 'RULES' ? 'sliders' : 'cpu'} size={12} />
-                                      <span>{item.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
-                                    </span>
-                                    <span className="pill-badge">{formatOnnxLabel(item.diagnosisLabel)}</span>
-                                    <span className="pill-badge">{Math.round(item.confidence * 100)}%</span>
-                                  </div>
-                                  <h3>{item.serviceName}</h3>
-                                  <p className="incident-ios-lead">{plan.title}</p>
-                                  <p className="incident-ios-note">{item.justification || plan.impact}</p>
-                                </div>
-
-                                <div className="incident-ios-right">
-                                  <ol className="setup-phase-list">
-                                    {plan.steps.map((stepText, idx) => {
-                                      const stepNum = idx + 1
-                                      const tone = isExecuting
-                                        ? executingStep > stepNum
-                                          ? 'green'
-                                          : executingStep === stepNum
-                                            ? 'amber'
-                                            : 'gray'
-                                        : 'gray'
-                                      return (
-                                        <li key={idx} className="setup-phase-row incident-ios-step-row">
-                                          <span className={`traffic-dot tone-${tone}`} aria-hidden="true" />
-                                          <span className="setup-phase-name">{stepText}</span>
-                                          <span className="setup-phase-step">{stepNum}/{plan.steps.length}</span>
-                                        </li>
-                                      )
-                                    })}
-                                  </ol>
-
-                                  {isAdmin && (
-                                    <div className="incident-ios-actions">
-                                      <button
-                                        type="button"
-                                        className="button button-primary setup-primary-btn"
-                                        disabled={decidingId === item.id}
-                                        onClick={() => void handleOnnxDecision(item.id, 'approve')}
-                                      >
-                                        <SfIcon name="checkmark" size={15} />
-                                        <span>
-                                          {isExecuting
-                                            ? executingStep > plan.steps.length
-                                              ? 'Completado'
-                                              : `Ejecutando paso ${executingStep} de ${plan.steps.length}…`
-                                            : 'Aprobar y ejecutar'}
-                                        </span>
-                                      </button>
-                                      {isExecuting && completedMessage && (
-                                        <small className="setup-decision-summary">{completedMessage}</small>
-                                      )}
-                                      <button
-                                        type="button"
-                                        className="setup-text-btn"
-                                        disabled={decidingId === item.id}
-                                        onClick={() => void handleOnnxDecision(item.id, 'reject')}
-                                      >
-                                        Rechazar
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            </article>
-                          )
-                        })}
-                      </div>
-                    )}
 
                     {groupedDecisions.length > 0 && (() => {
+                      const categoryCounts: Record<IncidentCategoryKey, number> = {
+                        LAT: 0,
+                        DIS: 0,
+                        ERR: 0,
+                        REC: 0,
+                        BDD: 0,
+                        GRP: 0,
+                        SEG: 0,
+                        PRV: 0,
+                      }
+                      for (const g of groupedDecisions) categoryCounts[g.category.key] += 1
+                      const categoryFilterOptions: Array<IosSelectOption<'ALL' | IncidentCategoryKey>> = [
+                        { value: 'ALL', label: `Todos los tipos (${groupedDecisions.length})` },
+                        ...([
+                          { key: 'LAT' as const, label: 'Latencia' },
+                          { key: 'DIS' as const, label: 'Disponibilidad' },
+                          { key: 'ERR' as const, label: 'Errores 5xx' },
+                          { key: 'REC' as const, label: 'Recursos' },
+                          { key: 'BDD' as const, label: 'Base de datos' },
+                          { key: 'GRP' as const, label: 'Cascada gRPC' },
+                          { key: 'SEG' as const, label: 'Tráfico anómalo' },
+                          { key: 'PRV' as const, label: 'Preventivo' },
+                        ]
+                          .filter((c) => categoryCounts[c.key] > 0 || decisionCategoryFilter === c.key)
+                          .map((c) => ({
+                            value: c.key,
+                            label: `${c.label} (${categoryCounts[c.key]})`,
+                          }))),
+                      ]
+                      const filteredGroups = decisionCategoryFilter === 'ALL'
+                        ? groupedDecisions
+                        : groupedDecisions.filter((g) => g.category.key === decisionCategoryFilter)
                       const pageSizeNum = Math.max(1, Number(decisionsPageSize) || 5)
-                      const totalPages = Math.max(1, Math.ceil(groupedDecisions.length / pageSizeNum))
+                      const totalPages = Math.max(1, Math.ceil(filteredGroups.length / pageSizeNum))
                       const safePage = Math.min(decisionsPage, totalPages)
-                      const pagedGroups = groupedDecisions.slice(
+                      const pagedGroups = filteredGroups.slice(
                         (safePage - 1) * pageSizeNum,
                         safePage * pageSizeNum,
                       )
@@ -788,10 +776,20 @@ export function IncidentsPage() {
                               <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={15} /></span>
                               <div>
                                 <h3>Actividad y aprobaciones</h3>
-                                <p>Incidentes agrupados por servicio y diagnóstico con historial de acciones.</p>
+                                <p>Incidentes categorizados y agrupados con historial de acciones.</p>
                               </div>
                             </div>
                             <div className="incident-recent-controls">
+                              <IosSelect
+                                ariaLabel="Filtrar por tipo de incidente"
+                                icon="sliders"
+                                value={decisionCategoryFilter}
+                                options={categoryFilterOptions}
+                                onChange={(next) => {
+                                  setDecisionCategoryFilter(next)
+                                  setDecisionsPage(1)
+                                }}
+                              />
                               <IosSelect
                                 ariaLabel="Registros por página"
                                 value={decisionsPageSize}
@@ -809,6 +807,7 @@ export function IncidentsPage() {
                               <thead>
                                 <tr>
                                   <th>ID</th>
+                                  <th>Tipo</th>
                                   <th>Servicio</th>
                                   <th>Origen</th>
                                   <th>Diagnóstico</th>
@@ -835,6 +834,12 @@ export function IncidentsPage() {
                                     <tr key={grp.key} className={rowClass}>
                                       <td>
                                         <code className="incident-hash-pill">{grp.hashId}</code>
+                                      </td>
+                                      <td>
+                                        <span className="pill-badge">
+                                          <SfIcon name={grp.category.icon} size={11} />
+                                          <span>{grp.category.label}</span>
+                                        </span>
                                       </td>
                                       <td><strong>{grp.serviceName}</strong></td>
                                       <td>
@@ -883,7 +888,7 @@ export function IncidentsPage() {
                                             title={isPending ? 'Aprobar y ejecutar' : 'Irreversible'}
                                             disabled={isLocked}
                                             className={`ios-approve-switch${isApproved ? ' is-on' : ''}${!isPending ? ' is-locked' : ''}`}
-                                            onClick={() => void handleOnnxDecision(targetAction.id, 'approve')}
+                                            onClick={() => setApproveGroup(grp)}
                                           >
                                             <span className="ios-approve-thumb" aria-hidden="true">
                                               {!isPending && <SfIcon name="lock" size={10} />}
@@ -1115,6 +1120,108 @@ export function IncidentsPage() {
                 )}
                   </>
                 )}
+                {approveGroup && approveGroup.pendingAction && (() => {
+                  const item = approveGroup.pendingAction
+                  const plan = actionPlanDetails(item)
+                  const isExecuting = decidingId === item.id && executingStep > 0
+                  return (
+                    <div
+                      className="incident-modal-backdrop"
+                      role="presentation"
+                      onClick={() => { if (!decidingId) setApproveGroup(null) }}
+                    >
+                      <div
+                        className="incident-modal-card"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={`Confirmar aprobación ${approveGroup.hashId}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="incident-modal-head">
+                          <div className="incident-modal-title-row">
+                            <code className="incident-hash-pill">{approveGroup.hashId}</code>
+                            <h3>{item.serviceName}</h3>
+                            <span className="pill-badge">
+                              <SfIcon name={approveGroup.category.icon} size={11} />
+                              <span>{approveGroup.category.label}</span>
+                            </span>
+                            <span className="pill-badge">{Math.round(item.confidence * 100)}%</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="topo-edge-popover-close"
+                            aria-label="Cerrar"
+                            disabled={Boolean(decidingId)}
+                            onClick={() => setApproveGroup(null)}
+                          >
+                            ×
+                          </button>
+                        </div>
+
+                        <p className="incident-ios-lead">{plan.title}</p>
+                        <p className="incident-ios-note">{item.justification || plan.impact}</p>
+
+                        <ol className="setup-phase-list">
+                          {plan.steps.map((stepText, idx) => {
+                            const stepNum = idx + 1
+                            const tone = isExecuting
+                              ? executingStep > stepNum
+                                ? 'green'
+                                : executingStep === stepNum
+                                  ? 'amber'
+                                  : 'gray'
+                              : 'gray'
+                            return (
+                              <li key={idx} className="setup-phase-row incident-ios-step-row">
+                                <span className={`traffic-dot tone-${tone}`} aria-hidden="true" />
+                                <span className="setup-phase-name">{stepText}</span>
+                                <span className="setup-phase-step">{stepNum}/{plan.steps.length}</span>
+                              </li>
+                            )
+                          })}
+                        </ol>
+
+                        {isAdmin && (
+                          <div className="incident-ios-actions">
+                            <button
+                              type="button"
+                              className="button button-primary setup-primary-btn"
+                              disabled={decidingId === item.id}
+                              onClick={async () => {
+                                await handleOnnxDecision(item.id, 'approve')
+                                setApproveGroup(null)
+                              }}
+                            >
+                              <SfIcon name="checkmark" size={15} />
+                              <span>
+                                {isExecuting
+                                  ? executingStep > plan.steps.length
+                                    ? 'Completado'
+                                    : `Ejecutando paso ${executingStep} de ${plan.steps.length}…`
+                                  : 'Aprobar y ejecutar'}
+                              </span>
+                            </button>
+                            {isExecuting && completedMessage && (
+                              <small className="setup-decision-summary">{completedMessage}</small>
+                            )}
+                            <button
+                              type="button"
+                              className="setup-text-btn"
+                              disabled={decidingId === item.id}
+                              onClick={async () => {
+                                await handleOnnxDecision(item.id, 'reject')
+                                setApproveGroup(null)
+                              }}
+                            >
+                              Rechazar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()}
+
                 {detailGroup && (
                   <div
                     className="incident-modal-backdrop"
@@ -1147,6 +1254,7 @@ export function IncidentsPage() {
                         </button>
                       </div>
                       <div className="incident-modal-meta">
+                        <span>{detailGroup.category.label}</span>
                         <span>{formatOnnxLabel(detailGroup.diagnosisLabel)}</span>
                         <span>Resolución {formatResolutionDuration(detailGroup.startedAt, detailGroup.endedAt, Boolean(detailGroup.pendingAction))}</span>
                         <span>{detailGroup.actions.length} {detailGroup.actions.length === 1 ? 'acción' : 'acciones'}</span>

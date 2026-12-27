@@ -482,7 +482,13 @@ export function AppShell() {
               ? 'Errores 5xx críticos'
               : pending.diagnosisLabel === 'resource_saturation'
                 ? 'Recursos saturados'
-                : 'Fallo crítico'
+                : pending.diagnosisLabel === 'db_pool_exhaustion'
+                  ? 'Pool de BD agotado'
+                  : pending.diagnosisLabel === 'grpc_cascade_failure'
+                    ? 'Cascada gRPC'
+                    : pending.diagnosisLabel === 'traffic_anomaly_abuse'
+                      ? 'Tráfico anómalo'
+                      : 'Fallo crítico'
           showIslandAlert({
             id: `${lastEvent.incidentId}-${pending.id}`,
             tone: 'red',

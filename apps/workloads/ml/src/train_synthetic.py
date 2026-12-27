@@ -42,6 +42,9 @@ DIAGNOSIS_LABELS = (
     "http_5xx",
     "dependency_unavailable",
     "resource_saturation",
+    "db_pool_exhaustion",
+    "grpc_cascade_failure",
+    "traffic_anomaly_abuse",
 )
 FEATURE_COLUMNS = (
     "requests_per_second_mean",
@@ -132,6 +135,24 @@ def synthetic_sample(rng: np.random.Generator, scenario: str, second: int) -> li
         error_rate += 0.40
         p95_ms += 300.0
         p99_ms += 700.0
+    elif scenario == "db_pool_exhaustion":
+        ramp = float(np.clip((60 - lead_time) / 30, 0.0, 1.0))
+        hikari_active_ratio += 0.68 * ramp
+        p50_ms += 90.0 * ramp
+        p95_ms += 260.0 * ramp
+        p99_ms += 480.0 * ramp
+        error_rate += 0.06 * ramp
+    elif scenario == "grpc_cascade_failure":
+        ramp = float(np.clip((60 - lead_time) / 30, 0.0, 1.0))
+        dependency_failure = float(np.clip(0.85 * ramp, 0.0, 1.0))
+        p95_ms += 420.0 * ramp
+        p99_ms += 820.0 * ramp
+        error_rate += 0.25 * ramp
+    elif scenario == "traffic_anomaly_abuse":
+        ramp = float(np.clip((60 - lead_time) / 30, 0.0, 1.0))
+        rps *= 1.0 + 5.5 * ramp
+        error_rate += 0.30 * ramp
+        cpu_ratio += 0.22 * ramp
     elif incident_started and scenario == "container_down":
         container_running = 0.0
         rps = max(0.0, rng.normal(2.0, 1.0))
@@ -148,6 +169,15 @@ def synthetic_sample(rng: np.random.Generator, scenario: str, second: int) -> li
     elif incident_started and scenario == "resource_saturation":
         cpu_ratio += 0.20
         memory_ratio += 0.10
+    elif incident_started and scenario == "db_pool_exhaustion":
+        hikari_active_ratio = float(np.clip(hikari_active_ratio + 0.15, 0.85, 1.0))
+        p95_ms += 180.0
+    elif incident_started and scenario == "grpc_cascade_failure":
+        dependency_failure = 1.0
+        p95_ms += 240.0
+    elif incident_started and scenario == "traffic_anomaly_abuse":
+        rps *= 1.4
+        error_rate += 0.15
 
     return [
         rps,

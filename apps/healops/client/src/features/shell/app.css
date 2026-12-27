@@ -3726,6 +3726,15 @@ html[data-color-scheme='dark'] .ios-approve-switch.is-locked, html[data-color-sc
 .incident-policy-card p { margin: 0; font-size: 0.8rem; line-height: 1.48; color: var(--md-sys-color-on-surface-variant); }
 
 .training-perf-step { display: grid; gap: 1.5rem; width: 100%; animation: app-fade-in 200ms ease-out both; }
+.training-schedule-box { display: grid; gap: 0.9rem; padding: 1.05rem 1.2rem; border-radius: 1.35rem; background: rgb(15 23 42 / 4%); border: 0.5px solid rgb(15 23 42 / 7%); }
+html[data-color-scheme='dark'] .training-schedule-box { background: rgb(255 255 255 / 4.5%); border-color: rgb(255 255 255 / 10%); }
+.training-schedule-head { display: flex; align-items: center; justify-content: space-between; gap: 0.85rem; }
+.training-schedule-head > div { display: grid; gap: 0.14rem; }
+.training-schedule-head strong { font-size: 0.9rem; font-weight: 700; color: var(--md-sys-color-on-surface); }
+.training-schedule-head span { font-size: 0.76rem; color: var(--md-sys-color-on-surface-variant); }
+.training-schedule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.75rem; align-items: end; }
+.training-schedule-field { display: grid; gap: 0.32rem; }
+.training-schedule-field > span { font-size: 0.72rem; font-weight: 640; color: var(--md-sys-color-on-surface-variant); }
 .training-perf-footer { display: flex; justify-content: flex-end; }
 .training-results-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .training-results-head h3 { margin: 0; font-size: 1.02rem; font-weight: 680; letter-spacing: -0.015em; }
