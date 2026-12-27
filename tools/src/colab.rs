@@ -1,5 +1,5 @@
 use crate::util;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
@@ -215,11 +215,20 @@ fn wsl_path(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
         "WSL path conversion",
     )?)
 }
+fn sh_quote(arg: &str) -> String {
+    format!("'{}'", arg.replace('\'', "'\\''"))
+}
+
 fn colab(args: &[String], capture: bool) -> Result<String, Box<dyn std::error::Error>> {
+    let mut script = String::from(
+        "export PATH=$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH; exec colab --auth=adc",
+    );
+    for arg in args {
+        script.push(' ');
+        script.push_str(&sh_quote(arg));
+    }
     let mut command = Command::new("wsl.exe");
-    command
-        .args(["-d", "Ubuntu", "--", "colab", "--auth=adc"])
-        .args(args);
+    command.args(["-d", "Ubuntu", "--", "bash", "-lc", &script]);
     if capture {
         let out = command.output()?;
         if !out.status.success() {
@@ -245,19 +254,107 @@ fn load(path: &Path) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
+fn wsl_check_cmd(script: &str) -> bool {
+    Command::new("wsl.exe")
+        .args([
+            "-d",
+            "Ubuntu",
+            "--",
+            "bash",
+            "-lc",
+            &format!("export PATH=\"$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH\"; {script}"),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+pub fn doctor() -> Result<(), Box<dyn std::error::Error>> {
+    let wsl_list = Command::new("wsl.exe").args(["-l", "-q"]).output().ok();
+    let wsl_available = wsl_list.as_ref().is_some_and(|o| o.status.success());
+    let ubuntu_installed = wsl_list.as_ref().is_some_and(|o| {
+        let raw = String::from_utf8_lossy(&o.stdout).replace('\0', "");
+        raw.lines().any(|l| l.trim().eq_ignore_ascii_case("Ubuntu"))
+    });
+    let uv_installed = ubuntu_installed && wsl_check_cmd("command -v uv >/dev/null 2>&1");
+    let gcloud_installed = ubuntu_installed && wsl_check_cmd("command -v gcloud >/dev/null 2>&1");
+    let colab_installed = ubuntu_installed && wsl_check_cmd("command -v colab >/dev/null 2>&1");
+    let adc_present = ubuntu_installed
+        && wsl_check_cmd("test -f \"$HOME/.config/gcloud/application_default_credentials.json\"");
+    let adc_valid = adc_present
+        && gcloud_installed
+        && wsl_check_cmd("gcloud auth application-default print-access-token >/dev/null 2>&1");
+    let tools_ready = ubuntu_installed && uv_installed && gcloud_installed && colab_installed;
+    let ready = tools_ready && adc_valid;
+
+    println!(
+        "{}",
+        serde_json::to_string(&json!({
+            "wslAvailable": wsl_available,
+            "ubuntuInstalled": ubuntu_installed,
+            "uvInstalled": uv_installed,
+            "gcloudInstalled": gcloud_installed,
+            "colabInstalled": colab_installed,
+            "adcPresent": adc_present,
+            "adcValid": adc_valid,
+            "toolsReady": tools_ready,
+            "ready": ready,
+        }))?
+    );
+    Ok(())
+}
+
+pub fn setup() -> Result<(), Box<dyn std::error::Error>> {
+    let script = r#"
+set -e
+export PATH="$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH"
+if ! command -v uv >/dev/null 2>&1; then
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+if ! command -v colab >/dev/null 2>&1; then
+  uv tool install --upgrade google-colab-cli
+fi
+if ! command -v gcloud >/dev/null 2>&1; then
+  curl -sSL https://sdk.cloud.google.com | bash -s -- --disable-prompts --install-dir="$HOME"
+fi
+"#;
+    util::run(
+        "wsl.exe",
+        ["-d", "Ubuntu", "--", "bash", "-lc", script],
+        Path::new("."),
+    )?;
+    doctor()
+}
+
+pub fn revoke() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = Command::new("wsl.exe")
+        .args([
+            "-d",
+            "Ubuntu",
+            "--",
+            "bash",
+            "-lc",
+            "rm -f \"$HOME/.config/gcloud/application_default_credentials.json\"",
+        ])
+        .status();
+    doctor()
+}
+
 pub fn auth(login: bool) -> Result<(), Box<dyn std::error::Error>> {
     if login {
-        let scopes = "openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/comicroservices";
+        let scopes = "openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory,https://www.googleapis.com/auth/drive.file";
         util::run(
             "wsl.exe",
             [
                 "-d",
                 "Ubuntu",
                 "--",
-                "gcloud",
-                "auth",
-                "application-default",
-                "login",
+                "bash",
+                "-lc",
+                "export PATH=\"$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH\"; exec gcloud auth application-default login \"$@\"",
+                "_",
                 &format!("--scopes={scopes}"),
             ],
             Path::new("."),

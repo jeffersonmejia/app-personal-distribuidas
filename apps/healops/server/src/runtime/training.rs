@@ -51,6 +51,7 @@ pub struct TrainingHttpState {
     pool: Option<deadpool_postgres::Pool>,
     applications: Option<Arc<PostgresApplicationsRepository>>,
     events: Option<tokio::sync::broadcast::Sender<IncidentStatusEvent>>,
+    db_sample_count: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -66,6 +67,8 @@ pub struct RetrainingScheduleConfig {
     pub min_new_samples: usize,
     #[serde(default = "default_schedule_dataset_mode")]
     pub dataset_mode: String,
+    #[serde(default = "default_schedule_execution_mode")]
+    pub execution_mode: String,
     #[serde(default)]
     pub last_triggered_at: Option<String>,
     #[serde(default)]
@@ -87,17 +90,22 @@ fn default_schedule_min_samples() -> usize {
 }
 
 fn default_schedule_dataset_mode() -> String {
-    "hybrid".to_owned()
+    "observed_only".to_owned()
+}
+
+fn default_schedule_execution_mode() -> String {
+    "colab_wsl".to_owned()
 }
 
 impl Default for RetrainingScheduleConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             frequency: default_schedule_frequency(),
             hour: default_schedule_hour(),
             min_new_samples: default_schedule_min_samples(),
             dataset_mode: default_schedule_dataset_mode(),
+            execution_mode: default_schedule_execution_mode(),
             last_triggered_at: None,
             last_sample_count: 0,
             last_status: None,
@@ -113,6 +121,24 @@ struct UpdateRetrainingScheduleRequest {
     hour: u8,
     min_new_samples: usize,
     dataset_mode: String,
+    #[serde(default)]
+    execution_mode: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ColabWslStatusResponse {
+    wsl_available: bool,
+    ubuntu_installed: bool,
+    uv_installed: bool,
+    gcloud_installed: bool,
+    colab_installed: bool,
+    adc_present: bool,
+    adc_valid: bool,
+    tools_ready: bool,
+    ready: bool,
+    #[serde(default)]
+    error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -497,6 +523,7 @@ impl TrainingHttpState {
             pool: None,
             applications: None,
             events: None,
+            db_sample_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         };
         state.reload_onnx_models();
         state
@@ -520,6 +547,12 @@ impl TrainingHttpState {
     }
 
     pub fn real_samples_count(&self) -> usize {
+        let db_count = self
+            .db_sample_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if db_count > 0 {
+            return db_count;
+        }
         let path = self.artifacts_dir.join("real_telemetry_buffer.csv");
         let Ok(content) = fs::read_to_string(&path) else {
             return 0;
@@ -533,12 +566,13 @@ impl TrainingHttpState {
         };
         let path = self.artifacts_dir.join("real_telemetry_buffer.csv");
         let needs_header = !path.is_file();
-        let now_iso = Utc::now().to_rfc3339();
+        let now_dt = Utc::now();
+        let now_iso = now_dt.to_rfc3339();
         let mut lines = String::new();
         if needs_header {
             lines.push_str("timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s\n");
         }
-        let mut added = 0usize;
+        let mut db_rows: Vec<MlSampleRow> = Vec::new();
         for node in snapshot.topology.nodes {
             if node.id == "aiops-app" || node.is_database() {
                 continue;
@@ -571,18 +605,44 @@ impl TrainingHttpState {
             } else {
                 "healthy"
             };
-            let inc_next = usize::from(label != "healthy");
+            let inc_next = i16::from(label != "healthy");
             lines.push_str(&format!(
                 "{now_iso},{},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},0.2000,0.0000,{running:.1},{label},{inc_next}\n",
                 node.id
             ));
-            added += 1;
+            db_rows.push(MlSampleRow {
+                captured_at_iso: now_iso.clone(),
+                service_id: node.id,
+                source: "observed".to_owned(),
+                rps,
+                err,
+                p50,
+                p95,
+                p99,
+                cpu,
+                mem,
+                heap,
+                hikari: 0.2,
+                dep_fail: 0.0,
+                running,
+                label: label.to_owned(),
+                inc60: inc_next,
+            });
         }
-        if added > 0
-            && let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path)
-        {
-            use std::io::Write;
-            let _ = file.write_all(lines.as_bytes());
+        if !db_rows.is_empty() {
+            if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+                use std::io::Write;
+                let _ = file.write_all(lines.as_bytes());
+            }
+            if let Some(pool) = self.pool.clone() {
+                let counter = self.db_sample_count.clone();
+                tokio::spawn(async move {
+                    let count = db_rows.len();
+                    if insert_ml_sample_batch(&pool, &db_rows).await {
+                        counter.fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
+            }
         }
     }
 
@@ -646,6 +706,10 @@ pub fn protected_router(state: TrainingHttpState) -> Router {
             get(get_live_model_inference),
         )
         .route(
+            "/api/v1/training/model/usage",
+            get(get_model_usage_timeseries),
+        )
+        .route(
             "/api/v1/training/model/decisions/{decision_id}/approve",
             post(approve_onnx_decision),
         )
@@ -660,6 +724,26 @@ pub fn protected_router(state: TrainingHttpState) -> Router {
         .route(
             "/api/v1/training/schedule",
             axum::routing::put(update_retraining_schedule),
+        )
+        .route(
+            "/api/v1/training/colab-cli/status",
+            get(get_colab_wsl_status),
+        )
+        .route(
+            "/api/v1/training/colab-cli/setup",
+            post(setup_colab_wsl_tools),
+        )
+        .route(
+            "/api/v1/training/colab-cli/auth",
+            post(start_colab_wsl_auth),
+        )
+        .route(
+            "/api/v1/training/colab-cli/revoke",
+            post(revoke_colab_wsl_auth),
+        )
+        .route(
+            "/api/v1/training/colab-cli/run",
+            post(run_colab_wsl_training),
         )
         .route(
             "/api/v1/training/integrations/test-drive",
@@ -986,6 +1070,111 @@ fn extract_service_features(node: &ServiceNode) -> [f32; 5] {
     [err, lat_mean_s, lat_max_s, cpu_mean, cpu_max]
 }
 
+#[derive(Deserialize)]
+struct ModelUsageQuery {
+    window: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelUsagePoint {
+    timestamp: String,
+    evaluations: u64,
+    anomalies: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelUsageResponse {
+    window: String,
+    total_evaluations: u64,
+    total_anomalies: u64,
+    points: Vec<ModelUsagePoint>,
+}
+
+async fn get_model_usage_timeseries(
+    State(state): State<TrainingHttpState>,
+    axum::extract::Query(query): axum::extract::Query<ModelUsageQuery>,
+) -> impl IntoResponse {
+    let window = match query.window.as_deref() {
+        Some("15m") => "15m",
+        Some("6h") => "6h",
+        Some("24h") => "24h",
+        Some("7d") => "7d",
+        _ => "1h",
+    };
+    let (total_secs, buckets): (i64, usize) = match window {
+        "15m" => (15 * 60, 15),
+        "6h" => (6 * 3600, 24),
+        "24h" => (24 * 3600, 24),
+        "7d" => (7 * 24 * 3600, 28),
+        _ => (3600, 24),
+    };
+
+    let now = Utc::now();
+    let start = now - Duration::seconds(total_secs);
+    let bucket_secs = (total_secs / buckets as i64).max(1);
+    let mut eval_counts = vec![0u64; buckets];
+    let mut anom_counts = vec![0u64; buckets];
+
+    let real_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
+    if let Ok(content) = fs::read_to_string(&real_path) {
+        for line in content.lines().skip(1) {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let mut parts = trimmed.split(',');
+            let Some(ts_raw) = parts.next() else {
+                continue;
+            };
+            let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts_raw) else {
+                continue;
+            };
+            let utc = dt.with_timezone(&Utc);
+            if utc < start || utc > now {
+                continue;
+            }
+            let offset = (utc - start).num_seconds();
+            let idx = ((offset / bucket_secs) as usize).min(buckets - 1);
+            // Each captured minute corresponds to 6 ONNX evaluation ticks (every 10 s).
+            eval_counts[idx] += 6;
+            let cols: Vec<&str> = trimmed.split(',').collect();
+            let is_anom = cols
+                .get(13)
+                .is_some_and(|lbl| !lbl.trim().eq_ignore_ascii_case("healthy"))
+                || cols.get(14).is_some_and(|flag| flag.trim() == "1");
+            if is_anom {
+                anom_counts[idx] += 1;
+            }
+        }
+    }
+
+    let mut points = Vec::with_capacity(buckets);
+    let mut total_evaluations = 0u64;
+    let mut total_anomalies = 0u64;
+    for i in 0..buckets {
+        let ts = start + Duration::seconds((i as i64 + 1) * bucket_secs);
+        total_evaluations += eval_counts[i];
+        total_anomalies += anom_counts[i];
+        points.push(ModelUsagePoint {
+            timestamp: ts.to_rfc3339(),
+            evaluations: eval_counts[i],
+            anomalies: anom_counts[i],
+        });
+    }
+
+    (
+        StatusCode::OK,
+        Json(ModelUsageResponse {
+            window: window.to_owned(),
+            total_evaluations,
+            total_anomalies,
+            points,
+        }),
+    )
+}
+
 async fn get_live_model_inference(State(state): State<TrainingHttpState>) -> impl IntoResponse {
     let run_id = state
         .inner
@@ -1037,6 +1226,10 @@ async fn get_live_model_inference(State(state): State<TrainingHttpState>) -> imp
 }
 
 pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<()> {
+    let seed_state = state.clone();
+    tokio::spawn(async move {
+        ensure_training_samples_table_and_seed(&seed_state).await;
+    });
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1816,6 +2009,10 @@ async fn update_retraining_schedule(
         "hybrid" | "observed_only" => body.dataset_mode,
         _ => "hybrid".to_owned(),
     };
+    let execution_mode = match body.execution_mode.as_deref() {
+        Some("drive_only") => "drive_only".to_owned(),
+        _ => "colab_wsl".to_owned(),
+    };
     let hour = body.hour.min(23);
     let min_new_samples = body.min_new_samples.clamp(50, 50_000);
 
@@ -1826,11 +2023,1054 @@ async fn update_retraining_schedule(
         guard.retraining_schedule.hour = hour;
         guard.retraining_schedule.min_new_samples = min_new_samples;
         guard.retraining_schedule.dataset_mode = dataset_mode;
+        guard.retraining_schedule.execution_mode = execution_mode;
         let cloned = guard.retraining_schedule.clone();
         state.persist(&guard);
         cloned
     };
     (StatusCode::OK, Json(updated)).into_response()
+}
+
+fn dev_tools_bin() -> PathBuf {
+    if let Ok(explicit) = std::env::var("AIOPS_DEV_TOOLS_BIN")
+        && !explicit.trim().is_empty()
+    {
+        return PathBuf::from(explicit);
+    }
+    let candidates = [
+        "tools/target/debug/dev-tools.exe",
+        "tools/target/release/dev-tools.exe",
+        "../../../tools/target/debug/dev-tools.exe",
+        "../../../tools/target/release/dev-tools.exe",
+    ];
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for raw in candidates {
+        let path = PathBuf::from(raw);
+        if path.is_file()
+            && let Ok(meta) = fs::metadata(&path)
+            && let Ok(modified) = meta.modified()
+            && best.as_ref().is_none_or(|(prev, _)| modified > *prev)
+        {
+            best = Some((modified, path));
+        }
+    }
+    best.map_or_else(|| PathBuf::from("dev-tools"), |(_, p)| p)
+}
+
+async fn wsl_bash_ok(script: &str) -> bool {
+    tokio::process::Command::new("wsl.exe")
+        .args([
+            "-d",
+            "Ubuntu",
+            "--",
+            "bash",
+            "-lc",
+            &format!("export PATH=\"$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH\"; {script}"),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success())
+}
+
+async fn run_colab_doctor_cmd() -> ColabWslStatusResponse {
+    let wsl_list = tokio::process::Command::new("wsl.exe")
+        .args(["-l", "-q"])
+        .output()
+        .await
+        .ok();
+    let wsl_available = wsl_list.as_ref().is_some_and(|o| o.status.success());
+    let ubuntu_installed = wsl_list.as_ref().is_some_and(|o| {
+        let raw = String::from_utf8_lossy(&o.stdout).replace('\0', "");
+        raw.lines().any(|l| l.trim().eq_ignore_ascii_case("Ubuntu"))
+    });
+    if !ubuntu_installed {
+        return ColabWslStatusResponse {
+            wsl_available,
+            ubuntu_installed: false,
+            ..Default::default()
+        };
+    }
+    let (uv_installed, gcloud_installed, colab_installed, adc_present) = tokio::join!(
+        wsl_bash_ok("command -v uv >/dev/null 2>&1"),
+        wsl_bash_ok("command -v gcloud >/dev/null 2>&1"),
+        wsl_bash_ok("command -v colab >/dev/null 2>&1"),
+        wsl_bash_ok("test -f \"$HOME/.config/gcloud/application_default_credentials.json\""),
+    );
+    let adc_valid = adc_present
+        && gcloud_installed
+        && wsl_bash_ok("gcloud auth application-default print-access-token >/dev/null 2>&1").await;
+    let tools_ready = ubuntu_installed && uv_installed && gcloud_installed && colab_installed;
+    let ready = tools_ready && adc_valid;
+
+    ColabWslStatusResponse {
+        wsl_available,
+        ubuntu_installed,
+        uv_installed,
+        gcloud_installed,
+        colab_installed,
+        adc_present,
+        adc_valid,
+        tools_ready,
+        ready,
+        error: None,
+    }
+}
+
+async fn get_colab_wsl_status(Extension(actor): Extension<AuthenticatedUser>) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo un administrador puede consultar Colab WSL.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    (StatusCode::OK, Json(run_colab_doctor_cmd().await)).into_response()
+}
+
+#[derive(Deserialize)]
+struct SetupColabQuery {
+    #[serde(default)]
+    component: Option<String>,
+}
+
+async fn setup_colab_wsl_tools(
+    Extension(actor): Extension<AuthenticatedUser>,
+    axum::extract::Query(query): axum::extract::Query<SetupColabQuery>,
+) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo un administrador puede instalar herramientas en WSL.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let script = match query.component.as_deref() {
+        Some("uv") => {
+            r#"set -e
+export PATH="$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH"
+if ! command -v uv >/dev/null 2>&1; then
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+fi"#
+        }
+        Some("colab") => {
+            r#"set -e
+export PATH="$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH"
+if ! command -v colab >/dev/null 2>&1; then
+  uv tool install --upgrade google-colab-cli
+fi"#
+        }
+        Some("gcloud") => {
+            r#"set -e
+export PATH="$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH"
+if ! command -v gcloud >/dev/null 2>&1; then
+  curl -sSL https://sdk.cloud.google.com | bash -s -- --disable-prompts --install-dir="$HOME"
+fi"#
+        }
+        _ => {
+            r#"set -e
+export PATH="$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH"
+if ! command -v uv >/dev/null 2>&1; then
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+if ! command -v colab >/dev/null 2>&1; then
+  uv tool install --upgrade google-colab-cli
+fi
+if ! command -v gcloud >/dev/null 2>&1; then
+  curl -sSL https://sdk.cloud.google.com | bash -s -- --disable-prompts --install-dir="$HOME"
+fi"#
+        }
+    };
+    let output = tokio::process::Command::new("wsl.exe")
+        .args(["-d", "Ubuntu", "--", "bash", "-lc", script])
+        .output()
+        .await;
+    match output {
+        Ok(out) if out.status.success() => {
+            let status = run_colab_doctor_cmd().await;
+            (StatusCode::OK, Json(status)).into_response()
+        }
+        Ok(out) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorBody {
+                error: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            }),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorBody {
+                error: format!("No se pudo configurar Ubuntu WSL: {err}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo un administrador puede autorizar Google Colab.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let scopes = "openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory,https://www.googleapis.com/auth/drive.file";
+    let auth_script = format!(
+        "export PATH=$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH; export BROWSER=true; exec gcloud auth application-default login --scopes='{scopes}'"
+    );
+    let child = tokio::process::Command::new("wsl.exe")
+        .args(["-d", "Ubuntu", "--", "bash", "-lc", &auth_script])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn();
+
+    let mut child = match child {
+        Ok(c) => c,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorBody {
+                    error: format!("No se pudo iniciar la autorización de Google: {err}"),
+                }),
+            )
+                .into_response();
+        }
+    };
+
+    let stderr = child.stderr.take();
+    let mut auth_url: Option<String> = None;
+    if let Some(err_stream) = stderr {
+        let mut reader = BufReader::new(err_stream).lines();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
+        while tokio::time::Instant::now() < deadline {
+            match tokio::time::timeout(std::time::Duration::from_secs(2), reader.next_line()).await
+            {
+                Ok(Ok(Some(line))) => {
+                    if let Some(pos) = line.find("https://accounts.google.com/") {
+                        let url = line[pos..]
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .to_owned();
+                        if !url.is_empty() {
+                            auth_url = Some(url);
+                            break;
+                        }
+                    }
+                }
+                Ok(Ok(None)) => break,
+                _ => {}
+            }
+        }
+        tokio::spawn(async move {
+            while let Ok(Some(_)) = reader.next_line().await {}
+            let _ = child.wait().await;
+        });
+    } else {
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+    }
+
+    (
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({
+            "status": "started",
+            "authUrl": auth_url,
+            "message": "Autorización iniciada. Completa el acceso en la pestaña de Google."
+        })),
+    )
+        .into_response()
+}
+
+async fn revoke_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo un administrador puede revocar credenciales.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let _ = tokio::process::Command::new("wsl.exe")
+        .args([
+            "-d",
+            "Ubuntu",
+            "--",
+            "bash",
+            "-lc",
+            "rm -f \"$HOME/.config/gcloud/application_default_credentials.json\"",
+        ])
+        .output()
+        .await;
+    (StatusCode::OK, Json(run_colab_doctor_cmd().await)).into_response()
+}
+
+const TRAINING_CSV_HEADER: &str = "timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s";
+const INITIAL_SYNTHETIC_PER_CLASS: usize = 6_250; // 8 classes * 6,250 = 50,000 initial samples
+
+struct MlSampleRow {
+    captured_at_iso: String,
+    service_id: String,
+    source: String,
+    rps: f64,
+    err: f64,
+    p50: f64,
+    p95: f64,
+    p99: f64,
+    cpu: f64,
+    mem: f64,
+    heap: f64,
+    hikari: f64,
+    dep_fail: f64,
+    running: f64,
+    label: String,
+    inc60: i16,
+}
+
+impl MlSampleRow {
+    fn to_csv_line(&self) -> String {
+        format!(
+            "{},{},{:.3},{:.4},{:.2},{:.2},{:.2},{:.4},{:.4},{:.4},{:.4},{:.4},{:.2},{},{}",
+            self.captured_at_iso,
+            self.service_id,
+            self.rps,
+            self.err,
+            self.p50,
+            self.p95,
+            self.p99,
+            self.cpu,
+            self.mem,
+            self.heap,
+            self.hikari,
+            self.dep_fail,
+            self.running,
+            self.label,
+            self.inc60,
+        )
+    }
+}
+
+fn generate_synthetic_seed_rows(per_class: usize) -> Vec<MlSampleRow> {
+    let services = [
+        "microservices-auth",
+        "microservices-products",
+        "microservices-orders",
+    ];
+    let classes = [
+        "healthy",
+        "elevated_latency",
+        "http_5xx",
+        "resource_saturation",
+        "dependency_unavailable",
+        "db_pool_exhaustion",
+        "grpc_cascade_failure",
+        "traffic_anomaly_abuse",
+    ];
+    let total = classes.len() * per_class;
+    let now = Utc::now();
+    let start = now - Duration::seconds(total as i64);
+    let mut rng = Rng64::new((now.timestamp_nanos_opt().unwrap_or(20261227) as u64) ^ 0x5EED_CAFE);
+    let mut rows = Vec::with_capacity(total);
+
+    let mut row_idx = 0usize;
+    for label in classes {
+        for sample in 0..per_class {
+            let ts = (start + Duration::seconds(row_idx as i64)).to_rfc3339();
+            let svc = services[(row_idx + sample) % services.len()];
+            let (rps, err, p50, p95, p99, cpu, mem, heap, hikari, dep_fail, up, inc60) = match label
+            {
+                "healthy" => (
+                    rng.range(18.0, 58.0),
+                    rng.range(0.0, 0.008),
+                    rng.range(16.0, 48.0),
+                    rng.range(32.0, 120.0),
+                    rng.range(55.0, 180.0),
+                    rng.range(0.10, 0.42),
+                    rng.range(0.28, 0.56),
+                    rng.range(0.24, 0.54),
+                    rng.range(0.08, 0.42),
+                    rng.range(0.0, 0.01),
+                    1.0,
+                    0,
+                ),
+                "elevated_latency" => (
+                    rng.range(24.0, 75.0),
+                    rng.range(0.004, 0.028),
+                    rng.range(180.0, 420.0),
+                    rng.range(420.0, 1150.0),
+                    rng.range(680.0, 1800.0),
+                    rng.range(0.32, 0.68),
+                    rng.range(0.45, 0.72),
+                    rng.range(0.42, 0.70),
+                    rng.range(0.35, 0.70),
+                    rng.range(0.01, 0.06),
+                    1.0,
+                    1,
+                ),
+                "http_5xx" => (
+                    rng.range(22.0, 82.0),
+                    rng.range(0.06, 0.34),
+                    rng.range(45.0, 160.0),
+                    rng.range(130.0, 460.0),
+                    rng.range(220.0, 720.0),
+                    rng.range(0.28, 0.66),
+                    rng.range(0.44, 0.72),
+                    rng.range(0.40, 0.68),
+                    rng.range(0.22, 0.62),
+                    rng.range(0.05, 0.28),
+                    1.0,
+                    1,
+                ),
+                "resource_saturation" => (
+                    rng.range(38.0, 115.0),
+                    rng.range(0.01, 0.08),
+                    rng.range(90.0, 260.0),
+                    rng.range(260.0, 740.0),
+                    rng.range(420.0, 1100.0),
+                    rng.range(0.84, 0.99),
+                    rng.range(0.82, 0.97),
+                    rng.range(0.82, 0.98),
+                    rng.range(0.45, 0.80),
+                    rng.range(0.01, 0.08),
+                    1.0,
+                    1,
+                ),
+                "dependency_unavailable" => (
+                    rng.range(0.0, 6.0),
+                    rng.range(0.45, 1.0),
+                    rng.range(0.0, 40.0),
+                    rng.range(0.0, 90.0),
+                    rng.range(0.0, 150.0),
+                    rng.range(0.0, 0.12),
+                    rng.range(0.0, 0.22),
+                    rng.range(0.0, 0.18),
+                    rng.range(0.0, 0.10),
+                    rng.range(0.75, 1.0),
+                    0.0,
+                    1,
+                ),
+                "db_pool_exhaustion" => (
+                    rng.range(28.0, 95.0),
+                    rng.range(0.03, 0.18),
+                    rng.range(140.0, 380.0),
+                    rng.range(380.0, 1180.0),
+                    rng.range(620.0, 1750.0),
+                    rng.range(0.36, 0.72),
+                    rng.range(0.50, 0.78),
+                    rng.range(0.48, 0.76),
+                    rng.range(0.88, 1.0),
+                    rng.range(0.08, 0.32),
+                    1.0,
+                    1,
+                ),
+                "grpc_cascade_failure" => (
+                    rng.range(20.0, 88.0),
+                    rng.range(0.08, 0.36),
+                    rng.range(160.0, 440.0),
+                    rng.range(440.0, 1320.0),
+                    rng.range(720.0, 1950.0),
+                    rng.range(0.34, 0.74),
+                    rng.range(0.46, 0.76),
+                    rng.range(0.42, 0.74),
+                    rng.range(0.30, 0.72),
+                    rng.range(0.42, 0.92),
+                    1.0,
+                    1,
+                ),
+                _ => (
+                    rng.range(165.0, 420.0),
+                    rng.range(0.02, 0.16),
+                    rng.range(65.0, 210.0),
+                    rng.range(210.0, 680.0),
+                    rng.range(360.0, 1080.0),
+                    rng.range(0.68, 0.95),
+                    rng.range(0.60, 0.88),
+                    rng.range(0.56, 0.86),
+                    rng.range(0.50, 0.88),
+                    rng.range(0.02, 0.12),
+                    1.0,
+                    1,
+                ),
+            };
+            rows.push(MlSampleRow {
+                captured_at_iso: ts,
+                service_id: svc.to_owned(),
+                source: "synthetic_seed".to_owned(),
+                rps,
+                err,
+                p50,
+                p95,
+                p99,
+                cpu,
+                mem,
+                heap,
+                hikari,
+                dep_fail,
+                running: up,
+                label: label.to_owned(),
+                inc60,
+            });
+            row_idx += 1;
+        }
+    }
+    rows
+}
+
+async fn insert_ml_sample_batch(pool: &deadpool_postgres::Pool, rows: &[MlSampleRow]) -> bool {
+    if rows.is_empty() {
+        return true;
+    }
+    let Ok(conn) = pool.get().await else {
+        return false;
+    };
+    for chunk in rows.chunks(5_000) {
+        let ts: Vec<&str> = chunk.iter().map(|r| r.captured_at_iso.as_str()).collect();
+        let svc: Vec<&str> = chunk.iter().map(|r| r.service_id.as_str()).collect();
+        let src: Vec<&str> = chunk.iter().map(|r| r.source.as_str()).collect();
+        let rps: Vec<f64> = chunk.iter().map(|r| r.rps).collect();
+        let err: Vec<f64> = chunk.iter().map(|r| r.err).collect();
+        let p50: Vec<f64> = chunk.iter().map(|r| r.p50).collect();
+        let p95: Vec<f64> = chunk.iter().map(|r| r.p95).collect();
+        let p99: Vec<f64> = chunk.iter().map(|r| r.p99).collect();
+        let cpu: Vec<f64> = chunk.iter().map(|r| r.cpu).collect();
+        let mem: Vec<f64> = chunk.iter().map(|r| r.mem).collect();
+        let heap: Vec<f64> = chunk.iter().map(|r| r.heap).collect();
+        let hikari: Vec<f64> = chunk.iter().map(|r| r.hikari).collect();
+        let dep_fail: Vec<f64> = chunk.iter().map(|r| r.dep_fail).collect();
+        let running: Vec<f64> = chunk.iter().map(|r| r.running).collect();
+        let label: Vec<&str> = chunk.iter().map(|r| r.label.as_str()).collect();
+        let inc60: Vec<i16> = chunk.iter().map(|r| r.inc60).collect();
+
+        let res = conn
+            .execute(
+                "INSERT INTO aiops.ml_training_samples (
+                    captured_at, service_id, source,
+                    requests_per_second, http_error_rate, http_p50_ms, http_p95_ms, http_p99_ms,
+                    cpu_usage_ratio, memory_usage_ratio, jvm_heap_usage_ratio,
+                    hikari_active_ratio, dependency_failure_ratio, container_running_ratio,
+                    diagnosis_label, incident_in_next_60s
+                )
+                SELECT
+                    t.captured_at::timestamptz, t.service_id, t.source,
+                    t.rps, t.err, t.p50, t.p95, t.p99,
+                    t.cpu, t.mem, t.heap,
+                    t.hikari, t.dep_fail, t.running,
+                    t.label, t.inc60
+                FROM UNNEST(
+                    $1::text[], $2::text[], $3::text[],
+                    $4::float8[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
+                    $9::float8[], $10::float8[], $11::float8[],
+                    $12::float8[], $13::float8[], $14::float8[],
+                    $15::text[], $16::int2[]
+                ) AS t(
+                    captured_at, service_id, source,
+                    rps, err, p50, p95, p99,
+                    cpu, mem, heap,
+                    hikari, dep_fail, running,
+                    label, inc60
+                )",
+                &[
+                    &ts, &svc, &src, &rps, &err, &p50, &p95, &p99, &cpu, &mem, &heap, &hikari,
+                    &dep_fail, &running, &label, &inc60,
+                ],
+            )
+            .await;
+        if let Err(e) = res {
+            tracing::warn!(error = %e, "Failed inserting ml_training_samples batch");
+            return false;
+        }
+    }
+    true
+}
+
+async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
+    let Some(pool) = state.pool.as_ref() else {
+        return;
+    };
+    let Ok(conn) = pool.get().await else {
+        return;
+    };
+    let ddl = "
+        CREATE SCHEMA IF NOT EXISTS aiops;
+        CREATE TABLE IF NOT EXISTS aiops.ml_training_samples (
+            id BIGSERIAL PRIMARY KEY,
+            captured_at TIMESTAMPTZ NOT NULL,
+            service_id TEXT NOT NULL,
+            source TEXT NOT NULL,
+            requests_per_second DOUBLE PRECISION NOT NULL,
+            http_error_rate DOUBLE PRECISION NOT NULL,
+            http_p50_ms DOUBLE PRECISION NOT NULL,
+            http_p95_ms DOUBLE PRECISION NOT NULL,
+            http_p99_ms DOUBLE PRECISION NOT NULL,
+            cpu_usage_ratio DOUBLE PRECISION NOT NULL,
+            memory_usage_ratio DOUBLE PRECISION NOT NULL,
+            jvm_heap_usage_ratio DOUBLE PRECISION NOT NULL,
+            hikari_active_ratio DOUBLE PRECISION NOT NULL,
+            dependency_failure_ratio DOUBLE PRECISION NOT NULL,
+            container_running_ratio DOUBLE PRECISION NOT NULL,
+            diagnosis_label TEXT NOT NULL,
+            incident_in_next_60s SMALLINT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ml_samples_source_label
+            ON aiops.ml_training_samples (source, diagnosis_label);
+        CREATE INDEX IF NOT EXISTS idx_ml_samples_captured_at
+            ON aiops.ml_training_samples (captured_at DESC);
+    ";
+    if let Err(e) = conn.batch_execute(ddl).await {
+        tracing::warn!(error = %e, "Failed creating aiops.ml_training_samples table");
+        return;
+    }
+
+    let seed_count: i64 = conn
+        .query_one(
+            "SELECT COUNT(*) FROM aiops.ml_training_samples WHERE source = 'synthetic_seed'",
+            &[],
+        )
+        .await
+        .map(|row| row.get(0))
+        .unwrap_or(0);
+
+    let target_seed = (INITIAL_SYNTHETIC_PER_CLASS * 8) as i64;
+    if seed_count < target_seed {
+        let missing_per_class = ((target_seed - seed_count) as usize).div_ceil(8);
+        let rows = generate_synthetic_seed_rows(missing_per_class);
+        if insert_ml_sample_batch(pool, &rows).await {
+            tracing::info!(
+                inserted = rows.len(),
+                "Seeded initial 50,000 synthetic ML training samples into PostgreSQL"
+            );
+        }
+    }
+
+    let observed_count: i64 = conn
+        .query_one(
+            "SELECT COUNT(*) FROM aiops.ml_training_samples WHERE source = 'observed'",
+            &[],
+        )
+        .await
+        .map(|row| row.get(0))
+        .unwrap_or(0);
+    if observed_count == 0
+        && let Ok(csv) = fs::read_to_string(state.artifacts_dir.join("real_telemetry_buffer.csv"))
+    {
+        let mut backfilled = Vec::new();
+        for line in csv.lines().skip(1) {
+            let cols: Vec<&str> = line.trim().split(',').collect();
+            if cols.len() < 15 {
+                continue;
+            }
+            backfilled.push(MlSampleRow {
+                captured_at_iso: cols[0].trim().to_owned(),
+                service_id: cols[1].trim().to_owned(),
+                source: "observed".to_owned(),
+                rps: cols[2].trim().parse().unwrap_or(0.0),
+                err: cols[3].trim().parse().unwrap_or(0.0),
+                p50: cols[4].trim().parse().unwrap_or(0.0),
+                p95: cols[5].trim().parse().unwrap_or(0.0),
+                p99: cols[6].trim().parse().unwrap_or(0.0),
+                cpu: cols[7].trim().parse().unwrap_or(0.0),
+                mem: cols[8].trim().parse().unwrap_or(0.0),
+                heap: cols[9].trim().parse().unwrap_or(0.0),
+                hikari: cols[10].trim().parse().unwrap_or(0.2),
+                dep_fail: cols[11].trim().parse().unwrap_or(0.0),
+                running: cols[12].trim().parse().unwrap_or(1.0),
+                label: cols[13].trim().to_owned(),
+                inc60: cols[14].trim().parse().unwrap_or(0),
+            });
+        }
+        if !backfilled.is_empty() {
+            let _ = insert_ml_sample_batch(pool, &backfilled).await;
+        }
+    }
+
+    if let Ok(row) = conn
+        .query_one("SELECT COUNT(*) FROM aiops.ml_training_samples", &[])
+        .await
+    {
+        let total: i64 = row.get(0);
+        state
+            .db_sample_count
+            .store(total.max(0) as usize, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8>, usize, usize) {
+    let latest_path = state.artifacts_dir.join("latest_dataset.csv");
+    let mut by_class: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+    if let Some(pool) = state.pool.as_ref()
+        && let Ok(conn) = pool.get().await
+        && let Ok(rows) = conn
+            .query(
+                "SELECT
+                    to_char(captured_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
+                    service_id,
+                    requests_per_second, http_error_rate, http_p50_ms, http_p95_ms, http_p99_ms,
+                    cpu_usage_ratio, memory_usage_ratio, jvm_heap_usage_ratio,
+                    hikari_active_ratio, dependency_failure_ratio, container_running_ratio,
+                    diagnosis_label, incident_in_next_60s
+                 FROM aiops.ml_training_samples
+                 ORDER BY captured_at ASC",
+                &[],
+            )
+            .await
+    {
+        for row in rows {
+            let label: String = row.get(13);
+            if label.trim().is_empty() {
+                continue;
+            }
+            let sample = MlSampleRow {
+                captured_at_iso: row.get(0),
+                service_id: row.get(1),
+                source: String::new(),
+                rps: row.get(2),
+                err: row.get(3),
+                p50: row.get(4),
+                p95: row.get(5),
+                p99: row.get(6),
+                cpu: row.get(7),
+                mem: row.get(8),
+                heap: row.get(9),
+                hikari: row.get(10),
+                dep_fail: row.get(11),
+                running: row.get(12),
+                label: label.clone(),
+                inc60: row.get(14),
+            };
+            by_class
+                .entry(label.trim().to_owned())
+                .or_default()
+                .push(sample.to_csv_line());
+        }
+    }
+
+    if by_class.is_empty() {
+        for sample in generate_synthetic_seed_rows(INITIAL_SYNTHETIC_PER_CLASS) {
+            by_class
+                .entry(sample.label.clone())
+                .or_default()
+                .push(sample.to_csv_line());
+        }
+        let observed_csv =
+            fs::read_to_string(state.artifacts_dir.join("real_telemetry_buffer.csv"))
+                .unwrap_or_default();
+        for line in observed_csv.lines().skip(1) {
+            let trimmed = line.trim();
+            let cols: Vec<&str> = trimmed.split(',').collect();
+            if cols.len() >= 15 && !cols[13].trim().is_empty() {
+                by_class
+                    .entry(cols[13].trim().to_owned())
+                    .or_default()
+                    .push(trimmed.to_owned());
+            }
+        }
+    }
+
+    let max_per_class = by_class
+        .values()
+        .map(Vec::len)
+        .max()
+        .unwrap_or(INITIAL_SYNTHETIC_PER_CLASS);
+    let target_per_class = max_per_class.clamp(INITIAL_SYNTHETIC_PER_CLASS, 12_500);
+    let mut balanced_buckets: Vec<Vec<String>> = Vec::with_capacity(by_class.len());
+    for rows in by_class.into_values() {
+        let len = rows.len();
+        let mut bucket = Vec::with_capacity(target_per_class);
+        if len >= target_per_class {
+            for idx in 0..target_per_class {
+                let pick = (idx * len) / target_per_class;
+                bucket.push(rows[pick].clone());
+            }
+        } else {
+            for idx in 0..target_per_class {
+                bucket.push(rows[idx % len].clone());
+            }
+        }
+        balanced_buckets.push(bucket);
+    }
+
+    let class_count = balanced_buckets.len();
+    let total_rows = class_count * target_per_class;
+    let mut out = String::with_capacity(total_rows * 125 + 256);
+    out.push_str(TRAINING_CSV_HEADER);
+    out.push('\n');
+    for row_i in 0..target_per_class {
+        for bucket in &balanced_buckets {
+            out.push_str(&bucket[row_i]);
+            out.push('\n');
+        }
+    }
+
+    let bytes = out.into_bytes();
+    let _ = fs::write(
+        state.artifacts_dir.join("balanced_stratified_dataset.csv"),
+        &bytes,
+    );
+    let _ = fs::write(&latest_path, &bytes);
+    (bytes, total_rows, class_count)
+}
+
+fn humanize_colab_error(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("command not found") || lower.contains("no such file") {
+        "No se encontró Colab CLI en Ubuntu WSL. Verifica la configuración e inténtalo de nuevo."
+            .to_owned()
+    } else if lower.contains("invalid_grant")
+        || lower.contains("unauthenticated")
+        || lower.contains("reauthentication")
+        || lower.contains("credential")
+        || lower.contains("unauthorized")
+        || lower.contains("403")
+    {
+        "Tu autorización de Google expiró o requiere permisos. Vuelve a autorizar tu cuenta."
+            .to_owned()
+    } else if lower.contains("quota") || lower.contains("compute units") || lower.contains("429") {
+        "Google Colab alcanzó el límite temporal de cuota. Inténtalo más tarde.".to_owned()
+    } else if lower.contains("timeout") || lower.contains("connection") || lower.contains("network")
+    {
+        "No se pudo conectar con Google Colab. Verifica tu conexión e inténtalo de nuevo."
+            .to_owned()
+    } else {
+        "No se pudo completar el entrenamiento en Google Colab. Inténtalo nuevamente.".to_owned()
+    }
+}
+
+fn set_colab_run_phase(
+    state: &TrainingHttpState,
+    phase_index: u8,
+    phase_status: &str,
+    summary: Option<String>,
+    run_status: &str,
+) {
+    let now = Utc::now().to_rfc3339();
+    let mut guard = state.inner.write();
+    if let Some(run) = guard.active_run.as_mut() {
+        run.current_phase = phase_index;
+        run.status = run_status.to_owned();
+        run.updated_at = now.clone();
+        for phase in &mut run.phases {
+            if phase.index < phase_index && phase.status != "completed" {
+                phase.status = "completed".to_owned();
+                phase.updated_at = Some(now.clone());
+            } else if phase.index == phase_index {
+                phase.status = phase_status.to_owned();
+                if let Some(s) = summary.clone() {
+                    phase.summary = Some(s);
+                }
+                phase.updated_at = Some(now.clone());
+            }
+        }
+    }
+    state.persist(&guard);
+}
+
+async fn run_colab_wsl_training(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo un administrador puede iniciar entrenamiento en Colab.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let doctor = run_colab_doctor_cmd().await;
+    if !doctor.ready {
+        return (
+            StatusCode::PRECONDITION_FAILED,
+            Json(ErrorBody {
+                error:
+                    "Completa primero la configuración de Ubuntu WSL y la autorización de Google."
+                        .to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let run_id = format!("healops-wsl-{}", Utc::now().format("%Y%m%d-%H%M%S"));
+    let now_iso = Utc::now().to_rfc3339();
+    let integrations = {
+        let mut guard = state.inner.write();
+        guard.active_run = Some(TrainingRunState {
+            run_id: run_id.clone(),
+            dataset_name: "balanced_stratified_dataset.csv".to_owned(),
+            hardware: "Google Colab WSL".to_owned(),
+            status: "running".to_owned(),
+            current_phase: 1,
+            started_at: now_iso.clone(),
+            updated_at: now_iso.clone(),
+            metrics: BTreeMap::new(),
+            phases: vec![
+                TrainingPhaseState {
+                    index: 1,
+                    code: "synthetic_balance".to_owned(),
+                    title: "Sintéticos iniciales y balanceo".to_owned(),
+                    status: "running".to_owned(),
+                    summary: Some("Integrando semilla sintética y muestras observadas…".to_owned()),
+                    updated_at: Some(now_iso.clone()),
+                },
+                TrainingPhaseState {
+                    index: 2,
+                    code: "stratify_sync".to_owned(),
+                    title: "Estratificación y sincronización".to_owned(),
+                    status: "pending".to_owned(),
+                    summary: None,
+                    updated_at: None,
+                },
+                TrainingPhaseState {
+                    index: 3,
+                    code: "colab_train".to_owned(),
+                    title: "Entrenamiento en Google Colab".to_owned(),
+                    status: "pending".to_owned(),
+                    summary: None,
+                    updated_at: None,
+                },
+                TrainingPhaseState {
+                    index: 4,
+                    code: "validate_onnx".to_owned(),
+                    title: "Validación y activación ONNX".to_owned(),
+                    status: "pending".to_owned(),
+                    summary: None,
+                    updated_at: None,
+                },
+            ],
+        });
+        state.persist(&guard);
+        guard.integrations.clone()
+    };
+
+    let bin = dev_tools_bin();
+    let bg_state = state.clone();
+    let bg_run_id = run_id.clone();
+    tokio::spawn(async move {
+        let (csv_bytes, total_rows, class_count) =
+            build_balanced_stratified_dataset(&bg_state).await;
+        set_colab_run_phase(
+            &bg_state,
+            1,
+            "completed",
+            Some(format!(
+                "{total_rows} muestras balanceadas en {class_count} clases."
+            )),
+            "running",
+        );
+
+        set_colab_run_phase(
+            &bg_state,
+            2,
+            "running",
+            Some("Dataset estratificado listo; sincronizando…".to_owned()),
+            "running",
+        );
+        if integrations.drive_configured() {
+            let upload_res =
+                upload_csv_to_google_drive(&bg_state.http_client, &integrations, &csv_bytes).await;
+            let mut guard = bg_state.inner.write();
+            guard.last_drive_upload = Some(upload_res);
+            bg_state.persist(&guard);
+        }
+        set_colab_run_phase(
+            &bg_state,
+            2,
+            "completed",
+            Some("Estratificado y listo para Colab.".to_owned()),
+            "running",
+        );
+
+        set_colab_run_phase(
+            &bg_state,
+            3,
+            "running",
+            Some("Ejecutando entrenamiento remoto en Google Colab…".to_owned()),
+            "running",
+        );
+        let res = tokio::process::Command::new(&bin)
+            .args([
+                "ml",
+                "colab",
+                "run",
+                "--session",
+                "ml",
+                "--run-id",
+                &bg_run_id,
+                "--create-session",
+            ])
+            .output()
+            .await;
+
+        let msg = match res {
+            Ok(out) if out.status.success() => {
+                set_colab_run_phase(
+                    &bg_state,
+                    3,
+                    "completed",
+                    Some("Entrenamiento remoto finalizado.".to_owned()),
+                    "running",
+                );
+                set_colab_run_phase(
+                    &bg_state,
+                    4,
+                    "running",
+                    Some("Recargando artefactos ONNX…".to_owned()),
+                    "running",
+                );
+                bg_state.reload_onnx_models();
+                set_colab_run_phase(
+                    &bg_state,
+                    4,
+                    "completed",
+                    Some("Modelo ONNX activo y verificado.".to_owned()),
+                    "completed",
+                );
+                format!(
+                    "Entrenamiento {bg_run_id} completado ({total_rows} muestras balanceadas y estratificadas)."
+                )
+            }
+            Ok(out) => {
+                let raw_err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                tracing::warn!(run_id = %bg_run_id, stderr = %raw_err, "Colab WSL training failed");
+                let friendly = humanize_colab_error(&raw_err);
+                set_colab_run_phase(&bg_state, 3, "failed", Some(friendly.clone()), "failed");
+                friendly
+            }
+            Err(err) => {
+                tracing::warn!(run_id = %bg_run_id, error = %err, "Failed to spawn Colab WSL training");
+                let friendly = humanize_colab_error(&err.to_string());
+                set_colab_run_phase(&bg_state, 3, "failed", Some(friendly.clone()), "failed");
+                friendly
+            }
+        };
+        let mut guard = bg_state.inner.write();
+        guard.retraining_schedule.last_triggered_at = Some(Utc::now().to_rfc3339());
+        guard.retraining_schedule.last_status = Some(msg);
+        bg_state.persist(&guard);
+    });
+    (
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({
+            "status": "started",
+            "runId": run_id,
+            "message": "Entrenamiento lanzado en Google Colab vía Ubuntu WSL."
+        })),
+    )
+        .into_response()
 }
 
 async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
@@ -1874,42 +3114,71 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
         return;
     }
 
-    let csv_bytes = if schedule.dataset_mode == "observed_only" {
-        let path = state.artifacts_dir.join("real_telemetry_buffer.csv");
-        match fs::read(&path) {
-            Ok(bytes) if !bytes.is_empty() => bytes,
-            _ => return,
-        }
-    } else {
-        let latest_path = state.artifacts_dir.join("latest_dataset.csv");
-        let real_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
-        let base = fs::read_to_string(&latest_path).unwrap_or_default();
-        let observed = fs::read_to_string(&real_path).unwrap_or_default();
-        if base.is_empty() && observed.is_empty() {
-            return;
-        }
-        let mut combined = String::new();
-        if !base.is_empty() {
-            combined.push_str(&base);
-            if !combined.ends_with('\n') {
-                combined.push('\n');
-            }
-            for line in observed.lines().skip(1) {
-                if !line.trim().is_empty() {
-                    combined.push_str(line);
-                    combined.push('\n');
-                }
-            }
-        } else {
-            combined.push_str(&observed);
-        }
-        combined.into_bytes()
-    };
+    let (csv_bytes, _total_rows, _class_count) = build_balanced_stratified_dataset(state).await;
+    if integrations.drive_configured() {
+        let upload_res =
+            upload_csv_to_google_drive(&state.http_client, &integrations, &csv_bytes).await;
+        let mut guard = state.inner.write();
+        guard.last_drive_upload = Some(upload_res);
+        state.persist(&guard);
+    }
 
     let _ = fs::write(
         state.artifacts_dir.join("scheduled_dataset.csv"),
         &csv_bytes,
     );
+    if schedule.execution_mode == "colab_wsl" {
+        let doctor = run_colab_doctor_cmd().await;
+        if !doctor.ready {
+            let mut guard = state.inner.write();
+            guard.retraining_schedule.last_status =
+                Some("Requiere autorizar Google Colab en Ajustes → Modelo IA.".to_owned());
+            state.persist(&guard);
+            return;
+        }
+        let run_id = format!("healops-sched-{}", now.format("%Y%m%d-%H%M%S"));
+        let bin = dev_tools_bin();
+        let bg_state = state.clone();
+        let bg_run_id = run_id.clone();
+        tokio::spawn(async move {
+            let res = tokio::process::Command::new(&bin)
+                .args([
+                    "ml",
+                    "colab",
+                    "run",
+                    "--session",
+                    "ml",
+                    "--run-id",
+                    &bg_run_id,
+                    "--create-session",
+                ])
+                .output()
+                .await;
+            let status_msg = match res {
+                Ok(out) if out.status.success() => {
+                    bg_state.reload_onnx_models();
+                    format!("Entrenamiento automático {bg_run_id} completado en Colab WSL.")
+                }
+                Ok(out) => format!(
+                    "Colab WSL falló: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ),
+                Err(err) => format!("No se pudo lanzar Colab WSL: {err}"),
+            };
+            let mut guard = bg_state.inner.write();
+            guard.retraining_schedule.last_status = Some(status_msg);
+            bg_state.persist(&guard);
+        });
+        let mut guard = state.inner.write();
+        guard.retraining_schedule.last_triggered_at = Some(now.to_rfc3339());
+        guard.retraining_schedule.last_sample_count = current_samples;
+        guard.retraining_schedule.last_status = Some(format!(
+            "Entrenamiento automático {run_id} iniciado en Colab WSL."
+        ));
+        state.persist(&guard);
+        return;
+    }
+
     let drive_res = if integrations.drive_configured() {
         Some(upload_csv_to_google_drive(&state.http_client, &integrations, &csv_bytes).await)
     } else {
@@ -2001,12 +3270,27 @@ async fn sync_from_google_drive_if_configured(state: &TrainingHttpState) {
         let should_pull_artifacts = remote_run.status == "completed";
         {
             let mut guard = state.inner.write();
-            guard.active_run = Some(remote_run);
-            state.persist(&guard);
+            let allow_replace = match guard.active_run.as_ref() {
+                None => true,
+                Some(local) if local.status == "running" => false,
+                Some(local) => remote_run.updated_at > local.updated_at,
+            };
+            if allow_replace {
+                guard.active_run = Some(remote_run.clone());
+                state.persist(&guard);
+            }
         }
 
         if should_pull_artifacts {
-            let now = Utc::now().to_rfc3339();
+            let trained_at = remote_run.updated_at.clone();
+            let existing_hashes: BTreeMap<String, String> = {
+                let guard = state.inner.read();
+                guard
+                    .active_artifacts
+                    .iter()
+                    .map(|a| (a.filename.clone(), a.sha256.clone()))
+                    .collect()
+            };
             let mut pulled = Vec::new();
             for name in [
                 "diagnosis_rf_healops.onnx",
@@ -2019,14 +3303,18 @@ async fn sync_from_google_drive_if_configured(state: &TrainingHttpState) {
                         download_drive_file_bytes(&state.http_client, &token, &fid).await
                     && !art_bytes.is_empty()
                 {
+                    let sha = hex::encode(Sha256::digest(&art_bytes));
+                    if existing_hashes.get(name).is_some_and(|prev| prev == &sha) {
+                        continue;
+                    }
                     let target = state.artifacts_dir.join(name);
                     if fs::write(&target, &art_bytes).is_ok() {
                         pulled.push(UploadedArtifactInfo {
                             filename: name.to_owned(),
                             kind: classify_artifact_kind(name),
                             size_bytes: art_bytes.len(),
-                            sha256: hex::encode(Sha256::digest(&art_bytes)),
-                            uploaded_at: now.clone(),
+                            sha256: sha,
+                            uploaded_at: trained_at.clone(),
                             source: "colab-sync".to_owned(),
                         });
                     }
