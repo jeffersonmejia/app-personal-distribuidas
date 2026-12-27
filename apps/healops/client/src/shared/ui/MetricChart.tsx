@@ -23,14 +23,23 @@ function formatAxisValue(value: number): string {
   return value.toFixed(2)
 }
 
+export interface MetricChartSeries {
+  id: string
+  label: string
+  color: string
+  points: MetricPoint[]
+}
+
 export function MetricChart({
   title,
   points,
+  series,
   suffix = '',
   accentColor,
 }: {
   title: string
   points: MetricPoint[]
+  series?: MetricChartSeries[]
   suffix?: string
   accentColor?: string
 }) {
@@ -38,45 +47,60 @@ export function MetricChart({
   const [windowKey, setWindowKey] = useState<TimeWindowKey>('all')
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
 
-  const filteredPoints = useMemo(() => {
-    if (points.length === 0) return []
+  const normalizedSeries: MetricChartSeries[] = useMemo(() => {
+    if (series && series.length > 0) return series
+    return [{ id: 'primary', label: title, color: accentColor ?? 'var(--app-accent, #007AFF)', points }]
+  }, [series, title, accentColor, points])
+
+  const filteredSeries = useMemo(() => {
     const preset = TIME_WINDOWS.find((item) => item.key === windowKey)
-    if (!preset || preset.ms === null) return points
-    const latestMs = new Date(points[points.length - 1].timestamp).getTime()
-    if (!Number.isFinite(latestMs)) return points
-    const cutoff = latestMs - preset.ms
-    const subset = points.filter((p) => new Date(p.timestamp).getTime() >= cutoff)
-    return subset.length >= 2 ? subset : points.slice(-Math.min(points.length, 2))
-  }, [points, windowKey])
+    return normalizedSeries.map((s) => {
+      if (s.points.length === 0 || !preset || preset.ms === null) return s
+      const latestMs = new Date(s.points[s.points.length - 1].timestamp).getTime()
+      if (!Number.isFinite(latestMs)) return s
+      const cutoff = latestMs - preset.ms
+      const subset = s.points.filter((p) => new Date(p.timestamp).getTime() >= cutoff)
+      return { ...s, points: subset.length >= 2 ? subset : s.points.slice(-Math.min(s.points.length, 2)) }
+    })
+  }, [normalizedSeries, windowKey])
+
+  const filteredPoints = filteredSeries[0]?.points ?? []
+  const isMulti = filteredSeries.length > 1
 
   const width = 600
   const height = 192
-  const padLeft = 46
+  const unitLabel = suffix.trim()
+  const padLeft = unitLabel ? 68 : 46
   const padRight = 14
   const padTop = 14
   const padBottom = 26
   const plotWidth = width - padLeft - padRight
   const plotHeight = height - padTop - padBottom
 
-  const values = filteredPoints.map((point) => point.value)
-  const rawMin = values.length ? Math.min(...values, 0) : 0
-  const rawMax = values.length ? Math.max(...values, 1) : 1
+  const allValues = filteredSeries.flatMap((s) => s.points.map((point) => point.value))
+  const rawMin = allValues.length ? Math.min(...allValues, 0) : 0
+  const rawMax = allValues.length ? Math.max(...allValues, 1) : 1
   const min = rawMin
   const max = rawMax === rawMin ? rawMin + 1 : rawMax
   const span = Math.max(max - min, 0.0001)
 
-  const coords = filteredPoints.map((point, index) => {
-    const x = filteredPoints.length < 2
-      ? padLeft + plotWidth / 2
-      : padLeft + (index / (filteredPoints.length - 1)) * plotWidth
-    const y = padTop + plotHeight - ((point.value - min) / span) * plotHeight
-    return { x, y, point }
+  const seriesCoords = filteredSeries.map((s) => {
+    const pts = s.points.map((point, index) => {
+      const x = s.points.length < 2
+        ? padLeft + plotWidth / 2
+        : padLeft + (index / (s.points.length - 1)) * plotWidth
+      const y = padTop + plotHeight - ((point.value - min) / span) * plotHeight
+      return { x, y, point }
+    })
+    const polyline = pts.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')
+    const area = pts.length >= 2
+      ? `${pts[0].x.toFixed(1)},${(padTop + plotHeight).toFixed(1)} ${polyline} ${pts[pts.length - 1].x.toFixed(1)},${(padTop + plotHeight).toFixed(1)}`
+      : ''
+    return { ...s, coords: pts, polyline, area }
   })
 
-  const polylinePoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')
-  const areaPoints = coords.length >= 2
-    ? `${coords[0].x.toFixed(1)},${(padTop + plotHeight).toFixed(1)} ${polylinePoints} ${coords[coords.length - 1].x.toFixed(1)},${(padTop + plotHeight).toFixed(1)}`
-    : ''
+  const coords = seriesCoords[0]?.coords ?? []
+  const areaPoints = !isMulti ? (seriesCoords[0]?.area ?? '') : ''
 
   const yTicks = [0, 1, 2, 3].map((step) => {
     const ratio = step / 3
@@ -121,7 +145,24 @@ export function MetricChart({
       <div className="chart-heading">
         <div className="chart-heading-left">
           <h3 style={{ color: strokeColor }}>{title}</h3>
-          {activePoint ? (
+          {isMulti ? (
+            <div className="chart-compare-legend">
+              {seriesCoords.map((s) => {
+                const hoveredVal = hoverIndex !== null && s.coords.length > 0
+                  ? s.coords[Math.min(hoverIndex, s.coords.length - 1)]?.point.value
+                  : s.coords[s.coords.length - 1]?.point.value
+                return (
+                  <span key={s.id} className="chart-compare-chip">
+                    <i style={{ background: s.color }} aria-hidden="true" />
+                    <span>{s.label}</span>
+                    {hoveredVal !== undefined && (
+                      <strong>{hoveredVal.toLocaleString(undefined, { maximumFractionDigits: 2 })}{suffix}</strong>
+                    )}
+                  </span>
+                )
+              })}
+            </div>
+          ) : activePoint ? (
             <span className="chart-hover-readout">
               <strong>{activePoint.point.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}{suffix}</strong>
               {' '}({formatAxisTime(activePoint.point.timestamp, true)})
@@ -182,7 +223,7 @@ export function MetricChart({
                   textAnchor="end"
                   className="chart-axis-label"
                 >
-                  {formatAxisValue(tick.value)}
+                  {formatAxisValue(tick.value)}{unitLabel ? ` ${unitLabel}` : ''}
                 </text>
               </g>
             ))}
@@ -213,12 +254,17 @@ export function MetricChart({
               <polygon points={areaPoints} fill={`url(#${gradientId})`} />
             )}
 
-            {/* Main metric line */}
-            <polyline
-              points={polylinePoints}
-              className="chart-line"
-              style={{ stroke: strokeColor }}
-            />
+            {/* Main metric line(s) */}
+            {seriesCoords.map((s) => (
+              s.polyline ? (
+                <polyline
+                  key={s.id}
+                  points={s.polyline}
+                  className="chart-line"
+                  style={{ stroke: s.color }}
+                />
+              ) : null
+            ))}
 
             {/* Interactive hover crosshair and dot */}
             {activePoint && (

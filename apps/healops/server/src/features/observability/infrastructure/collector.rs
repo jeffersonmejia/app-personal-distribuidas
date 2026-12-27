@@ -553,6 +553,8 @@ impl PrometheusHttpAdapter {
             pool_maximum_observed_at,
             container_running,
             container_observed_at,
+            storage_usage,
+            unified_jvm_heap,
         ) = tokio::join!(
             query_instant(InstantMetric::ServiceUpByJob),
             query_instant(InstantMetric::ServiceScrapeTimestampByJob),
@@ -571,6 +573,8 @@ impl PrometheusHttpAdapter {
             query_instant(InstantMetric::DatabasePoolMaximumObservedAtByApplication),
             query_instant(InstantMetric::ContainerRunningByApplication),
             query_instant(InstantMetric::ContainerObservedAtByApplication),
+            query_instant(InstantMetric::StorageUsageRatio),
+            query_instant(InstantMetric::UnifiedAppJvmHeapRatio),
         );
         let errors_available = server_errors.is_ok();
         let latency_available = latency_p95.is_ok();
@@ -593,7 +597,7 @@ impl PrometheusHttpAdapter {
             *cache = DatabasePoolOccupancyCache {
                 available: pool_queries_available,
                 collected_at_unix_ms: Some(now_unix_ms),
-                values: pool_occupancy,
+                values: pool_occupancy.clone(),
             };
         }
         let container_runtime_available =
@@ -644,14 +648,53 @@ impl PrometheusHttpAdapter {
                 node.http5xx_rate = None;
             }
         }
+        snapshot.overview.storage_usage_ratio = metric_or_empty(storage_usage)
+            .into_iter()
+            .next()
+            .filter(|sample| sample.value.is_finite())
+            .map(|sample| sample.value.clamp(0.0, 1.0));
+        if let Some(unified_heap) = metric_or_empty(unified_jvm_heap)
+            .into_iter()
+            .next()
+            .filter(|sample| sample.value.is_finite())
+            .map(|sample| sample.value.clamp(0.0, 1.0))
+        {
+            snapshot.overview.jvm_heap_usage_ratio = Some(unified_heap);
+        }
         if !errors_available || !latency_available {
             for node in &mut snapshot.topology.nodes {
                 if node.state == ObservationState::Up {
                     node.state = ObservationState::Unknown;
                 }
             }
-            snapshot.overview.collection_status = collection_state(&snapshot.topology.nodes);
         }
+        for node in snapshot
+            .topology
+            .nodes
+            .iter_mut()
+            .filter(|n| n.is_database())
+        {
+            let owner_app = match node.id.as_str() {
+                "auth_db" => Some("microservices-auth"),
+                "products_db" => Some("microservices-products"),
+                "orders_db" => Some("microservices-orders"),
+                _ => None,
+            };
+            if let Some(app_id) = owner_app
+                && let Some(sample) = pool_occupancy
+                    .iter()
+                    .find(|item| item.application == app_id && item.maximum_connections > 0.0)
+            {
+                let occupancy = sample.active_connections / sample.maximum_connections;
+                node.observed_at_unix_ms = Some(sample.observed_at_unix_ms);
+                node.state = if occupancy >= 0.85 {
+                    ObservationState::Degraded
+                } else {
+                    ObservationState::Up
+                };
+            }
+        }
+        snapshot.overview.collection_status = collection_state(&snapshot.topology.nodes);
         Ok(snapshot)
     }
 
@@ -744,6 +787,7 @@ fn unknown_snapshot() -> TelemetrySnapshot {
             process_cpu_usage_ratio: None,
             system_memory_usage_ratio: None,
             jvm_heap_usage_ratio: None,
+            storage_usage_ratio: None,
             active_incident_count: None,
             resolved_incident_count_24h: None,
             recovery_count_24h: None,
@@ -1216,6 +1260,7 @@ fn build_snapshot(
         process_cpu_usage_ratio: max_metric(&nodes, |node| node.process_cpu_usage_ratio),
         system_memory_usage_ratio: max_metric(&nodes, |node| node.system_memory_usage_ratio),
         jvm_heap_usage_ratio: max_metric(&nodes, |node| node.jvm_heap_usage_ratio),
+        storage_usage_ratio: None,
         active_incident_count: None,
         resolved_incident_count_24h: None,
         recovery_count_24h: None,

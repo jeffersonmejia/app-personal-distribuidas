@@ -19,7 +19,9 @@ import type {
   RuleEvaluationResult,
   ServiceActionResponse,
   ServiceLifecycleAction,
+  DatabaseMetricsList,
   ServiceRuntimeInfoList,
+  ServicesHistoryList,
   ServiceTopology,
   SupervisedApplicationDetail,
   SupervisedApplicationList,
@@ -142,6 +144,14 @@ export function getTopology(token: string): Promise<ServiceTopology> {
 
 export function getServicesRuntimeInfo(token: string): Promise<ServiceRuntimeInfoList> {
   return request('/api/v1/services/runtime-info', { token })
+}
+
+export function getDatabaseMetrics(token: string): Promise<DatabaseMetricsList> {
+  return request('/api/v1/observability/databases', { token })
+}
+
+export function getServicesHistory(token: string): Promise<ServicesHistoryList> {
+  return request('/api/v1/observability/services-history', { token })
 }
 
 export function executeServiceAction(

@@ -161,8 +161,8 @@ export function IncidentDetailPage() {
         {(incident) => {
           const timelineEntries = compactTimeline(incident.timeline)
           const hasManual = timelineEntries.some((entry) => entry.origin === 'Manual')
-          const hasModel = timelineEntries.some((entry) => entry.origin === 'Por modelo')
-          const overallOrigin: EntryOrigin = hasManual ? 'Manual' : hasModel ? 'Por modelo' : 'Por reglas'
+          const hasDiagnosis = timelineEntries.some((entry) => entry.kind === 'DIAGNOSIS' || entry.origin === 'Por modelo')
+          const overallOrigin: EntryOrigin = hasManual ? 'Manual' : hasDiagnosis ? 'Por modelo' : 'Por reglas'
           const probableCauseText = incident.probableCause
             ?? deriveProbableCauseFallback(timelineEntries, incident.severity)
 
