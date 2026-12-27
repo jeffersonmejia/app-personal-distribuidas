@@ -29,6 +29,7 @@ export interface ObservabilityOverview {
   processCpuUsageRatio: number | null
   systemMemoryUsageRatio: number | null
   jvmHeapUsageRatio: number | null
+  storageUsageRatio?: number | null
   requestHistory: MetricPoint[]
   errorHistory: MetricPoint[]
   latencyHistory: MetricPoint[]
@@ -83,6 +84,37 @@ export interface ServiceRuntimeInfo {
 
 export interface ServiceRuntimeInfoList {
   items: ServiceRuntimeInfo[]
+}
+
+export interface DatabaseMetricsItem {
+  serviceId: string
+  name: string
+  schema: string
+  engine: string
+  port: number
+  connectionsActive: number | null
+  connectionsIdle: number | null
+  connectionsMax: number | null
+  connectionsPending: number | null
+  connectionsTimeouts: number | null
+  acquireAvgMs: number | null
+  usageAvgMs: number | null
+  connectionsHistory?: MetricPoint[]
+  latencyHistory?: MetricPoint[]
+}
+
+export interface DatabaseMetricsList {
+  items: DatabaseMetricsItem[]
+}
+
+export interface ServiceHistoryItem {
+  serviceId: string
+  requestHistory: MetricPoint[]
+  latencyHistory: MetricPoint[]
+}
+
+export interface ServicesHistoryList {
+  items: ServiceHistoryItem[]
 }
 
 export interface Page<T> {

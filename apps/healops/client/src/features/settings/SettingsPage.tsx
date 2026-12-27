@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
+import { RulesPage } from '../rules/RulesPage'
+import { TrainingPage } from '../training/TrainingPage'
 import { TrainingIntegrationsSection } from './TrainingIntegrationsSection'
 import { APP_ACCENT_COLORS, DEFAULT_ACCENT_COLOR } from '../../shared/theme/initializeTheme'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { SfIcon } from '../../shared/ui/SfIcon'
-import { OverviewSkeleton } from '../../shared/ui/Skeleton'
+import { SettingsSkeleton } from '../../shared/ui/Skeleton'
 import {
   createApplication,
   deleteApplication,
@@ -1103,9 +1105,14 @@ export function SettingsPage() {
 
   // viewMode: 'list' shows only the clean CRUD table; 'create' or 'edit' shows the focused sectioned workspace.
   const [searchParams, setSearchParams] = useSearchParams()
-  const [settingsTab, setSettingsTab] = useState<'apps' | 'api' | 'training'>(() =>
-    searchParams.get('tab') === 'training' ? 'training' : 'apps',
-  )
+  const [settingsTab, setSettingsTab] = useState<'apps' | 'api' | 'training' | 'drive' | 'rules'>(() => {
+    const t = searchParams.get('tab')
+    if (t === 'training') return 'training'
+    if (t === 'rules') return 'rules'
+    if (t === 'drive') return 'drive'
+    if (t === 'api') return 'api'
+    return 'apps'
+  })
   const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>(() => (
     isAdmin && searchParams.get('newApp') === '1' ? 'create' : 'list'
   ))
@@ -1372,44 +1379,133 @@ export function SettingsPage() {
         </div>
       </div>
 
-      {viewMode === 'list' && !initialSkeleton && (
-        <div className="overview-toolbar">
-          <div className="ios-segmented-control" role="tablist" aria-label="Subsecciones de ajustes">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={settingsTab === 'apps'}
-              className={`ios-segment${settingsTab === 'apps' ? ' is-active' : ''}`}
-              onClick={() => setSettingsTab('apps')}
-            >
-              Aplicaciones
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={settingsTab === 'api'}
-              className={`ios-segment${settingsTab === 'api' ? ' is-active' : ''}`}
-              onClick={() => setSettingsTab('api')}
-            >
-              Documentación API
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={settingsTab === 'training'}
-              className={`ios-segment${settingsTab === 'training' ? ' is-active' : ''}`}
-              onClick={() => setSettingsTab('training')}
-            >
-              Entrenamiento
-            </button>
-          </div>
-        </div>
-      )}
-
       {initialSkeleton ? (
-        <OverviewSkeleton label="Cargando aplicaciones…" />
+        <SettingsSkeleton label="Cargando aplicaciones…" />
       ) : (
-        <div className="section-fade-in">
+        <div className="meta-settings-grid section-fade-in">
+          <aside className="meta-settings-rail" aria-label="Navegación de ajustes">
+            <button
+              type="button"
+              className="meta-account-hero"
+              onClick={() => {
+                setViewMode('list')
+                setSettingsTab('apps')
+              }}
+            >
+              <span className="meta-hero-orb" aria-hidden="true">
+                <SfIcon name="healopsMark" size={18} />
+              </span>
+              <span className="meta-hero-copy">
+                <strong>Centro de ajustes</strong>
+                <small>{totals.activeApps} activas, {totals.services} servicios</small>
+              </span>
+              <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
+            </button>
+
+            <nav className="meta-menu-card" aria-label="Subsecciones de ajustes">
+              <button
+                type="button"
+                aria-current={viewMode === 'list' && settingsTab === 'apps' ? 'page' : undefined}
+                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'apps' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setViewMode('list')
+                  setSettingsTab('apps')
+                }}
+              >
+                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="server" size={16} /></span>
+                <span className="meta-row-copy">
+                  <strong>Aplicaciones</strong>
+                  <small>Servicios, umbrales y secretos</small>
+                </span>
+                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
+              </button>
+
+              <button
+                type="button"
+                aria-current={viewMode === 'list' && settingsTab === 'training' ? 'page' : undefined}
+                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'training' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setViewMode('list')
+                  setSettingsTab('training')
+                }}
+              >
+                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="cpu" size={16} /></span>
+                <span className="meta-row-copy">
+                  <strong>Modelo IA</strong>
+                  <small>Entrenamiento ONNX y métricas</small>
+                </span>
+                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
+              </button>
+
+              <button
+                type="button"
+                aria-current={viewMode === 'list' && settingsTab === 'rules' ? 'page' : undefined}
+                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'rules' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setViewMode('list')
+                  setSettingsTab('rules')
+                }}
+              >
+                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="sliders" size={16} /></span>
+                <span className="meta-row-copy">
+                  <strong>Reglas</strong>
+                  <small>Motor determinista y pruebas</small>
+                </span>
+                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
+              </button>
+
+              <button
+                type="button"
+                aria-current={viewMode === 'list' && settingsTab === 'drive' ? 'page' : undefined}
+                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'drive' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setViewMode('list')
+                  setSettingsTab('drive')
+                }}
+              >
+                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="waveform" size={16} /></span>
+                <span className="meta-row-copy">
+                  <strong>Google Drive</strong>
+                  <small>Sincronización con Colab</small>
+                </span>
+                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
+              </button>
+
+              <button
+                type="button"
+                aria-current={viewMode === 'list' && settingsTab === 'api' ? 'page' : undefined}
+                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'api' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setViewMode('list')
+                  setSettingsTab('api')
+                }}
+              >
+                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="bolt" size={16} /></span>
+                <span className="meta-row-copy">
+                  <strong>Documentación API</strong>
+                  <small>Contratos y endpoints</small>
+                </span>
+                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
+              </button>
+            </nav>
+
+            {isAdmin && (
+              <button
+                type="button"
+                className="meta-action-card"
+                onClick={startCreateApp}
+              >
+                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="plus" size={16} /></span>
+                <span className="meta-row-copy">
+                  <strong>Nueva aplicación</strong>
+                  <small>Registrar microservicios</small>
+                </span>
+                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
+              </button>
+            )}
+          </aside>
+
+          <div className="meta-settings-content">
           {!isAdmin && settingsTab === 'apps' && (
             <p className="data-limit" role="note">
               Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
@@ -1421,6 +1517,16 @@ export function SettingsPage() {
           )}
 
           {viewMode === 'list' && settingsTab === 'training' && (
+            <div className="settings-training-stack">
+              <TrainingPage />
+            </div>
+          )}
+
+          {viewMode === 'list' && settingsTab === 'rules' && (
+            <RulesPage embedded />
+          )}
+
+          {viewMode === 'list' && settingsTab === 'drive' && (
             <TrainingIntegrationsSection isAdmin={isAdmin} />
           )}
 
@@ -1914,6 +2020,7 @@ export function SettingsPage() {
           )}
         </section>
       )}
+          </div>
         </div>
       )}
     </div>
