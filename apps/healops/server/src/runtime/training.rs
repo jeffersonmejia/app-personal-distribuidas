@@ -16,11 +16,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::features::applications::infrastructure::postgres::PostgresApplicationsRepository;
 use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
+use crate::features::incidents::domain::{IncidentStatus, IncidentStatusEvent};
 use crate::features::intelligence::onnx_diagnosis::{OnnxPrediction, OnnxTreeEnsembleModel};
 use crate::features::observability::application::ports::TelemetrySnapshotSource;
-use crate::features::observability::domain::ServiceNode;
+use crate::features::observability::domain::{ObservationState, ServiceNode};
 use crate::features::rules::application::hybrid_diagnosis::DiagnosisModelEvidence;
+use crate::features::rules::domain::RuleThresholds;
 
 const MAX_ARTIFACT_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 const DEFAULT_GITHUB_REPO: &str = "jeffersonmejia/app-personal-distribuidas";
@@ -45,6 +48,71 @@ pub struct TrainingHttpState {
     state_file: PathBuf,
     telemetry: Arc<dyn TelemetrySnapshotSource>,
     http_client: Client,
+    pool: Option<deadpool_postgres::Pool>,
+    applications: Option<Arc<PostgresApplicationsRepository>>,
+    events: Option<tokio::sync::broadcast::Sender<IncidentStatusEvent>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetrainingScheduleConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_schedule_frequency")]
+    pub frequency: String,
+    #[serde(default = "default_schedule_hour")]
+    pub hour: u8,
+    #[serde(default = "default_schedule_min_samples")]
+    pub min_new_samples: usize,
+    #[serde(default = "default_schedule_dataset_mode")]
+    pub dataset_mode: String,
+    #[serde(default)]
+    pub last_triggered_at: Option<String>,
+    #[serde(default)]
+    pub last_sample_count: usize,
+    #[serde(default)]
+    pub last_status: Option<String>,
+}
+
+fn default_schedule_frequency() -> String {
+    "daily".to_owned()
+}
+
+fn default_schedule_hour() -> u8 {
+    3
+}
+
+fn default_schedule_min_samples() -> usize {
+    200
+}
+
+fn default_schedule_dataset_mode() -> String {
+    "hybrid".to_owned()
+}
+
+impl Default for RetrainingScheduleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            frequency: default_schedule_frequency(),
+            hour: default_schedule_hour(),
+            min_new_samples: default_schedule_min_samples(),
+            dataset_mode: default_schedule_dataset_mode(),
+            last_triggered_at: None,
+            last_sample_count: 0,
+            last_status: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateRetrainingScheduleRequest {
+    enabled: bool,
+    frequency: String,
+    hour: u8,
+    min_new_samples: usize,
+    dataset_mode: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -60,6 +128,8 @@ struct TrainingStore {
     last_drive_upload: Option<DriveUploadResult>,
     #[serde(default)]
     decisions: Vec<OnnxDecisionItem>,
+    #[serde(default)]
+    retraining_schedule: RetrainingScheduleConfig,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -73,12 +143,20 @@ pub struct OnnxDecisionItem {
     pub incident_probability_60s: f64,
     pub severity: String,
     pub mode: String,
+    #[serde(default = "default_decision_source")]
+    pub source: String,
+    #[serde(default)]
+    pub justification: String,
     pub proposed_action: String,
     pub status: String,
     pub summary: String,
     pub decided_by: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+fn default_decision_source() -> String {
+    "MODEL".to_owned()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -260,11 +338,15 @@ struct TrainingStateResponse {
     drive_file_name: String,
     last_drive_upload: Option<DriveUploadResult>,
     onnx_ready: bool,
+    manifest: Option<serde_json::Value>,
+    real_samples_collected: usize,
+    real_capture_schedule: String,
     base_datasets: Vec<BaseDatasetOption>,
     scenarios: Vec<ScenarioPreset>,
     active_run: Option<TrainingRunState>,
     active_artifacts: Vec<UploadedArtifactInfo>,
     last_generated_dataset: Option<GeneratedDatasetSummary>,
+    retraining_schedule: RetrainingScheduleConfig,
 }
 
 #[derive(Serialize)]
@@ -396,6 +478,7 @@ impl TrainingHttpState {
                 integrations: TrainingIntegrationsConfig::default(),
                 last_drive_upload: None,
                 decisions: Vec::new(),
+                retraining_schedule: RetrainingScheduleConfig::default(),
             };
             let _ = save_store(&state_file, &fresh);
             fresh
@@ -411,9 +494,96 @@ impl TrainingHttpState {
             state_file,
             telemetry,
             http_client,
+            pool: None,
+            applications: None,
+            events: None,
         };
         state.reload_onnx_models();
         state
+    }
+
+    pub fn with_runtime_deps(
+        mut self,
+        pool: deadpool_postgres::Pool,
+        applications: Arc<PostgresApplicationsRepository>,
+        events: tokio::sync::broadcast::Sender<IncidentStatusEvent>,
+    ) -> Self {
+        self.pool = Some(pool);
+        self.applications = Some(applications);
+        self.events = Some(events);
+        self
+    }
+
+    pub fn read_manifest(&self) -> Option<serde_json::Value> {
+        let bytes = fs::read(self.artifacts_dir.join("manifest.json")).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub fn real_samples_count(&self) -> usize {
+        let path = self.artifacts_dir.join("real_telemetry_buffer.csv");
+        let Ok(content) = fs::read_to_string(&path) else {
+            return 0;
+        };
+        content.lines().count().saturating_sub(1)
+    }
+
+    pub fn append_real_telemetry_sample(&self) {
+        let Ok(snapshot) = self.telemetry.latest_snapshot() else {
+            return;
+        };
+        let path = self.artifacts_dir.join("real_telemetry_buffer.csv");
+        let needs_header = !path.is_file();
+        let now_iso = Utc::now().to_rfc3339();
+        let mut lines = String::new();
+        if needs_header {
+            lines.push_str("timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s\n");
+        }
+        let mut added = 0usize;
+        for node in snapshot.topology.nodes {
+            if node.id == "aiops-app" || node.is_database() {
+                continue;
+            }
+            let rps = node.requests_per_second.unwrap_or(0.0);
+            let err = if node.state == ObservationState::Down {
+                1.0
+            } else {
+                node.http5xx_rate.unwrap_or(0.0)
+            };
+            let p50 = node.http_p50_milliseconds.unwrap_or(0.0);
+            let p95 = node.http_p95_milliseconds.unwrap_or(p50);
+            let p99 = node.http_p99_milliseconds.unwrap_or(p95);
+            let cpu = node.process_cpu_usage_ratio.unwrap_or(0.0);
+            let mem = node.system_memory_usage_ratio.unwrap_or(0.0);
+            let heap = node.jvm_heap_usage_ratio.unwrap_or(mem * 0.8);
+            let running = if node.state == ObservationState::Down {
+                0.0
+            } else {
+                1.0
+            };
+            let label = if node.state == ObservationState::Down {
+                "dependency_unavailable"
+            } else if err >= 0.05 {
+                "http_5xx"
+            } else if cpu >= 0.85 || mem >= 0.88 {
+                "resource_saturation"
+            } else if p95 >= 400.0 {
+                "elevated_latency"
+            } else {
+                "healthy"
+            };
+            let inc_next = usize::from(label != "healthy");
+            lines.push_str(&format!(
+                "{now_iso},{},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},0.2000,0.0000,{running:.1},{label},{inc_next}\n",
+                node.id
+            ));
+            added += 1;
+        }
+        if added > 0
+            && let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(lines.as_bytes());
+        }
     }
 
     pub fn reload_onnx_models(&self) {
@@ -486,6 +656,10 @@ pub fn protected_router(state: TrainingHttpState) -> Router {
         .route(
             "/api/v1/training/integrations",
             get(get_training_integrations).put(update_training_integrations),
+        )
+        .route(
+            "/api/v1/training/schedule",
+            axum::routing::put(update_retraining_schedule),
         )
         .route(
             "/api/v1/training/integrations/test-drive",
@@ -643,6 +817,9 @@ fn base_dataset_catalog() -> Vec<BaseDatasetOption> {
                 "http_5xx",
                 "resource_saturation",
                 "dependency_unavailable",
+                "db_pool_exhaustion",
+                "grpc_cascade_failure",
+                "traffic_anomaly_abuse",
             ],
         },
     ]
@@ -654,14 +831,17 @@ fn scenario_presets() -> Vec<ScenarioPreset> {
             id: "mixed_full",
             name: "Suite completa híbrida",
             category: "Recomendado",
-            summary: "Combina línea base saludable y las 5 familias de fallo en Auth, Productos y Pedidos con ventanas de aviso previo de 60 s.",
-            default_rows: 15_000,
+            summary: "Combina línea base saludable y las 7 familias de fallo (HTTP, recursos, BD HikariCP, cascada gRPC y tráfico anómalo) con ventanas de aviso previo de 60 s.",
+            default_rows: 21_000,
             labels: vec![
                 "healthy",
                 "elevated_latency",
                 "http_5xx",
                 "resource_saturation",
                 "dependency_unavailable",
+                "db_pool_exhaustion",
+                "grpc_cascade_failure",
+                "traffic_anomaly_abuse",
             ],
         },
         ScenarioPreset {
@@ -704,6 +884,30 @@ fn scenario_presets() -> Vec<ScenarioPreset> {
             default_rows: 10_000,
             labels: vec!["healthy", "dependency_unavailable"],
         },
+        ScenarioPreset {
+            id: "db_pool_exhaustion",
+            name: "Agotamiento del pool de base de datos",
+            category: "Base de datos",
+            summary: "Saturación sostenida de conexiones HikariCP en PostgreSQL con aumento de latencia sin saturación de CPU.",
+            default_rows: 10_000,
+            labels: vec!["healthy", "db_pool_exhaustion"],
+        },
+        ScenarioPreset {
+            id: "grpc_cascade_failure",
+            name: "Degradación en cascada gRPC",
+            category: "Comunicación",
+            summary: "Propagación de latencia y fallos en llamadas gRPC entre Pedidos y Productos con apertura de circuit breaker.",
+            default_rows: 10_000,
+            labels: vec!["healthy", "grpc_cascade_failure"],
+        },
+        ScenarioPreset {
+            id: "traffic_anomaly_abuse",
+            name: "Tráfico anómalo o abuso de red",
+            category: "Seguridad",
+            summary: "Ráfagas súbitas de solicitudes con picos de errores 4xx compatibles con abuso o tráfico no legítimo.",
+            default_rows: 10_000,
+            labels: vec!["healthy", "traffic_anomaly_abuse"],
+        },
     ]
 }
 
@@ -724,6 +928,16 @@ struct ServiceOnnxInference {
     incident_in_next_60s: bool,
     incident_probability_60s: f64,
     prediction_inference_micros: u64,
+    #[serde(skip_serializing)]
+    http_p95_ms: Option<f64>,
+    #[serde(skip_serializing)]
+    http5xx_rate: Option<f64>,
+    #[serde(skip_serializing)]
+    cpu_ratio: Option<f64>,
+    #[serde(skip_serializing)]
+    ram_ratio: Option<f64>,
+    #[serde(skip_serializing)]
+    node_state: ObservationState,
 }
 
 #[derive(Serialize)]
@@ -750,6 +964,9 @@ fn load_model_with_sha(path: &Path) -> Option<(OnnxTreeEnsembleModel, String, St
 }
 
 fn extract_service_features(node: &ServiceNode) -> [f32; 5] {
+    if node.state == ObservationState::Down {
+        return [1.0, 4.0, 8.0, 0.0, 0.0];
+    }
     let err = node.http5xx_rate.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
     let lat_mean_s = (node
         .http_p50_milliseconds
@@ -823,8 +1040,14 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut tick_count: u64 = 0;
         loop {
             interval.tick().await;
+            tick_count = tick_count.wrapping_add(1);
+            if tick_count % 6 == 1 {
+                state.append_real_telemetry_sample();
+                maybe_run_scheduled_retraining(&state).await;
+            }
             let (diag_opt, pred_opt) = {
                 let guard = state.models.read();
                 (
@@ -835,6 +1058,8 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
             if let Some(diag_model) = diag_opt {
                 let services = evaluate_all_services(&state, &diag_model, pred_opt.as_ref());
                 process_onnx_decisions(&state, &services).await;
+            } else {
+                process_rule_fallback_decisions(&state).await;
             }
         }
     })
@@ -869,6 +1094,11 @@ fn evaluate_all_services(
                 incident_in_next_60s,
                 incident_probability_60s,
                 prediction_inference_micros,
+                http_p95_ms: node.http_p95_milliseconds,
+                http5xx_rate: node.http5xx_rate,
+                cpu_ratio: node.process_cpu_usage_ratio,
+                ram_ratio: node.jvm_heap_usage_ratio.or(node.system_memory_usage_ratio),
+                node_state: node.state,
             });
         }
     }
@@ -909,25 +1139,176 @@ async fn run_safe_service_probe(client: &Client, service_id: &str) -> String {
     }
 }
 
+async fn load_active_thresholds(state: &TrainingHttpState) -> RuleThresholds {
+    if let Some(repo) = &state.applications
+        && let Ok(Some(thresholds)) = repo.get_thresholds_by_slug("microservices-lab").await
+    {
+        return thresholds;
+    }
+    RuleThresholds::default()
+}
+
+async fn record_onnx_notification(state: &TrainingHttpState, decision: &OnnxDecisionItem) {
+    let Some(pool) = &state.pool else {
+        return;
+    };
+    let Ok(mut conn) = pool.get().await else {
+        return;
+    };
+    let Ok(tx) = conn.transaction().await else {
+        return;
+    };
+    let fingerprint = format!("onnx:{}:{}", decision.service_id, decision.diagnosis_label);
+    let now_iso = decision.created_at.clone();
+    let sev_db = if decision.severity == "CRITICAL" {
+        "CRITICAL"
+    } else {
+        "WARNING"
+    };
+    let title = format!(
+        "{}: {}",
+        decision.service_name,
+        match decision.diagnosis_label.as_str() {
+            "elevated_latency" => "Latencia p95 crítica",
+            "http_5xx" => "Errores HTTP 5xx críticos",
+            "resource_saturation" => "Saturación de recursos",
+            "dependency_unavailable" => "Servicio o dependencia caída",
+            "db_pool_exhaustion" => "Pool de base de datos agotado",
+            "grpc_cascade_failure" => "Cascada de fallos gRPC",
+            "traffic_anomaly_abuse" => "Tráfico anómalo detectado",
+            _ => "Anomalía crítica detectada",
+        }
+    );
+
+    let existing = tx
+        .query_opt(
+            "SELECT id, correlation_id FROM aiops.ops_incidents WHERE fingerprint = $1 AND status NOT IN ('RESUELTO', 'FALLIDO') FOR UPDATE",
+            &[&fingerprint],
+        )
+        .await
+        .ok()
+        .flatten();
+
+    let (incident_id, correlation_id) = if let Some(row) = existing {
+        let id: Uuid = row.get("id");
+        let corr: Uuid = row.get("correlation_id");
+        let _ = tx
+            .execute(
+                "UPDATE aiops.ops_incidents SET severity = $2, evidence_summary = $3, last_observed_at = $4::text::timestamptz WHERE id = $1",
+                &[&id, &sev_db, &decision.summary, &now_iso],
+            )
+            .await;
+        (id, corr)
+    } else {
+        let id = Uuid::new_v4();
+        let corr = Uuid::new_v4();
+        if tx
+            .execute(
+                "INSERT INTO aiops.ops_incidents (id, fingerprint, correlation_id, service_id, severity, status, title, evidence_summary, first_observed_at, last_observed_at) VALUES ($1, $2, $3, $4, $5, 'DETECTADO', $6, $7, $8::text::timestamptz, $8::text::timestamptz)",
+                &[
+                    &id,
+                    &fingerprint,
+                    &corr,
+                    &decision.service_id,
+                    &sev_db,
+                    &title,
+                    &decision.summary,
+                    &now_iso,
+                ],
+            )
+            .await
+            .is_err()
+        {
+            return;
+        }
+        (id, corr)
+    };
+
+    let event_id = Uuid::new_v4();
+    let inserted = tx
+        .query_one(
+            "INSERT INTO aiops.ops_incident_events (id, incident_id, correlation_id, event_type, summary, occurred_at) VALUES ($1, $2, $3, 'DIAGNOSIS', $4, $5::text::timestamptz) RETURNING to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at",
+            &[&event_id, &incident_id, &correlation_id, &decision.summary, &now_iso],
+        )
+        .await;
+    let Ok(event_row) = inserted else {
+        return;
+    };
+    let at: String = event_row.get("at");
+    if tx.commit().await.is_err() {
+        return;
+    }
+
+    if let Some(sender) = &state.events {
+        let _ = sender.send(IncidentStatusEvent::new(
+            incident_id,
+            correlation_id,
+            IncidentStatus::Detectado,
+            at,
+        ));
+    }
+}
+
 async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOnnxInference]) {
     let now = Utc::now();
     let now_iso = now.to_rfc3339();
+    let thresholds = load_active_thresholds(state).await;
+
     for svc in services {
         let is_fault = svc.diagnosis.label != "healthy";
         let high_risk = svc.incident_in_next_60s && svc.incident_probability_60s >= 0.65;
-        if !is_fault && !high_risk {
+        let latency_breach = svc
+            .http_p95_ms
+            .is_some_and(|ms| ms > thresholds.latency_p95_ms_threshold);
+        let http5xx_breach = svc
+            .http5xx_rate
+            .is_some_and(|rate| rate >= thresholds.http5xx_rate_threshold);
+        let cpu_breach = svc
+            .cpu_ratio
+            .is_some_and(|r| r >= thresholds.cpu_usage_threshold);
+        let ram_breach = svc
+            .ram_ratio
+            .is_some_and(|r| r >= thresholds.memory_usage_threshold);
+        let down_breach = svc.node_state == ObservationState::Down;
+
+        if !is_fault
+            && !high_risk
+            && !latency_breach
+            && !http5xx_breach
+            && !cpu_breach
+            && !ram_breach
+            && !down_breach
+        {
             continue;
         }
 
-        let is_critical = matches!(
-            svc.diagnosis.label.as_str(),
-            "http_5xx" | "resource_saturation" | "dependency_unavailable"
-        );
-        let effective_label = if is_fault {
+        let effective_label = if down_breach {
+            "dependency_unavailable".to_owned()
+        } else if http5xx_breach {
+            "http_5xx".to_owned()
+        } else if latency_breach {
+            "elevated_latency".to_owned()
+        } else if cpu_breach || ram_breach {
+            "resource_saturation".to_owned()
+        } else if is_fault {
             svc.diagnosis.label.clone()
         } else {
             "predictive_warning_60s".to_owned()
         };
+
+        let is_critical = matches!(
+            effective_label.as_str(),
+            "http_5xx"
+                | "resource_saturation"
+                | "dependency_unavailable"
+                | "db_pool_exhaustion"
+                | "grpc_cascade_failure"
+                | "traffic_anomaly_abuse"
+        ) || latency_breach
+            || http5xx_breach
+            || cpu_breach
+            || ram_breach
+            || down_breach;
 
         let recently_recorded = {
             let guard = state.inner.read();
@@ -944,7 +1325,94 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
             continue;
         }
 
-        let decision = if is_critical {
+        let decision = if effective_label == "dependency_unavailable" {
+            let recovery_note = trigger_local_service_recovery(&svc.service_id)
+                .unwrap_or_else(|| "Orden de arranque automático enviada.".to_owned());
+            let completed_iso = Utc::now().to_rfc3339();
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: svc.service_id.clone(),
+                service_name: svc.service_name.clone(),
+                diagnosis_label: effective_label,
+                confidence: svc.diagnosis.confidence,
+                incident_probability_60s: svc.incident_probability_60s,
+                severity: "CRITICAL".to_owned(),
+                mode: "auto_mitigated".to_owned(),
+                source: "MODEL".to_owned(),
+                justification:
+                    "Servicio caído levantado automáticamente sin requerir aprobación humana."
+                        .to_owned(),
+                proposed_action: "Levantar servicio automáticamente".to_owned(),
+                status: "auto_executed".to_owned(),
+                summary: format!(
+                    "{} detectado fuera de línea y levantado automáticamente. {recovery_note}",
+                    svc.service_name
+                ),
+                decided_by: Some("Recuperación automática".to_owned()),
+                created_at: now_iso.clone(),
+                updated_at: completed_iso,
+            }
+        } else if is_critical {
+            let (proposed_action, summary) = match effective_label.as_str() {
+                "elevated_latency" => {
+                    let measured = svc.http_p95_ms.unwrap_or(0.0);
+                    (
+                        "Reiniciar servicio o aliviar carga".to_owned(),
+                        format!(
+                            "{} tiene latencia p95 crítica de {:.0} ms (umbral < {:.0} ms). Acción sugerida: aprobar recuperación en Incidentes o reiniciar {}.",
+                            svc.service_name,
+                            measured,
+                            thresholds.latency_p95_ms_threshold,
+                            svc.service_name,
+                        ),
+                    )
+                }
+                "http_5xx" => {
+                    let measured = svc.http5xx_rate.unwrap_or(0.0) * 100.0;
+                    (
+                        "Reiniciar servicio y verificar errores 5xx".to_owned(),
+                        format!(
+                            "{} registra errores HTTP 5xx de {:.1}% (umbral < {:.1}%). Acción sugerida: aprobar recuperación en Incidentes.",
+                            svc.service_name,
+                            measured,
+                            thresholds.http5xx_rate_threshold * 100.0,
+                        ),
+                    )
+                }
+                "db_pool_exhaustion" => (
+                    "Ampliar pool HikariCP o reiniciar conexiones".to_owned(),
+                    format!(
+                        "{} muestra agotamiento del pool de conexiones hacia PostgreSQL. Acción sugerida: aprobar reinicio de pool o ampliar capacidad.",
+                        svc.service_name,
+                    ),
+                ),
+                "grpc_cascade_failure" => (
+                    "Verificar Productos gRPC y reiniciar servicio afectado".to_owned(),
+                    format!(
+                        "{} presenta degradación en cascada sobre llamadas gRPC. Acción sugerida: validar servicio origen y aprobar reinicio controlado.",
+                        svc.service_name,
+                    ),
+                ),
+                "traffic_anomaly_abuse" => (
+                    "Mitigar ráfaga anómala en gateway y revisar CrowdSec".to_owned(),
+                    format!(
+                        "{} recibe una ráfaga anómala de tráfico con errores elevados. Acción sugerida: aplicar limitación de tráfico y auditar origen.",
+                        svc.service_name,
+                    ),
+                ),
+                _ => {
+                    let cpu_pct = svc.cpu_ratio.unwrap_or(0.0) * 100.0;
+                    let ram_pct = svc.ram_ratio.unwrap_or(0.0) * 100.0;
+                    (
+                        "Liberar carga o reiniciar servicio".to_owned(),
+                        format!(
+                            "{} supera el umbral de recursos (CPU {:.0}%, RAM {:.0}%). Acción sugerida: aprobar reinicio controlado en Incidentes.",
+                            svc.service_name, cpu_pct, ram_pct,
+                        ),
+                    )
+                }
+            };
+
             OnnxDecisionItem {
                 id: Uuid::new_v4().to_string(),
                 service_id: svc.service_id.clone(),
@@ -954,19 +1422,18 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                 incident_probability_60s: svc.incident_probability_60s,
                 severity: "CRITICAL".to_owned(),
                 mode: "human_approval".to_owned(),
-                proposed_action: "Reiniciar servicio y validar salud".to_owned(),
+                source: "MODEL".to_owned(),
+                justification: "Detectado por modelo IA al cruzar el umbral operativo configurado; requiere confirmación humana.".to_owned(),
+                proposed_action,
                 status: "pending_approval".to_owned(),
-                summary: format!(
-                    "Incidente crítico detectado por modelo ONNX en {} ({}% de confianza). Esperando confirmación humana.",
-                    svc.service_name,
-                    (svc.diagnosis.confidence * 100.0).round()
-                ),
+                summary,
                 decided_by: None,
                 created_at: now_iso.clone(),
                 updated_at: now_iso.clone(),
             }
         } else {
             let probe_note = run_safe_service_probe(&state.http_client, &svc.service_id).await;
+            let completed_iso = Utc::now().to_rfc3339();
             OnnxDecisionItem {
                 id: Uuid::new_v4().to_string(),
                 service_id: svc.service_id.clone(),
@@ -976,14 +1443,147 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                 incident_probability_60s: svc.incident_probability_60s,
                 severity: "WARNING".to_owned(),
                 mode: "auto_mitigated".to_owned(),
-                proposed_action: "Sonda preventiva y verificación de salud".to_owned(),
+                source: "MODEL".to_owned(),
+                justification: "Detectado por modelo IA como anomalía leve; mitigación preventiva automática sin interrupción.".to_owned(),
+                proposed_action: "Verificación preventiva de salud".to_owned(),
                 status: "auto_executed".to_owned(),
                 summary: format!(
                     "Anomalía no crítica atendida automáticamente por modelo ONNX. {probe_note}"
                 ),
                 decided_by: Some("Modelo ONNX".to_owned()),
                 created_at: now_iso.clone(),
+                updated_at: completed_iso,
+            }
+        };
+
+        if decision.severity == "CRITICAL" {
+            record_onnx_notification(state, &decision).await;
+        }
+
+        let mut guard = state.inner.write();
+        guard.decisions.insert(0, decision);
+        guard.decisions.truncate(20);
+        state.persist(&guard);
+    }
+}
+
+async fn process_rule_fallback_decisions(state: &TrainingHttpState) {
+    let Ok(snapshot) = state.telemetry.latest_snapshot() else {
+        return;
+    };
+    let now = Utc::now();
+    let now_iso = now.to_rfc3339();
+    for node in snapshot.topology.nodes {
+        if node.id == "aiops-app" || node.is_database() {
+            continue;
+        }
+        let (is_critical, label, reason) = if node.state == ObservationState::Down {
+            (
+                true,
+                "dependency_unavailable",
+                "Regla determinista: servicio sin respuesta (DOWN).",
+            )
+        } else if node.http5xx_rate.unwrap_or(0.0) >= 0.05 {
+            (
+                true,
+                "http_5xx",
+                "Regla determinista: tasa de errores HTTP 5xx >= 5%.",
+            )
+        } else if node.http_p95_milliseconds.unwrap_or(0.0) >= 400.0 {
+            (
+                false,
+                "elevated_latency",
+                "Regla determinista: latencia p95 >= 400 ms.",
+            )
+        } else {
+            continue;
+        };
+
+        let recently_recorded = {
+            let guard = state.inner.read();
+            guard.decisions.iter().any(|item| {
+                item.service_id == node.id
+                    && (item.status == "pending_approval"
+                        || chrono::DateTime::parse_from_rfc3339(&item.created_at)
+                            .ok()
+                            .is_some_and(|dt| (now - dt.with_timezone(&Utc)).num_seconds() < 90))
+            })
+        };
+        if recently_recorded {
+            continue;
+        }
+
+        let decision = if label == "dependency_unavailable" {
+            let recovery_note = trigger_local_service_recovery(&node.id)
+                .unwrap_or_else(|| "Orden de arranque automático enviada.".to_owned());
+            let completed_iso = Utc::now().to_rfc3339();
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: node.id.clone(),
+                service_name: node.name.clone(),
+                diagnosis_label: label.to_owned(),
+                confidence: 1.0,
+                incident_probability_60s: 1.0,
+                severity: "CRITICAL".to_owned(),
+                mode: "auto_mitigated".to_owned(),
+                source: "RULES".to_owned(),
+                justification: format!(
+                    "{reason} Servicio levantado automáticamente sin aprobación humana."
+                ),
+                proposed_action: "Levantar servicio automáticamente".to_owned(),
+                status: "auto_executed".to_owned(),
+                summary: format!(
+                    "{} detectado fuera de línea por reglas y levantado automáticamente. {recovery_note}",
+                    node.name
+                ),
+                decided_by: Some("Motor de reglas".to_owned()),
+                created_at: now_iso.clone(),
+                updated_at: completed_iso,
+            }
+        } else if is_critical {
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: node.id.clone(),
+                service_name: node.name.clone(),
+                diagnosis_label: label.to_owned(),
+                confidence: 1.0,
+                incident_probability_60s: 1.0,
+                severity: "CRITICAL".to_owned(),
+                mode: "human_approval".to_owned(),
+                source: "RULES".to_owned(),
+                justification: format!(
+                    "{reason} Respaldo determinista cuando el modelo IA no cubre el evento."
+                ),
+                proposed_action: "Reiniciar servicio y verificar errores 5xx".to_owned(),
+                status: "pending_approval".to_owned(),
+                summary: format!(
+                    "Incidente crítico detectado por reglas en {}. Esperando confirmación humana.",
+                    node.name
+                ),
+                decided_by: None,
+                created_at: now_iso.clone(),
                 updated_at: now_iso.clone(),
+            }
+        } else {
+            let probe_note = run_safe_service_probe(&state.http_client, &node.id).await;
+            let completed_iso = Utc::now().to_rfc3339();
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: node.id.clone(),
+                service_name: node.name.clone(),
+                diagnosis_label: label.to_owned(),
+                confidence: 1.0,
+                incident_probability_60s: 0.5,
+                severity: "WARNING".to_owned(),
+                mode: "auto_mitigated".to_owned(),
+                source: "RULES".to_owned(),
+                justification: reason.to_owned(),
+                proposed_action: "Verificación preventiva de salud".to_owned(),
+                status: "auto_executed".to_owned(),
+                summary: format!("Anomalía leve atendida automáticamente por reglas. {probe_note}"),
+                decided_by: Some("Motor de reglas".to_owned()),
+                created_at: now_iso.clone(),
+                updated_at: completed_iso,
             }
         };
 
@@ -994,10 +1594,53 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
     }
 }
 
+fn trigger_local_service_recovery(service_id: &str) -> Option<String> {
+    let cli_service = match service_id {
+        "microservices-auth" => "auth",
+        "microservices-products" => "products",
+        "microservices-orders" => "orders",
+        _ => return None,
+    };
+    let dev_tools = PathBuf::from("tools/target/release/dev-tools.exe");
+    if !dev_tools.is_file() {
+        return None;
+    }
+    let spawned = std::process::Command::new(&dev_tools)
+        .args(["microservices", "start", cli_service])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(_) => Some(format!(
+            "Recuperación lanzada para {cli_service} (arranque en segundo plano)."
+        )),
+        Err(_) => None,
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DecisionActorRequest {
+    #[serde(default)]
+    actor_name: Option<String>,
+}
+
+fn resolve_actor_display_name(
+    payload: Option<Json<DecisionActorRequest>>,
+    fallback_username: &str,
+) -> String {
+    payload
+        .and_then(|Json(body)| body.actor_name)
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| fallback_username.to_owned())
+}
+
 async fn approve_onnx_decision(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
     AxumPath(decision_id): AxumPath<String>,
+    payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
     if actor.role != AioPsRole::Admin {
         return (
@@ -1008,15 +1651,19 @@ async fn approve_onnx_decision(
         )
             .into_response();
     }
-    let service_id = {
+    let actor_display_name = resolve_actor_display_name(payload, &actor.username);
+    let (service_id, diagnosis_label) = {
         let guard = state.inner.read();
-        guard
+        match guard
             .decisions
             .iter()
             .find(|d| d.id == decision_id && d.status == "pending_approval")
-            .map(|d| d.service_id.clone())
+        {
+            Some(d) => (Some(d.service_id.clone()), Some(d.diagnosis_label.clone())),
+            None => (None, None),
+        }
     };
-    let Some(service_id) = service_id else {
+    let (Some(service_id), Some(diagnosis_label)) = (service_id, diagnosis_label) else {
         return (
             StatusCode::NOT_FOUND,
             Json(ErrorBody {
@@ -1026,7 +1673,24 @@ async fn approve_onnx_decision(
             .into_response();
     };
 
-    let probe_note = run_safe_service_probe(&state.http_client, &service_id).await;
+    let mut probe_note = run_safe_service_probe(&state.http_client, &service_id).await;
+    if diagnosis_label == "traffic_anomaly_abuse" {
+        probe_note = format!(
+            "{probe_note} Mitigación de ráfaga registrada para revisión en gateway y CrowdSec."
+        );
+    } else if (probe_note.contains("sin respuesta")
+        || matches!(
+            diagnosis_label.as_str(),
+            "elevated_latency"
+                | "http_5xx"
+                | "resource_saturation"
+                | "db_pool_exhaustion"
+                | "grpc_cascade_failure"
+        ))
+        && let Some(recovery_msg) = trigger_local_service_recovery(&service_id)
+    {
+        probe_note = format!("{probe_note} {recovery_msg}");
+    }
     let now_iso = Utc::now().to_rfc3339();
     let updated = {
         let mut guard = state.inner.write();
@@ -1036,11 +1700,10 @@ async fn approve_onnx_decision(
             .find(|d| d.id == decision_id)
             .expect("decision verified above");
         item.status = "approved_executed".to_owned();
-        item.decided_by = Some(actor.username.clone());
+        item.decided_by = Some(actor_display_name.clone());
         item.updated_at = now_iso;
         item.summary = format!(
-            "Acción crítica aprobada por {} y ejecutada de forma segura. {probe_note}",
-            actor.username
+            "Acción crítica aprobada por {actor_display_name} y ejecutada de forma segura. {probe_note}"
         );
         let cloned = item.clone();
         state.persist(&guard);
@@ -1053,6 +1716,7 @@ async fn reject_onnx_decision(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
     AxumPath(decision_id): AxumPath<String>,
+    payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
     if actor.role != AioPsRole::Admin {
         return (
@@ -1063,6 +1727,7 @@ async fn reject_onnx_decision(
         )
             .into_response();
     }
+    let actor_display_name = resolve_actor_display_name(payload, &actor.username);
     let now_iso = Utc::now().to_rfc3339();
     let updated = {
         let mut guard = state.inner.write();
@@ -1080,11 +1745,10 @@ async fn reject_onnx_decision(
                 .into_response();
         };
         item.status = "rejected".to_owned();
-        item.decided_by = Some(actor.username.clone());
+        item.decided_by = Some(actor_display_name.clone());
         item.updated_at = now_iso;
         item.summary = format!(
-            "Acción crítica rechazada por {}. No se ejecutó ninguna intervención.",
-            actor.username
+            "Acción crítica rechazada por {actor_display_name}. No se ejecutó ninguna intervención."
         );
         let cloned = item.clone();
         state.persist(&guard);
@@ -1097,7 +1761,10 @@ async fn get_training_state(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> impl IntoResponse {
-    sync_from_google_drive_if_configured(&state).await;
+    let bg_state = state.clone();
+    tokio::spawn(async move {
+        sync_from_google_drive_if_configured(&bg_state).await;
+    });
     let guard = state.inner.read();
     let is_admin = actor.role == AioPsRole::Admin;
     let response = TrainingStateResponse {
@@ -1113,13 +1780,163 @@ async fn get_training_state(
         drive_file_name: guard.integrations.drive_file_name.clone(),
         last_drive_upload: guard.last_drive_upload.clone(),
         onnx_ready: onnx_artifacts_ready(&guard.active_artifacts),
+        manifest: state.read_manifest(),
+        real_samples_collected: state.real_samples_count(),
+        real_capture_schedule: "Captura automática cada 60 s con fusión al reentrenar".to_owned(),
         base_datasets: base_dataset_catalog(),
         scenarios: scenario_presets(),
         active_run: guard.active_run.clone(),
         active_artifacts: guard.active_artifacts.clone(),
         last_generated_dataset: guard.last_generated_dataset.clone(),
+        retraining_schedule: guard.retraining_schedule.clone(),
     };
     (StatusCode::OK, Json(response))
+}
+
+async fn update_retraining_schedule(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+    Json(body): Json<UpdateRetrainingScheduleRequest>,
+) -> Response {
+    if actor.role != AioPsRole::Admin {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo un administrador puede configurar la programación automática."
+                    .to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let frequency = match body.frequency.as_str() {
+        "every_12h" | "daily" | "weekly" => body.frequency,
+        _ => "daily".to_owned(),
+    };
+    let dataset_mode = match body.dataset_mode.as_str() {
+        "hybrid" | "observed_only" => body.dataset_mode,
+        _ => "hybrid".to_owned(),
+    };
+    let hour = body.hour.min(23);
+    let min_new_samples = body.min_new_samples.clamp(50, 50_000);
+
+    let updated = {
+        let mut guard = state.inner.write();
+        guard.retraining_schedule.enabled = body.enabled;
+        guard.retraining_schedule.frequency = frequency;
+        guard.retraining_schedule.hour = hour;
+        guard.retraining_schedule.min_new_samples = min_new_samples;
+        guard.retraining_schedule.dataset_mode = dataset_mode;
+        let cloned = guard.retraining_schedule.clone();
+        state.persist(&guard);
+        cloned
+    };
+    (StatusCode::OK, Json(updated)).into_response()
+}
+
+async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
+    let (schedule, integrations) = {
+        let guard = state.inner.read();
+        (
+            guard.retraining_schedule.clone(),
+            guard.integrations.clone(),
+        )
+    };
+    if !schedule.enabled {
+        return;
+    }
+
+    let now = Utc::now();
+    let local_hour = chrono::Local::now()
+        .format("%H")
+        .to_string()
+        .parse::<u8>()
+        .unwrap_or(0);
+    let min_interval_hours: i64 = match schedule.frequency.as_str() {
+        "every_12h" => 12,
+        "weekly" => 168,
+        _ => 24,
+    };
+
+    if let Some(last_iso) = schedule.last_triggered_at.as_deref()
+        && let Ok(last_dt) = chrono::DateTime::parse_from_rfc3339(last_iso)
+        && (now - last_dt.with_timezone(&Utc)).num_hours() < min_interval_hours
+    {
+        return;
+    }
+
+    if schedule.frequency != "every_12h" && local_hour != schedule.hour {
+        return;
+    }
+
+    let current_samples = state.real_samples_count();
+    let new_samples = current_samples.saturating_sub(schedule.last_sample_count);
+    if new_samples < schedule.min_new_samples {
+        return;
+    }
+
+    let csv_bytes = if schedule.dataset_mode == "observed_only" {
+        let path = state.artifacts_dir.join("real_telemetry_buffer.csv");
+        match fs::read(&path) {
+            Ok(bytes) if !bytes.is_empty() => bytes,
+            _ => return,
+        }
+    } else {
+        let latest_path = state.artifacts_dir.join("latest_dataset.csv");
+        let real_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
+        let base = fs::read_to_string(&latest_path).unwrap_or_default();
+        let observed = fs::read_to_string(&real_path).unwrap_or_default();
+        if base.is_empty() && observed.is_empty() {
+            return;
+        }
+        let mut combined = String::new();
+        if !base.is_empty() {
+            combined.push_str(&base);
+            if !combined.ends_with('\n') {
+                combined.push('\n');
+            }
+            for line in observed.lines().skip(1) {
+                if !line.trim().is_empty() {
+                    combined.push_str(line);
+                    combined.push('\n');
+                }
+            }
+        } else {
+            combined.push_str(&observed);
+        }
+        combined.into_bytes()
+    };
+
+    let _ = fs::write(
+        state.artifacts_dir.join("scheduled_dataset.csv"),
+        &csv_bytes,
+    );
+    let drive_res = if integrations.drive_configured() {
+        Some(upload_csv_to_google_drive(&state.http_client, &integrations, &csv_bytes).await)
+    } else {
+        None
+    };
+
+    let status_msg = match &drive_res {
+        Some(res) if res.status == "uploaded" => format!(
+            "Dataset actualizado con {new_samples} muestras nuevas y subido a Google Drive."
+        ),
+        Some(res) => format!(
+            "Dataset generado ({new_samples} muestras nuevas); Drive: {}",
+            res.error.as_deref().unwrap_or("omitido")
+        ),
+        None => {
+            format!("Dataset programado generado localmente con {new_samples} muestras nuevas.")
+        }
+    };
+
+    let mut guard = state.inner.write();
+    guard.retraining_schedule.last_triggered_at = Some(now.to_rfc3339());
+    guard.retraining_schedule.last_sample_count = current_samples;
+    guard.retraining_schedule.last_status = Some(status_msg);
+    if let Some(res) = drive_res {
+        guard.last_drive_upload = Some(res);
+    }
+    state.persist(&guard);
 }
 
 async fn find_drive_file_id(
@@ -1816,6 +2633,9 @@ async fn generate_dataset_csv(
         "http_5xx",
         "resource_saturation",
         "dependency_unavailable",
+        "db_pool_exhaustion",
+        "grpc_cascade_failure",
+        "traffic_anomaly_abuse",
     ];
 
     for i in 0..row_count {
@@ -1838,6 +2658,9 @@ async fn generate_dataset_csv(
             "http_5xx" => Some("http_5xx"),
             "resource_saturation" => Some("resource_saturation"),
             "dependency_cascade" => Some("dependency_unavailable"),
+            "db_pool_exhaustion" => Some("db_pool_exhaustion"),
+            "grpc_cascade_failure" => Some("grpc_cascade_failure"),
+            "traffic_anomaly_abuse" => Some("traffic_anomaly_abuse"),
             _ => {
                 if i < baseline_end_idx {
                     None
@@ -1899,6 +2722,21 @@ async fn generate_dataset_csv(
                     p50 += rng.range(140.0, 380.0) * ramp;
                     hikari = (hikari + 0.50 * ramp).min(0.99);
                 }
+                "db_pool_exhaustion" => {
+                    hikari = (hikari + rng.range(0.62, 0.78) * ramp).min(0.99);
+                    p50 += rng.range(120.0, 290.0) * ramp;
+                    err = (err + rng.range(0.03, 0.14) * ramp).min(0.35);
+                }
+                "grpc_cascade_failure" => {
+                    dep_fail = (dep_fail + rng.range(0.55, 0.96) * ramp).min(0.99);
+                    p50 += rng.range(180.0, 440.0) * ramp;
+                    err = (err + rng.range(0.16, 0.48) * ramp).min(0.90);
+                }
+                "traffic_anomaly_abuse" => {
+                    rps *= 1.0 + rng.range(4.0, 8.5) * ramp;
+                    err = (err + rng.range(0.20, 0.56) * ramp).min(0.95);
+                    cpu = (cpu + rng.range(0.14, 0.30) * ramp).min(0.92);
+                }
                 _ => {}
             }
         }
@@ -1929,6 +2767,16 @@ async fn generate_dataset_csv(
         baseline_end_utc,
         generated_at: now.to_rfc3339(),
     };
+
+    let real_buffer_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
+    if let Ok(real_buf) = fs::read_to_string(&real_buffer_path) {
+        for line in real_buf.lines().skip(1) {
+            if !line.trim().is_empty() {
+                csv.push_str(line);
+                csv.push('\n');
+            }
+        }
+    }
 
     let latest_csv_path = state.artifacts_dir.join("latest_dataset.csv");
     let _ = fs::write(&latest_csv_path, csv.as_bytes());

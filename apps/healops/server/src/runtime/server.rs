@@ -232,7 +232,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|_| "Failed to seed microservices-lab encrypted secrets")?;
 
-    let training_state = super::training::TrainingHttpState::new(telemetry_source.clone());
+    let (events, _) = tokio::sync::broadcast::channel(256);
+    let training_state = super::training::TrainingHttpState::new(telemetry_source.clone())
+        .with_runtime_deps(
+            pool.clone(),
+            applications_repository.clone(),
+            events.clone(),
+        );
     let _onnx_monitor_task = super::training::spawn_onnx_monitor(training_state.clone());
 
     let _rule_diagnosis_task = super::hybrid_diagnosis::spawn(
@@ -247,7 +253,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ticket_grants.clone(),
         RandomTicketTokens,
     ));
-    let (events, _) = tokio::sync::broadcast::channel(256);
     let publisher = BroadcastIncidentEventPublisher::new(events.clone());
     let monitor = Arc::new(IncidentMonitor::new(
         PostgresIncidentObservationStore::new(pool.clone()),

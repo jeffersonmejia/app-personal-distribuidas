@@ -63,7 +63,7 @@ export function IosSelect<T extends string = string>({
         onClick={() => { if (!disabled) setOpen((current) => !current) }}
       >
         {selected?.leading ? (
-          <span className="ios-select-leading" aria-hidden="true">{selected.leading}</span>
+          <span className="ios-select-leading">{selected.leading}</span>
         ) : (
           icon && <SfIcon name={icon} size={14} className="navbar-app-icon" />
         )}
@@ -92,7 +92,7 @@ export function IosSelect<T extends string = string>({
                     {isSelected && <SfIcon name="checkmark" size={14} />}
                   </span>
                   {opt.leading && (
-                    <span className="ios-select-leading" aria-hidden="true">{opt.leading}</span>
+                    <span className="ios-select-leading">{opt.leading}</span>
                   )}
                   <span className="ios-app-menu-copy">
                     <strong>{opt.label}</strong>
