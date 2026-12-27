@@ -2226,17 +2226,11 @@ async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) ->
             .into_response();
     }
     let scopes = "openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory,https://www.googleapis.com/auth/drive.file";
+    let auth_script = format!(
+        "export PATH=$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH; export BROWSER=true; exec gcloud auth application-default login --scopes='{scopes}'"
+    );
     let child = tokio::process::Command::new("wsl.exe")
-        .args([
-            "-d",
-            "Ubuntu",
-            "--",
-            "bash",
-            "-lc",
-            "export PATH=\"$HOME/.local/bin:$HOME/google-cloud-sdk/bin:$PATH\"; export BROWSER=true; exec gcloud auth application-default login \"$@\"",
-            "_",
-            &format!("--scopes={scopes}"),
-        ])
+        .args(["-d", "Ubuntu", "--", "bash", "-lc", &auth_script])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
