@@ -140,24 +140,31 @@ export function GlassErrorCard({
             <span className="glass-error-ref-label">ID</span>
             <code className="glass-error-ref-code">{referenceId}</code>
           </span>
-          <button
-            type="button"
-            className={`glass-error-copy-icon-btn${copied ? ' is-copied' : ''}`}
-            aria-label={copied ? 'Identificador copiado' : 'Copiar identificador'}
-            title={copied ? 'Copiado' : 'Copiar identificador'}
-            onClick={() => void handleCopyRef()}
-          >
-            <SfIcon name={copied ? 'checkmark' : 'copy'} size={14} />
-          </button>
-        </div>
-        {(onAction || secondaryAction) && (
-          <div className="glass-error-actions">
+          <span className="glass-error-ref-actions">
+            <button
+              type="button"
+              className={`glass-error-copy-icon-btn${copied ? ' is-copied' : ''}`}
+              aria-label={copied ? 'Identificador copiado' : 'Copiar identificador'}
+              title={copied ? 'Copiado' : 'Copiar identificador'}
+              onClick={() => void handleCopyRef()}
+            >
+              <SfIcon name={copied ? 'checkmark' : 'copy'} size={14} />
+            </button>
             {onAction && (
-              <button type="button" className="button button-primary profile-save-btn glass-error-primary-btn" onClick={onAction}>
-                <SfIcon name={actionIcon} size={15} />
-                <span>{resolvedActionLabel}</span>
+              <button
+                type="button"
+                className="glass-error-copy-icon-btn is-retry"
+                aria-label={resolvedActionLabel}
+                title={resolvedActionLabel}
+                onClick={onAction}
+              >
+                <SfIcon name={actionIcon} size={14} />
               </button>
             )}
+          </span>
+        </div>
+        {secondaryAction && (
+          <div className="glass-error-actions">
             {secondaryAction}
           </div>
         )}

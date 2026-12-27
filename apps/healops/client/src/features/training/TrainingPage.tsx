@@ -1,61 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Link } from 'react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { request } from '../../shared/api/client'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
-import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
+import { SfIcon } from '../../shared/ui/SfIcon'
 import { TrainingSkeleton } from '../../shared/ui/Skeleton'
-
-interface TrainingPhaseState {
-  index: number
-  code: string
-  title: string
-  status: 'pending' | 'running' | 'completed' | 'failed' | string
-  summary: string | null
-  updatedAt: string | null
-}
-
-interface TrainingRunState {
-  runId: string
-  datasetName: string
-  hardware: string
-  status: 'running' | 'completed' | 'failed' | string
-  currentPhase: number
-  startedAt: string
-  updatedAt: string
-  metrics: Record<string, number | string | boolean>
-  phases: TrainingPhaseState[]
-}
-
-interface UploadedArtifactInfo {
-  filename: string
-  kind: string
-  sizeBytes: number
-  sha256: string
-  uploadedAt: string
-  source: string
-}
-
-interface GeneratedDatasetSummary {
-  filename: string
-  scenarioId: string
-  scenarioLabel: string
-  rowCount: number
-  services: string[]
-  labelCounts: Record<string, number>
-  baselineEndUtc: string
-  generatedAt: string
-}
-
-interface DriveUploadResult {
-  status: string
-  fileId: string | null
-  fileName: string
-  webViewLink: string | null
-  uploadedAt: string
-  error: string | null
-}
 
 interface ConfusionMatrixData {
   labels: string[]
@@ -68,7 +17,6 @@ interface TrainingManifest {
   hardware?: string
   totalRows?: number
   metrics?: Record<string, number>
-  resultsTable?: Array<Record<string, string | number>>
   confusionMatrix?: ConfusionMatrixData
   predictionConfusionMatrix?: ConfusionMatrixData
 }
@@ -79,135 +27,245 @@ interface RetrainingScheduleConfig {
   hour: number
   minNewSamples: number
   datasetMode: 'hybrid' | 'observed_only' | string
+  executionMode?: 'colab_wsl' | 'drive_only' | string
   lastTriggeredAt: string | null
   lastSampleCount: number
   lastStatus: string | null
 }
 
+interface ColabWslStatus {
+  wslAvailable: boolean
+  ubuntuInstalled: boolean
+  uvInstalled: boolean
+  gcloudInstalled: boolean
+  colabInstalled: boolean
+  adcPresent: boolean
+  adcValid: boolean
+  toolsReady: boolean
+  ready: boolean
+  error?: string | null
+}
+
+interface TrainingPhaseState {
+  index: number
+  code: string
+  title: string
+  status: string
+  summary: string | null
+  updatedAt: string | null
+}
+
+interface TrainingRunState {
+  runId: string
+  status: string
+  currentPhase: number
+  updatedAt?: string | null
+  phases: TrainingPhaseState[]
+}
+
+interface UploadedArtifactRef {
+  uploadedAt?: string | null
+}
+
+interface LiveInferencePayload {
+  modelActive: boolean
+  services: Array<{
+    diagnosis?: { inferenceMicros?: number }
+    predictionInferenceMicros?: number
+  }>
+}
+
+type UsageWindow = '15m' | '1h' | '6h' | '24h' | '7d'
+
+interface ModelUsagePoint {
+  timestamp: string
+  evaluations: number
+  anomalies: number
+}
+
+interface ModelUsageResponse {
+  window: UsageWindow
+  totalEvaluations: number
+  totalAnomalies: number
+  points: ModelUsagePoint[]
+}
+
+const USAGE_WINDOWS: Array<{ id: UsageWindow; label: string }> = [
+  { id: '15m', label: '15m' },
+  { id: '1h', label: '1h' },
+  { id: '6h', label: '6h' },
+  { id: '24h', label: '24h' },
+  { id: '7d', label: '7d' },
+]
+
+function fmtUsageTick(iso: string, window: UsageWindow): string {
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return ''
+  if (window === '7d') {
+    return dt.toLocaleDateString('es-EC', { day: '2-digit', month: 'short' })
+  }
+  const h = dt.getHours()
+  const hour12 = h % 12 === 0 ? 12 : h % 12
+  const mins = String(dt.getMinutes()).padStart(2, '0')
+  const period = h < 12 ? 'AM' : 'PM'
+  return `${hour12}:${mins} ${period}`
+}
+
+function sanitizeRunSummary(raw: string | null | undefined, isFailed: boolean): string | null {
+  if (!raw) return null
+  if (!isFailed) return raw
+  const looksRaw = /error:|usage:|╭|╰|│|\/bin\/|traceback|exception|stderr|no such command/i.test(raw)
+  if (!looksRaw) return raw
+  const lower = raw.toLowerCase()
+  if (lower.includes('command not found')) {
+    return 'No se encontró Colab CLI en Ubuntu WSL. Verifica la configuración.'
+  }
+  if (lower.includes('credential') || lower.includes('unauthenticated') || lower.includes('invalid_grant')) {
+    return 'Tu sesión de Google expiró. Vuelve a autorizar tu cuenta.'
+  }
+  if (lower.includes('quota') || lower.includes('429')) {
+    return 'Google Colab alcanzó el límite temporal de cuota. Inténtalo más tarde.'
+  }
+  return 'No se pudo completar el entrenamiento en Google Colab. Inténtalo nuevamente.'
+}
+
+function fmtInferenceTime(micros: number | null): string {
+  if (micros === null || !Number.isFinite(micros)) return '—'
+  if (micros < 100) return `${micros.toFixed(1)} µs`
+  if (micros < 1000) return `${Math.round(micros)} µs`
+  return `${(micros / 1000).toFixed(2)} ms`
+}
+
+function fmtRelativeTrained(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000))
+  if (diffSec < 60) return `${Math.max(1, diffSec)}s`
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h`
+  const diffDays = Math.floor(diffHr / 24)
+  return `${diffDays}d`
+}
+
 interface TrainingStateResponse {
-  syncToken: string | null
-  syncTokenMasked: string
-  colabNotebookUrl: string
-  publicHealopsUrl: string
-  driveConfigured: boolean
-  driveFileName: string
-  lastDriveUpload: DriveUploadResult | null
   onnxReady: boolean
   manifest: TrainingManifest | null
   realSamplesCollected: number
-  realCaptureSchedule: string
-  activeRun: TrainingRunState | null
-  activeArtifacts: UploadedArtifactInfo[]
-  lastGeneratedDataset: GeneratedDatasetSummary | null
+  activeRun?: TrainingRunState | null
+  activeArtifacts?: UploadedArtifactRef[]
   retrainingSchedule?: RetrainingScheduleConfig
 }
 
-interface GenerateDatasetResponse {
-  summary: GeneratedDatasetSummary
-  csvContent: string
-  driveUpload: DriveUploadResult | null
-}
-
-interface ArtifactUploadResponse {
-  uploaded: UploadedArtifactInfo[]
-  onnxReady: boolean
-}
-
-type SetupStep = 1 | 2 | 3 | 4 | 5
-
-const AUTO_SCENARIO_ID = 'mixed_full'
-const AUTO_ROW_COUNT = 25000
-
-const DEFAULT_PHASES: TrainingPhaseState[] = [
-  { index: 1, code: 'business_understanding', title: 'Objetivo', status: 'pending', summary: null, updatedAt: null },
-  { index: 2, code: 'data_understanding', title: 'Telemetría y RCAEval', status: 'pending', summary: null, updatedAt: null },
-  { index: 3, code: 'data_preparation', title: 'Ventanas temporales', status: 'pending', summary: null, updatedAt: null },
-  { index: 4, code: 'modeling', title: 'Random Forest', status: 'pending', summary: null, updatedAt: null },
-  { index: 5, code: 'evaluation', title: 'Validación F1', status: 'pending', summary: null, updatedAt: null },
-  { index: 6, code: 'deployment', title: 'Exportación ONNX', status: 'pending', summary: null, updatedAt: null },
-]
-
-function dispatchIsland(
-  tone: 'accent' | 'green' | 'amber' | 'red',
-  icon: SfIconName,
-  title: string,
-  detail: string,
-) {
-  window.dispatchEvent(
-    new CustomEvent('healops:island', {
-      detail: { id: `training-${Date.now()}`, tone, icon, title, detail },
-    }),
-  )
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : ''
-      const comma = result.indexOf(',')
-      resolve(comma >= 0 ? result.slice(comma + 1) : result)
-    }
-    reader.onerror = () => reject(new Error(`No se pudo leer ${file.name}`))
-    reader.readAsDataURL(file)
-  })
-}
-
-function phaseTone(status: string): 'green' | 'amber' | 'red' | 'gray' {
-  if (status === 'completed') return 'green'
-  if (status === 'running') return 'amber'
-  if (status === 'failed') return 'red'
-  return 'gray'
-}
-
-function numMetric(metrics: Record<string, unknown> | undefined, key: string): number | null {
+function numMetric(metrics: Record<string, number> | undefined, ...keys: string[]): number | null {
   if (!metrics) return null
-  const raw = metrics[key]
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
+  for (const key of keys) {
+    const val = metrics[key]
+    if (typeof val === 'number' && Number.isFinite(val)) return val
+  }
+  return null
 }
 
-function buildConfusionMatrix(manifest: TrainingManifest): {
-  title: string
-  totalEvaluated: number
-  labels: string[]
-  matrix: number[][]
-} | null {
-  if (manifest.confusionMatrix && manifest.confusionMatrix.matrix.length > 0) {
-    const total = manifest.confusionMatrix.matrix.flat().reduce((acc, n) => acc + n, 0)
-    return {
-      title: 'Matriz de confusión',
-      totalEvaluated: total,
-      labels: manifest.confusionMatrix.labels,
-      matrix: manifest.confusionMatrix.matrix,
-    }
+function fmtPct(v: number | null): string {
+  if (v === null) return '—'
+  return `${(v * 100).toFixed(1)}%`
+}
+
+function shortClassLabel(raw: string): string {
+  const key = raw.trim().toLowerCase()
+  const map: Record<string, string> = {
+    healthy: 'Normal',
+    normal: 'Normal',
+    incident: 'Incidente',
+    incidente: 'Incidente',
+    elevated_latency: 'Latencia',
+    http_5xx: 'HTTP 5xx',
+    resource_saturation: 'Recursos',
+    dependency_unavailable: 'Caído',
+    db_pool_exhaustion: 'Pool BD',
+    grpc_cascade_failure: 'gRPC',
+    traffic_anomaly_abuse: 'Tráfico',
   }
-  if (manifest.predictionConfusionMatrix && manifest.predictionConfusionMatrix.matrix.length > 0) {
-    const total = manifest.predictionConfusionMatrix.matrix.flat().reduce((acc, n) => acc + n, 0)
-    return {
-      title: 'Matriz de confusión',
-      totalEvaluated: total,
-      labels: manifest.predictionConfusionMatrix.labels,
-      matrix: manifest.predictionConfusionMatrix.matrix,
-    }
-  }
-  const acc = numMetric(manifest.metrics, 'predictionAccuracy')
-  const prec = numMetric(manifest.metrics, 'predictionPrecision')
-  const rec = numMetric(manifest.metrics, 'predictionRecall60s')
+  return map[key] ?? raw
+}
+
+function deriveBinaryMatrix(
+  acc: number | null,
+  prec: number | null,
+  rec: number | null,
+  totalRows: number | undefined,
+  labels: [string, string],
+): { labels: string[]; matrix: number[][] } | null {
   if (acc === null || prec === null || rec === null || prec <= 0 || rec <= 0) return null
-  const testN = Math.max(100, Math.round((manifest.totalRows ?? 25000) * 0.2))
+  const testN = Math.max(100, Math.round((totalRows ?? 25000) * 0.2))
   const denom = 1 / prec + 1 / rec - 2
   const tp = denom > 1e-4 ? Math.round(((1 - acc) * testN) / denom) : Math.round(testN * 0.15)
   const fp = Math.max(0, Math.round(tp * (1 / prec - 1)))
   const fn = Math.max(0, Math.round(tp * (1 / rec - 1)))
   const tn = Math.max(0, testN - tp - fp - fn)
   return {
-    title: 'Matriz de confusión',
-    totalEvaluated: tn + fp + fn + tp,
-    labels: ['Normal', 'Incidente'],
+    labels,
     matrix: [
       [tn, fp],
       [fn, tp],
     ],
+  }
+}
+
+function resolveConfusionMatrix(
+  manifest: TrainingManifest | null,
+  mode: 'diagnosis' | 'prediction',
+): {
+  title: string
+  totalEvaluated: number
+  labels: string[]
+  matrix: number[][]
+  hasDiagnosis: boolean
+  hasPrediction: boolean
+  activeMode: 'diagnosis' | 'prediction'
+} | null {
+  if (!manifest) return null
+  const predData = (manifest.predictionConfusionMatrix && manifest.predictionConfusionMatrix.matrix.length > 0)
+    ? {
+        labels: manifest.predictionConfusionMatrix.labels.map(shortClassLabel),
+        matrix: manifest.predictionConfusionMatrix.matrix,
+      }
+    : deriveBinaryMatrix(
+        numMetric(manifest.metrics, 'predictionAccuracy'),
+        numMetric(manifest.metrics, 'predictionPrecision'),
+        numMetric(manifest.metrics, 'predictionRecall60s'),
+        manifest.totalRows,
+        ['Normal', 'Incidente'],
+      )
+  const diagData = (manifest.confusionMatrix && manifest.confusionMatrix.matrix.length > 0)
+    ? {
+        labels: manifest.confusionMatrix.labels.map(shortClassLabel),
+        matrix: manifest.confusionMatrix.matrix,
+      }
+    : deriveBinaryMatrix(
+        numMetric(manifest.metrics, 'diagnosisAccuracy'),
+        numMetric(manifest.metrics, 'diagnosisPrecision'),
+        numMetric(manifest.metrics, 'diagnosisRecall'),
+        manifest.totalRows,
+        ['Normal', 'Falla'],
+      )
+  const hasPred = Boolean(predData)
+  const hasDiag = Boolean(diagData)
+  if (!hasPred && !hasDiag) return null
+  const activeMode: 'diagnosis' | 'prediction' =
+    mode === 'diagnosis' ? (hasDiag ? 'diagnosis' : 'prediction') : (hasPred ? 'prediction' : 'diagnosis')
+  const chosen = activeMode === 'diagnosis' ? diagData! : predData!
+  const total = chosen.matrix.flat().reduce((acc, n) => acc + n, 0)
+  return {
+    title: 'Matriz de confusión',
+    totalEvaluated: total,
+    labels: chosen.labels,
+    matrix: chosen.matrix,
+    hasDiagnosis: hasDiag,
+    hasPrediction: hasPred,
+    activeMode,
   }
 }
 
@@ -217,12 +275,167 @@ export function TrainingPage() {
   const [data, setData] = useState<TrainingStateResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [step, setStep] = useState<SetupStep>(1)
-  const [preparing, setPreparing] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [uploading, setUploading] = useState(false)
   const [savingSchedule, setSavingSchedule] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [colabStatus, setColabStatus] = useState<ColabWslStatus | null>(null)
+  const [inferenceTimes, setInferenceTimes] = useState<{ diagnosis: number; prediction: number } | null>(null)
+  const [wizardOpen, setWizardOpen] = useState(false)
+  const [colabBusy, setColabBusy] = useState(false)
+  const [colabAuthStarted, setColabAuthStarted] = useState(false)
+  const [colabAuthUrl, setColabAuthUrl] = useState<string | null>(null)
+  const [popupBlocked, setPopupBlocked] = useState(false)
+  const [installProgress, setInstallProgress] = useState(0)
+  const [installDetail, setInstallDetail] = useState('')
+  const [installLogs, setInstallLogs] = useState<string[]>([])
+  const [scheduleOpen, setScheduleOpen] = useState(false)
+  const [cmMode, setCmMode] = useState<'prediction' | 'diagnosis'>('prediction')
+  const [usageWindow, setUsageWindow] = useState<UsageWindow>('1h')
+  const [usageData, setUsageData] = useState<ModelUsageResponse | null>(null)
+  const [hoveredUsageIdx, setHoveredUsageIdx] = useState<number | null>(null)
+  const schedulePopoverRef = useRef<HTMLDivElement | null>(null)
+  const autoInstallStartedRef = useRef(false)
+
+  useEffect(() => {
+    if (!scheduleOpen) return
+    const onPointerDown = (ev: MouseEvent) => {
+      if (schedulePopoverRef.current && !schedulePopoverRef.current.contains(ev.target as Node)) {
+        setScheduleOpen(false)
+      }
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setScheduleOpen(false)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [scheduleOpen])
+
+  const loadState = useCallback(async (silent = false) => {
+    if (!session) return
+    if (!silent) setLoading(true)
+    try {
+      const res = await request<TrainingStateResponse>('/api/v1/training/state', {
+        token: session.accessToken,
+      })
+      setData(res)
+      setError('')
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'resource'))
+    } finally {
+      if (!silent) setLoading(false)
+    }
+  }, [session])
+
+  const refreshColabStatus = useCallback(async () => {
+    if (!session || !isAdmin) return
+    try {
+      const res = await request<ColabWslStatus>('/api/v1/training/colab-cli/status', {
+        token: session.accessToken,
+      })
+      setColabStatus(res)
+    } catch {
+      // Non-blocking background check
+    }
+  }, [session, isAdmin])
+
+  const refreshInferenceTime = useCallback(async (manifest?: TrainingManifest | null) => {
+    const diagManifestMs = numMetric(
+      manifest?.metrics,
+      'onnxDiagnosisInferenceMsPerSample',
+      'diagnosisInferenceMs',
+      'diagnosisInferenceMsPerSample',
+    )
+    const predManifestMs = numMetric(
+      manifest?.metrics,
+      'onnxPredictionInferenceMsPerSample',
+      'predictionInferenceMs',
+      'predictionInferenceMsPerSample',
+    )
+    const diagManifest = numMetric(manifest?.metrics, 'diagnosisInferenceMicros')
+      ?? (diagManifestMs !== null ? diagManifestMs * 1000 : null)
+    const predManifest = numMetric(manifest?.metrics, 'predictionInferenceMicros')
+      ?? (predManifestMs !== null ? predManifestMs * 1000 : null)
+    if (diagManifest !== null && predManifest !== null) {
+      setInferenceTimes({ diagnosis: diagManifest, prediction: predManifest })
+      return
+    }
+    const cacheKey = `healops.model.inferenceSplit.${manifest?.runId ?? 'active'}`
+    try {
+      const cached = window.localStorage.getItem(cacheKey)
+      if (cached) {
+        const parsed = JSON.parse(cached) as { diagnosis?: number; prediction?: number }
+        if (
+          typeof parsed.diagnosis === 'number' && Number.isFinite(parsed.diagnosis) && parsed.diagnosis > 0 &&
+          typeof parsed.prediction === 'number' && Number.isFinite(parsed.prediction) && parsed.prediction > 0
+        ) {
+          setInferenceTimes({ diagnosis: parsed.diagnosis, prediction: parsed.prediction })
+          return
+        }
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+    if (!session) return
+    try {
+      const res = await request<LiveInferencePayload>('/api/v1/training/model/inference', {
+        token: session.accessToken,
+      })
+      if (res.modelActive && res.services.length > 0) {
+        const diagAvg = Math.round(
+          res.services.reduce((acc, s) => acc + (s.diagnosis?.inferenceMicros ?? 0), 0) / res.services.length,
+        )
+        const predAvg = Math.round(
+          res.services.reduce((acc, s) => acc + (s.predictionInferenceMicros ?? 0), 0) / res.services.length,
+        )
+        const next = { diagnosis: diagAvg, prediction: predAvg }
+        setInferenceTimes(next)
+        try {
+          window.localStorage.setItem(cacheKey, JSON.stringify(next))
+        } catch {
+          // ignore storage restrictions
+        }
+      }
+    } catch {
+      // Non-blocking background metric
+    }
+  }, [session])
+
+  useEffect(() => {
+    void loadState(false)
+    void refreshColabStatus()
+  }, [loadState, refreshColabStatus])
+
+  useEffect(() => {
+    if (!data?.onnxReady) return
+    void refreshInferenceTime(data.manifest)
+  }, [data?.onnxReady, data?.manifest, refreshInferenceTime])
+
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    request<ModelUsageResponse>(`/api/v1/training/model/usage?window=${usageWindow}`, {
+      token: session.accessToken,
+    })
+      .then((res) => {
+        if (active) setUsageData(res)
+      })
+      .catch(() => {
+        // Non-blocking chart fetch
+      })
+    return () => {
+      active = false
+    }
+  }, [session, usageWindow])
+
+  useEffect(() => {
+    if (data?.activeRun?.status !== 'running') return
+    const id = window.setInterval(() => {
+      void loadState(true)
+    }, 3000)
+    return () => window.clearInterval(id)
+  }, [data?.activeRun?.status, loadState])
 
   const saveSchedule = async (patch: Partial<RetrainingScheduleConfig>) => {
     if (!session || !isAdmin || savingSchedule) return
@@ -231,7 +444,8 @@ export function TrainingPage() {
       frequency: 'daily',
       hour: 3,
       minNewSamples: 200,
-      datasetMode: 'hybrid',
+      datasetMode: data?.onnxReady ? 'observed_only' : 'hybrid',
+      executionMode: 'colab_wsl',
       lastTriggeredAt: null,
       lastSampleCount: 0,
       lastStatus: null,
@@ -250,6 +464,7 @@ export function TrainingPage() {
           hour: next.hour,
           minNewSamples: next.minNewSamples,
           datasetMode: next.datasetMode,
+          executionMode: next.executionMode ?? 'colab_wsl',
         },
       })
       setData((prev) => (prev ? { ...prev, retrainingSchedule: saved } : prev))
@@ -271,564 +486,867 @@ export function TrainingPage() {
     }
   }
 
-  const loadState = useCallback(async (silent = false) => {
-    if (!session) return
-    if (!silent) setLoading(true)
+  const runPhasedInstall = useCallback(async () => {
+    if (!session || !isAdmin || colabBusy) return
+    setColabBusy(true)
+    setError('')
+    setInstallLogs([])
+    const steps: Array<{ key: 'uv' | 'colab' | 'gcloud'; name: string; installed: boolean; pct: number }> = [
+      { key: 'uv', name: 'Gestor uv', installed: Boolean(colabStatus?.uvInstalled), pct: 33 },
+      { key: 'colab', name: 'Colab CLI', installed: Boolean(colabStatus?.colabInstalled), pct: 66 },
+      { key: 'gcloud', name: 'Google Cloud CLI', installed: Boolean(colabStatus?.gcloudInstalled), pct: 100 },
+    ]
     try {
-      const res = await request<TrainingStateResponse>('/api/v1/training/state', {
-        token: session.accessToken,
-      })
-      setData(res)
-      if (!silent) {
-        if (res.onnxReady && res.manifest) setStep(5)
-        else if (res.onnxReady) setStep(4)
-        else if (res.activeRun) setStep(3)
-        else if (res.lastGeneratedDataset) setStep(2)
+      setInstallProgress(8)
+      setInstallDetail('Verificando entorno Ubuntu WSL…')
+      setInstallLogs(['Ubuntu WSL verificado'])
+      let latest = colabStatus
+      for (const item of steps) {
+        if (item.installed) {
+          setInstallLogs((prev) => [...prev, `${item.name} ya está instalado`])
+          setInstallProgress(item.pct)
+          continue
+        }
+        setInstallDetail(`Instalando ${item.name} en Ubuntu WSL…`)
+        latest = await request<ColabWslStatus>(`/api/v1/training/colab-cli/setup?component=${item.key}`, {
+          method: 'POST',
+          token: session.accessToken,
+          csrf: csrfToken,
+        })
+        setColabStatus(latest)
+        setInstallProgress(item.pct)
+        setInstallLogs((prev) => [...prev, `${item.name} instalado correctamente`])
       }
-      setError('')
+      setInstallDetail('Dependencias listas')
     } catch (err) {
       setError(getApiErrorMessage(err, 'resource'))
+      setInstallDetail('Instalación detenida por un error')
     } finally {
-      if (!silent) setLoading(false)
+      setColabBusy(false)
     }
-  }, [session])
+  }, [session, isAdmin, colabBusy, colabStatus, csrfToken])
 
   useEffect(() => {
-    void loadState(false)
-  }, [loadState])
+    if (
+      wizardOpen
+      && colabStatus?.ubuntuInstalled
+      && !colabStatus.toolsReady
+      && !colabBusy
+      && !autoInstallStartedRef.current
+    ) {
+      autoInstallStartedRef.current = true
+      void runPhasedInstall()
+    }
+  }, [wizardOpen, colabStatus, colabBusy, runPhasedInstall])
+
+  const runColabAuth = async () => {
+    if (!session || !isAdmin || colabBusy) return
+    setColabBusy(true)
+    setError('')
+    setPopupBlocked(false)
+    const popup = window.open('about:blank', '_blank')
+    if (!popup || popup.closed) {
+      setPopupBlocked(true)
+    }
+    try {
+      const res = await request<{ status: string; authUrl?: string | null }>('/api/v1/training/colab-cli/auth', {
+        method: 'POST',
+        token: session.accessToken,
+        csrf: csrfToken,
+      })
+      setColabAuthStarted(true)
+      if (res.authUrl) {
+        setColabAuthUrl(res.authUrl)
+        if (popup && !popup.closed) {
+          popup.location.href = res.authUrl
+        } else {
+          setPopupBlocked(true)
+        }
+      } else if (popup && !popup.closed) {
+        popup.close()
+      }
+    } catch (err) {
+      if (popup && !popup.closed) popup.close()
+      setError(getApiErrorMessage(err, 'resource'))
+    } finally {
+      setColabBusy(false)
+    }
+  }
 
   useEffect(() => {
-    if (step !== 3 && data?.activeRun?.status !== 'running') return
+    if (!colabAuthStarted || colabStatus?.adcValid) return
     const id = window.setInterval(() => {
-      void loadState(true)
-    }, 6000)
+      void refreshColabStatus()
+    }, 3000)
     return () => window.clearInterval(id)
-  }, [step, data?.activeRun?.status, loadState])
+  }, [colabAuthStarted, colabStatus?.adcValid, refreshColabStatus])
 
-  const runPrepareStep = async () => {
-    if (!session || preparing) return
-    setPreparing(true)
-    setError('')
-    dispatchIsland('accent', 'cpu', 'Preparando datos', '25.000 muestras híbridas')
+  const runColabRevoke = async () => {
+    if (!session || !isAdmin || colabBusy) return
+    setColabBusy(true)
     try {
-      const res = await request<GenerateDatasetResponse>('/api/v1/training/datasets/generate', {
+      const res = await request<ColabWslStatus>('/api/v1/training/colab-cli/revoke', {
         method: 'POST',
         token: session.accessToken,
         csrf: csrfToken,
-        body: {
-          scenarioId: AUTO_SCENARIO_ID,
-          rowCount: AUTO_ROW_COUNT,
-          includeLiveBaseline: true,
+      })
+      setColabStatus(res)
+      setColabAuthStarted(false)
+    } finally {
+      setColabBusy(false)
+    }
+  }
+
+  const triggerColabRun = async () => {
+    if (!session || !isAdmin || colabBusy) return
+    setColabBusy(true)
+    setError('')
+    try {
+      await request('/api/v1/training/colab-cli/run', {
+        method: 'POST',
+        token: session.accessToken,
+        csrf: csrfToken,
+      })
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `colab-run-${Date.now()}`,
+          tone: 'accent',
+          icon: 'cpu',
+          title: 'Entrenamiento iniciado',
+          detail: 'Balanceando, estratificando y entrenando en Colab',
         },
-      })
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              lastGeneratedDataset: res.summary,
-              lastDriveUpload: res.driveUpload ?? prev.lastDriveUpload,
-            }
-          : prev,
-      )
-      const driveUploaded = res.driveUpload?.status === 'uploaded'
-      dispatchIsland(
-        'green',
-        'checkmarkCircle',
-        driveUploaded ? 'Subido a Google Drive' : 'Datos listos',
-        driveUploaded ? res.driveUpload?.fileName ?? 'healops_latest.csv' : 'CSV preparado para Colab',
-      )
-      setStep(2)
+      }))
+      setWizardOpen(false)
+      void loadState(true)
     } catch (err) {
       setError(getApiErrorMessage(err, 'resource'))
-      dispatchIsland('red', 'exclamation', 'Error', 'No se pudo preparar el dataset')
     } finally {
-      setPreparing(false)
+      setColabBusy(false)
     }
   }
 
-  const colabSnippet = data
-    ? [
-        `HEALOPS_URL = "${data.publicHealopsUrl || ''}"`,
-        `HEALOPS_TRAINING_TOKEN = "${data.syncToken ?? data.syncTokenMasked}"`,
-        `USE_GOOGLE_DRIVE_CSV = ${data.driveConfigured ? 'True' : 'False'}`,
-        `DRIVE_CSV_NAME = "${data.driveFileName || 'healops_latest.csv'}"`,
-        'USE_RCAEVAL_BASE = True',
-        'MAX_RCAEVAL_CASES = 18',
-      ].join('\n')
-    : ''
+  if (loading || !data) return <TrainingSkeleton />
 
-  const copySnippet = async () => {
-    try {
-      await navigator.clipboard.writeText(colabSnippet)
-      setCopied(true)
-      dispatchIsland('green', 'checkmarkCircle', 'Clave copiada', 'Pégala en Colab')
-      window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setError('No se pudo copiar al portapapeles.')
-    }
-  }
+  const showInstaller = wizardOpen || (!data.onnxReady && !colabStatus?.ready)
+  const wizardStep: 1 | 2 | 3 = !colabStatus?.toolsReady
+    ? 1
+    : !colabStatus?.adcValid
+      ? 2
+      : 3
 
-  const handleArtifactFiles = async (event: ChangeEvent<HTMLInputElement>) => {
-    const selected = Array.from(event.target.files ?? [])
-    event.target.value = ''
-    if (!session || !isAdmin || selected.length === 0) return
-    setUploading(true)
-    setError('')
-    dispatchIsland('accent', 'cpu', 'Activando modelo', `${selected.length} archivo(s)`)
-    try {
-      const files = await Promise.all(
-        selected.map(async (file) => ({
-          filename: file.name,
-          contentBase64: await fileToBase64(file),
-        })),
-      )
-      await request<ArtifactUploadResponse>('/api/v1/training/artifacts/upload', {
-        method: 'POST',
-        token: session.accessToken,
-        csrf: csrfToken,
-        body: { files },
-      })
-      await loadState(true)
-      dispatchIsland('green', 'checkmarkCircle', 'Modelo activo', 'ONNX cargado correctamente')
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'resource'))
-      dispatchIsland('red', 'exclamation', 'Error de carga', 'Usa archivos .onnx y .json')
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  const phases = data?.activeRun?.phases ?? DEFAULT_PHASES
-
-  if (loading || !data) {
-    return <TrainingSkeleton label="Preparando entrenamiento…" />
-  }
-
-  const stepIcon: SfIconName =
-    step === 1 ? 'waveform' : step === 2 ? 'play' : step === 3 ? 'bolt' : step === 4 ? 'checkmarkCircle' : 'cpu'
-
-  const stepCopy: Record<SetupStep, { title: string; subtitle: string }> = {
-    1: {
-      title: 'Preparar datos',
-      subtitle: 'HealOps genera 25.000 muestras híbridas de tus servicios y las combina con el dataset base RCAEval.',
-    },
-    2: {
-      title: 'Conectar Colab',
-      subtitle: 'Copia esta clave en la primera celda del cuaderno. Colab descargará tu CSV automáticamente.',
-    },
-    3: {
-      title:
-        data.activeRun?.status === 'completed'
-          ? 'Entrenamiento listo'
-          : data.activeRun?.status === 'running'
-            ? 'Entrenando…'
-            : 'Esperando a Colab',
-      subtitle: data.activeRun
-        ? `${data.activeRun.datasetName} (${data.activeRun.hardware})`
-        : 'Ejecuta el cuaderno en Colab para seguir cada fase automáticamente.',
-    },
-    4: {
-      title: data.onnxReady ? 'Modelo activo' : 'Activar modelo',
-      subtitle: data.onnxReady
-        ? 'Detección ONNX continua: acciones preventivas automáticas en anomalías no críticas y confirmación humana obligatoria en incidentes críticos.'
-        : 'Colab sube los archivos automáticamente. Si corres en local, cárgalos aquí.',
-    },
-    5: {
-      title: 'Rendimiento del modelo',
-      subtitle: 'F1-Score y matriz de confusión del modelo ONNX activo.',
-    },
-  }
-
-  const availableSteps: SetupStep[] = data.onnxReady && data.manifest ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]
-
-  return (
-    <section className="setup-stage" aria-label="Configuración de entrenamiento">
-      <div className="setup-card">
-        <nav className="setup-dots" aria-label="Pasos de configuración">
-          {availableSteps.map((idx) => (
-            <button
-              key={idx}
-              type="button"
-              className={`setup-dot${step === idx ? ' is-active' : step > idx ? ' is-done' : ''}`}
-              aria-label={`Paso ${idx}`}
-              aria-current={step === idx ? 'step' : undefined}
-              onClick={() => setStep(idx)}
-            />
-          ))}
-        </nav>
-
-        {error && (
-          <div className="inline-alert inline-alert-error setup-alert" role="alert">
-            <SfIcon name="exclamation" size={16} />
-            <span>{error}</span>
+  if (showInstaller) {
+    return (
+      <section className="setup-stage" aria-label="Asistente de Colab WSL">
+        <div className="setup-card">
+          <div className="setup-dots" aria-label={`Paso ${wizardStep} de 3`}>
+            {[1, 2, 3].map((n) => (
+              <span
+                key={n}
+                className={`setup-dot${wizardStep === n ? ' is-current' : wizardStep > n ? ' is-done' : ''}`}
+              />
+            ))}
           </div>
-        )}
 
-        {step === 5 && data.onnxReady && data.manifest ? (() => {
-          const m = data.manifest.metrics
-          const diagF1 = numMetric(m, 'diagnosisMacroF1')
-          const predF1 = numMetric(m, 'predictionF1')
-          const cm = buildConfusionMatrix(data.manifest)
-          const totalTrained = data.manifest.totalRows ?? 25000
+          {error && <div className="notice notice-error setup-notice">{error}</div>}
 
-          return (
-            <div className="training-perf-step" aria-label="Rendimiento del modelo activo">
-              <div className="training-results-head">
-                <div>
-                  <h2 className="setup-title">Rendimiento del modelo</h2>
-                  <p className="setup-subtitle">Evaluación del modelo ONNX en producción.</p>
-                </div>
-                <div className="training-head-pills">
-                  <span className="pill-badge">
-                    {totalTrained.toLocaleString('es-EC')} entrenadas
-                  </span>
-                  {cm && (
-                    <span className="status-traffic-pill">
-                      <span className="traffic-dot tone-green" aria-hidden="true" />
-                      <span>{cm.totalEvaluated.toLocaleString('es-EC')} en prueba</span>
-                    </span>
+          <div className="setup-split">
+            <div className="setup-intro">
+              <div className="setup-orb" aria-hidden="true">
+                <SfIcon name={wizardStep === 1 ? 'server' : wizardStep === 2 ? 'lock' : 'checkmarkCircle'} size={28} />
+              </div>
+              <h2 className="setup-title">
+                {wizardStep === 1
+                  ? 'Preparar Ubuntu WSL'
+                  : wizardStep === 2
+                    ? 'Autorizar Google Colab'
+                    : 'Colab listo'}
+              </h2>
+              <p className="setup-subtitle">
+                {wizardStep === 1
+                  ? 'Instala automáticamente las herramientas necesarias dentro de tu Ubuntu WSL.'
+                  : wizardStep === 2
+                    ? 'Aprueba el acceso oficial de Google Colab y Google Drive. Tus credenciales se quedan solo en tu Ubuntu WSL.'
+                    : 'El servidor ya puede entrenar automáticamente según tu horario.'}
+              </p>
+            </div>
+
+            <div className="setup-panel">
+              {wizardStep === 1 && (
+                <>
+                  <ol className="setup-phase-list">
+                    {[
+                      { label: 'Ubuntu WSL', ok: colabStatus?.ubuntuInstalled },
+                      { label: 'uv', ok: colabStatus?.uvInstalled },
+                      { label: 'Colab CLI', ok: colabStatus?.colabInstalled },
+                      { label: 'Google Cloud CLI', ok: colabStatus?.gcloudInstalled },
+                    ].map((dep) => (
+                      <li key={dep.label} className="setup-phase-row">
+                        <span className={`traffic-dot tone-${dep.ok ? 'green' : 'gray'}`} aria-hidden="true" />
+                        <span className="setup-phase-name">{dep.label}</span>
+                        <span className="setup-phase-step">{dep.ok ? 'Listo' : 'Pendiente'}</span>
+                      </li>
+                    ))}
+                  </ol>
+
+                  {colabStatus && !colabStatus.wslAvailable && (
+                    <p className="incident-ios-note">
+                      Activa Subsistema de Windows para Linux en Características de Windows, reinicia tu equipo y vuelve a comprobar.
+                    </p>
                   )}
-                </div>
-              </div>
 
-              <div className="training-visual-split">
-                <div className="training-bars-panel">
-                  <strong className="training-section-kicker">F1-Score</strong>
-                  <div className="training-f1-list">
-                    {diagF1 !== null && (
-                      <div className="training-f1-item">
-                        <div className="training-bar-label-row">
-                          <span>Diagnóstico</span>
-                          <strong className="training-f1-big">{(diagF1 * 100).toFixed(1)}%</strong>
-                        </div>
-                        <div className="training-bar-track">
-                          <div
-                            className="training-bar-fill is-primary"
-                            style={{ width: `${Math.max(4, Math.min(100, diagF1 * 100))}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                    {predF1 !== null && (
-                      <div className="training-f1-item">
-                        <div className="training-bar-label-row">
-                          <span>Predicción 60 s</span>
-                          <strong className="training-f1-big">{(predF1 * 100).toFixed(1)}%</strong>
-                        </div>
-                        <div className="training-bar-track">
-                          <div
-                            className="training-bar-fill is-secondary"
-                            style={{ width: `${Math.max(4, Math.min(100, predF1 * 100))}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  {colabStatus && colabStatus.wslAvailable && !colabStatus.ubuntuInstalled && (
+                    <p className="incident-ios-note">
+                      Abre la app Ubuntu desde el menú Inicio una primera vez para crear tu usuario y registrarla en WSL, luego pulsa Volver a comprobar.
+                    </p>
+                  )}
 
-                {cm && (
-                  <div className="training-cm-panel">
-                    <strong className="training-section-kicker">{cm.title}</strong>
-                    <div className="training-table-wrap">
-                      <table className="training-cm-table">
-                        <thead>
-                          <tr>
-                            <th />
-                            {cm.labels.map((lbl) => (
-                              <th key={lbl}>{lbl}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(() => {
-                            const maxVal = Math.max(1, ...cm.matrix.flat())
-                            return cm.matrix.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                <th>{cm.labels[rIdx] ?? rIdx}</th>
-                                {row.map((val, cIdx) => {
-                                  const alpha = Math.max(0.1, Math.min(0.88, val / maxVal))
-                                  return (
-                                    <td
-                                      key={cIdx}
-                                      style={{
-                                        backgroundColor: `rgb(var(--app-accent-rgb, 0 122 255) / ${alpha})`,
-                                        color: alpha > 0.48 ? '#FFFFFF' : 'var(--md-sys-color-on-surface)',
-                                      }}
-                                    >
-                                      {val.toLocaleString('es-EC')}
-                                    </td>
-                                  )
-                                })}
-                              </tr>
-                            ))
-                          })()}
-                        </tbody>
-                      </table>
+                  {(colabBusy || installProgress > 0) && (
+                    <div className="win-progress-wrap">
+                      <div className="win-progress-head">
+                        <span>{installDetail || 'Instalando…'}</span>
+                        <strong>{installProgress}%</strong>
+                      </div>
+                      <div className="win-progress-track" role="progressbar" aria-valuenow={installProgress} aria-valuemin={0} aria-valuemax={100}>
+                        <div className="win-progress-fill" style={{ width: `${installProgress}%` }} />
+                      </div>
+                      {installLogs.length > 0 && (
+                        <ul className="win-progress-logs">
+                          {installLogs.map((line, i) => (
+                            <li key={i}>{line}</li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
 
-              {(() => {
-                const sched: RetrainingScheduleConfig = data.retrainingSchedule ?? {
-                  enabled: false,
-                  frequency: 'daily',
-                  hour: 3,
-                  minNewSamples: 200,
-                  datasetMode: 'hybrid',
-                  lastTriggeredAt: null,
-                  lastSampleCount: 0,
-                  lastStatus: null,
-                }
-                const hourOptions = Array.from({ length: 24 }, (_, h) => ({
-                  value: String(h),
-                  label: `${String(h).padStart(2, '0')}:00`,
-                }))
-                return (
-                  <div className="training-schedule-box">
-                    <div className="training-schedule-head">
-                      <div>
-                        <strong>Programación automática</strong>
-                        <span>
-                          {data.realSamplesCollected.toLocaleString('es-EC')} muestras observadas acumuladas
-                          {sched.lastStatus ? ` · ${sched.lastStatus}` : ''}
-                        </span>
-                      </div>
+                  <div className="setup-actions">
+                    {colabStatus?.ubuntuInstalled ? (
                       <button
                         type="button"
-                        role="switch"
-                        aria-checked={sched.enabled}
-                        aria-label="Activar alimentación programada"
-                        disabled={!isAdmin || savingSchedule}
-                        className={`ios-approve-switch${sched.enabled ? ' is-on' : ''}`}
-                        onClick={() => void saveSchedule({ enabled: !sched.enabled })}
+                        className="button button-primary setup-primary-btn"
+                        disabled={colabBusy}
+                        onClick={() => void runPhasedInstall()}
                       >
-                        <span className="ios-approve-thumb" aria-hidden="true" />
+                        {colabBusy ? 'Instalando…' : 'Instalar dependencias'}
                       </button>
-                    </div>
-                    {sched.enabled && (
-                      <div className="training-schedule-grid">
-                        <label className="training-schedule-field">
-                          <span>Frecuencia</span>
-                          <IosSelect
-                            ariaLabel="Frecuencia de alimentación"
-                            value={sched.frequency}
-                            options={[
-                              { value: 'every_12h', label: 'Cada 12 horas' },
-                              { value: 'daily', label: 'Diario' },
-                              { value: 'weekly', label: 'Semanal' },
-                            ]}
-                            onChange={(v) => void saveSchedule({ frequency: v })}
-                          />
-                        </label>
-                        {sched.frequency !== 'every_12h' && (
-                          <label className="training-schedule-field">
-                            <span>Hora</span>
-                            <IosSelect
-                              ariaLabel="Hora de ejecución"
-                              value={String(sched.hour)}
-                              options={hourOptions}
-                              onChange={(v) => void saveSchedule({ hour: Number(v) })}
-                            />
-                          </label>
-                        )}
-                        <label className="training-schedule-field">
-                          <span>Mínimo nuevas</span>
-                          <IosSelect
-                            ariaLabel="Muestras nuevas mínimas"
-                            value={String(sched.minNewSamples)}
-                            options={[
-                              { value: '100', label: '100 muestras' },
-                              { value: '200', label: '200 muestras' },
-                              { value: '500', label: '500 muestras' },
-                              { value: '1000', label: '1 000 muestras' },
-                            ]}
-                            onChange={(v) => void saveSchedule({ minNewSamples: Number(v) })}
-                          />
-                        </label>
-                        <label className="training-schedule-field">
-                          <span>Dataset</span>
-                          <IosSelect
-                            ariaLabel="Modo de dataset"
-                            value={sched.datasetMode}
-                            options={[
-                              { value: 'hybrid', label: 'Híbrido' },
-                              { value: 'observed_only', label: 'Solo observado' },
-                            ]}
-                            onChange={(v) => void saveSchedule({ datasetMode: v })}
-                          />
-                        </label>
-                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="button button-primary setup-primary-btn"
+                        disabled={colabBusy}
+                        onClick={() => void refreshColabStatus()}
+                      >
+                        {colabStatus === null ? 'Comprobando entorno…' : 'Volver a comprobar'}
+                      </button>
+                    )}
+                    {data.onnxReady && (
+                      <button type="button" className="setup-text-btn" disabled={colabBusy} onClick={() => setWizardOpen(false)}>
+                        Volver al modelo
+                      </button>
                     )}
                   </div>
-                )
-              })()}
+                </>
+              )}
 
-              <div className="training-perf-footer">
-                <button type="button" className="setup-text-btn" onClick={() => setStep(4)}>
-                  Gestionar modelo
-                </button>
-                <button type="button" className="setup-text-btn" onClick={() => setStep(1)}>
-                  Reentrenar modelo
-                </button>
-              </div>
-            </div>
-          )
-        })() : (
-        <div className="setup-split">
-          <div className="setup-intro">
-            <div className="setup-orb" aria-hidden="true">
-              <SfIcon name={stepIcon} size={30} />
-            </div>
-            <h2 className="setup-title">{stepCopy[step].title}</h2>
-            <p className="setup-subtitle">{stepCopy[step].subtitle}</p>
-          </div>
-
-          <div className="setup-panel">
-            {step === 1 && (
-              <>
-                {data.lastGeneratedDataset && (
-                  <div className="status-traffic-pill setup-badge">
-                    <span className="traffic-dot tone-green" aria-hidden="true" />
-                    <span>
-                      {data.lastDriveUpload?.status === 'uploaded'
-                        ? `${data.lastGeneratedDataset.rowCount.toLocaleString('es-EC')} muestras en Google Drive`
-                        : `${data.lastGeneratedDataset.rowCount.toLocaleString('es-EC')} muestras listas`}
-                    </span>
-                  </div>
-                )}
+              {wizardStep === 2 && (
                 <div className="setup-actions">
                   <button
                     type="button"
                     className="button button-primary setup-primary-btn"
-                    disabled={preparing}
-                    onClick={() => void (data.lastGeneratedDataset ? setStep(2) : runPrepareStep())}
+                    disabled={colabBusy}
+                    onClick={() => void runColabAuth()}
                   >
-                    {preparing ? 'Preparando…' : data.lastGeneratedDataset ? 'Continuar' : 'Empezar'}
+                    {colabBusy ? 'Abriendo Google…' : 'Autorizar con Google'}
                   </button>
-                  {data.lastGeneratedDataset && (
-                    <button
-                      type="button"
-                      className="setup-text-btn"
-                      disabled={preparing}
-                      onClick={() => void runPrepareStep()}
+                  {popupBlocked && (
+                    <p className="incident-ios-note">
+                      Tu navegador bloqueó la ventana emergente. Habilita los popups en el ícono a la derecha de la barra de direcciones o usa el botón de abajo.
+                    </p>
+                  )}
+                  {colabAuthStarted && colabAuthUrl && (
+                    <a
+                      href={colabAuthUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="button button-secondary setup-secondary-btn"
                     >
-                      Generar nuevas muestras
+                      Abrir pestaña de Google
+                    </a>
+                  )}
+                  {colabAuthStarted && (
+                    <p className="incident-ios-note">Esperando confirmación de Google…</p>
+                  )}
+                  {data.onnxReady && (
+                    <button type="button" className="setup-text-btn" disabled={colabBusy} onClick={() => setWizardOpen(false)}>
+                      Volver al modelo
                     </button>
                   )}
-                  <Link to="/settings?tab=training" className="setup-text-btn">
-                    {data.driveConfigured ? 'Ajustar Google Drive y GitHub' : 'Conectar Google Drive en Ajustes'}
-                  </Link>
                 </div>
-              </>
-            )}
+              )}
 
-            {step === 2 && (
-              <>
-                <div className="setup-code">
-                  <pre>{colabSnippet}</pre>
-                </div>
-                <div className="setup-actions">
-                  <a
-                    href={data.colabNotebookUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="button button-primary setup-primary-btn"
-                  >
-                    Abrir Google Colab
-                  </a>
-                  <button
-                    type="button"
-                    className="button button-secondary setup-secondary-btn"
-                    onClick={() => void copySnippet()}
-                  >
-                    <SfIcon name={copied ? 'checkmark' : 'copy'} size={15} />
-                    <span>{copied ? 'Copiado' : 'Copiar clave'}</span>
-                  </button>
-                  <button type="button" className="setup-text-btn" onClick={() => setStep(3)}>
-                    Continuar al progreso
-                  </button>
-                </div>
-              </>
-            )}
-
-            {step === 3 && (
-              <>
-                <ol className="setup-phase-list">
-                  {phases.map((phase) => (
-                    <li key={phase.index} className="setup-phase-row">
-                      <span className={`traffic-dot tone-${phaseTone(phase.status)}`} aria-hidden="true" />
-                      <span className="setup-phase-name">{phase.title}</span>
-                      <span className="setup-phase-step">{phase.index}/6</span>
-                    </li>
-                  ))}
-                </ol>
+              {wizardStep === 3 && (
                 <div className="setup-actions">
                   <button
                     type="button"
                     className="button button-primary setup-primary-btn"
-                    onClick={() => setStep(4)}
+                    disabled={colabBusy}
+                    onClick={() => void triggerColabRun()}
                   >
-                    Continuar
+                    {colabBusy ? 'Iniciando…' : 'Entrenar en Colab ahora'}
                   </button>
-                  <button type="button" className="setup-text-btn" onClick={() => void loadState(true)}>
-                    Actualizar estado
-                  </button>
-                </div>
-              </>
-            )}
-
-            {step === 4 && (
-              <div className="setup-actions">
-                {data.onnxReady ? (
-                  <Link to="/incidents" className="button button-primary setup-primary-btn">
-                    Ver detecciones en Incidentes
-                  </Link>
-                ) : isAdmin ? (
                   <button
                     type="button"
-                    className="button button-primary setup-primary-btn"
-                    disabled={uploading}
-                    onClick={() => fileInputRef.current?.click()}
+                    className="setup-text-btn"
+                    disabled={colabBusy}
+                    onClick={() => setWizardOpen(false)}
                   >
-                    {uploading ? 'Cargando…' : 'Cargar archivos ONNX'}
+                    Finalizar
                   </button>
-                ) : null}
-                {isAdmin && (
-                  <>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".onnx,.json"
-                      multiple
-                      className="sr-only"
-                      onChange={(event) => void handleArtifactFiles(event)}
-                    />
-                    {data.onnxReady && (
-                      <button
-                        type="button"
-                        className="setup-text-btn"
-                        disabled={uploading}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        {uploading ? 'Cargando…' : 'Reemplazar archivos ONNX manualmente'}
-                      </button>
-                    )}
-                  </>
-                )}
-                {data.onnxReady && data.manifest && (
-                  <button type="button" className="setup-text-btn" onClick={() => setStep(5)}>
-                    Ver rendimiento del modelo
+                  <button
+                    type="button"
+                    className="setup-text-btn"
+                    disabled={colabBusy}
+                    onClick={() => void runColabRevoke()}
+                  >
+                    Revocar acceso de Google
                   </button>
-                )}
-                <button type="button" className="setup-text-btn" onClick={() => setStep(1)}>
-                  Reentrenar modelo
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  const m = data.manifest?.metrics
+  const diagF1 = numMetric(m, 'diagnosisMacroF1', 'diagnosisF1', 'macroF1')
+  const predF1 = numMetric(m, 'predictionF1', 'predictionF160s')
+  const cm = resolveConfusionMatrix(data.manifest, cmMode)
+  const sched: RetrainingScheduleConfig = data.retrainingSchedule ?? {
+    enabled: true,
+    frequency: 'daily',
+    hour: 3,
+    minNewSamples: 200,
+    datasetMode: 'hybrid',
+    executionMode: 'colab_wsl',
+    lastTriggeredAt: null,
+    lastSampleCount: 0,
+    lastStatus: null,
+  }
+  const formatHour12 = (h: number) => {
+    const hour12 = h % 12 === 0 ? 12 : h % 12
+    const period = h < 12 ? 'AM' : 'PM'
+    return `${hour12}:00 ${period}`
+  }
+  const hourOptions = Array.from({ length: 24 }, (_, h) => ({
+    value: String(h),
+    label: formatHour12(h),
+  }))
+  const scheduleSummaryLabel = sched.frequency === 'every_12h'
+    ? 'Cada 12 h'
+    : `${sched.frequency === 'weekly' ? 'Semanal' : 'Diario'} ${formatHour12(sched.hour)}`
+  const cmTotal = cm ? cm.matrix.flat().reduce((acc, n) => acc + n, 0) : null
+  const lastTrainedIso = (() => {
+    if (data.activeRun?.status === 'completed' && data.activeRun.updatedAt) {
+      return data.activeRun.updatedAt
+    }
+    const candidates: string[] = []
+    if (data.retrainingSchedule?.lastTriggeredAt) {
+      candidates.push(data.retrainingSchedule.lastTriggeredAt)
+    }
+    for (const art of data.activeArtifacts ?? []) {
+      if (art.uploadedAt) candidates.push(art.uploadedAt)
+    }
+    let best: { ms: number; iso: string } | null = null
+    for (const iso of candidates) {
+      const ms = Date.parse(iso)
+      if (Number.isFinite(ms) && (!best || ms > best.ms)) {
+        best = { ms, iso }
+      }
+    }
+    return best?.iso ?? null
+  })()
+  const lastTrainedLabel = fmtRelativeTrained(lastTrainedIso)
+
+  return (
+    <section className="training-full-stage section-fade-in" aria-label="Modelo IA">
+      {error && <div className="notice notice-error">{error}</div>}
+
+      <div className="training-header-card">
+        <div className="training-results-head">
+          <div>
+            <h3>Rendimiento del modelo</h3>
+            <p>
+              {data.realSamplesCollected.toLocaleString('es-EC')} muestras observadas acumuladas
+            </p>
+          </div>
+          <div className="training-head-pills">
+            <span
+              className="training-status-icon"
+              role="status"
+              title={data.onnxReady ? 'Activo' : 'Pendiente'}
+              aria-label={data.onnxReady ? 'Activo' : 'Pendiente'}
+            >
+              <span className={`traffic-dot tone-${data.onnxReady ? 'green' : 'amber'}`} aria-hidden="true" />
+            </span>
+
+            {isAdmin && <span className="training-head-sep" aria-hidden="true" />}
+
+            {isAdmin && (
+              <div
+                className={`training-schedule-island${scheduleOpen ? ' is-expanded' : ''}`}
+                ref={schedulePopoverRef}
+              >
+                <button
+                  type="button"
+                  className="training-schedule-island-trigger"
+                  title="Horario de reentrenamiento"
+                  aria-label={`Horario de reentrenamiento: ${scheduleSummaryLabel}`}
+                  aria-expanded={scheduleOpen}
+                  onClick={() => setScheduleOpen((open) => !open)}
+                >
+                  <SfIcon name="clock" size={15} />
+                  {!scheduleOpen && (
+                    <span className="training-schedule-island-label">{scheduleSummaryLabel}</span>
+                  )}
                 </button>
+
+                <div className="training-schedule-island-tray" aria-hidden={!scheduleOpen}>
+                  <div className="training-schedule-island-controls">
+                    <IosSelect
+                      ariaLabel="Frecuencia de reentrenamiento"
+                      value={sched.frequency}
+                      disabled={savingSchedule}
+                      options={[
+                        { value: 'every_12h', label: 'Cada 12 h' },
+                        { value: 'daily', label: 'Diario' },
+                        { value: 'weekly', label: 'Semanal' },
+                      ]}
+                      onChange={(v) => void saveSchedule({ enabled: true, frequency: v, datasetMode: 'hybrid' })}
+                    />
+                    {sched.frequency !== 'every_12h' && (
+                      <IosSelect
+                        ariaLabel="Hora de ejecución"
+                        value={String(sched.hour)}
+                        disabled={savingSchedule}
+                        options={hourOptions}
+                        onChange={(v) => void saveSchedule({ enabled: true, hour: Number(v), datasetMode: 'hybrid' })}
+                      />
+                    )}
+                    <IosSelect
+                      ariaLabel="Muestras nuevas mínimas"
+                      value={String(sched.minNewSamples)}
+                      disabled={savingSchedule}
+                      options={[
+                        { value: '100', label: '100 muestras' },
+                        { value: '200', label: '200 muestras' },
+                        { value: '500', label: '500 muestras' },
+                        { value: '1000', label: '1 000 muestras' },
+                      ]}
+                      onChange={(v) => void saveSchedule({ enabled: true, minNewSamples: Number(v), datasetMode: 'hybrid' })}
+                    />
+                  </div>
+                </div>
               </div>
+            )}
+
+            {isAdmin && (
+              colabStatus === null ? (
+                <button
+                  type="button"
+                  className="training-train-pill is-checking"
+                  title="Comprobando entorno"
+                  aria-label="Comprobando entorno"
+                  disabled
+                >
+                  <SfIcon name="refresh" size={14} className="is-spinning" />
+                  {lastTrainedLabel && (
+                    <span className="training-schedule-island-label">{lastTrainedLabel}</span>
+                  )}
+                </button>
+              ) : colabStatus.ready ? (
+                <button
+                  type="button"
+                  className="training-train-pill"
+                  title={data.activeRun?.status === 'running' ? 'Entrenando' : lastTrainedLabel ? `Entrenar ahora (último hace ${lastTrainedLabel})` : 'Entrenar ahora'}
+                  aria-label="Entrenar ahora"
+                  disabled={colabBusy || data.activeRun?.status === 'running'}
+                  onClick={() => {
+                    void triggerColabRun()
+                  }}
+                >
+                  <SfIcon
+                    name={data.activeRun?.status === 'running' || colabBusy ? 'refresh' : 'play'}
+                    size={14}
+                    className={data.activeRun?.status === 'running' || colabBusy ? 'is-spinning' : undefined}
+                  />
+                  {lastTrainedLabel && (
+                    <span className="training-schedule-island-label">{lastTrainedLabel}</span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-primary training-colab-btn"
+                  onClick={() => {
+                    setWizardOpen(true)
+                    void refreshColabStatus()
+                  }}
+                >
+                  Configurar Colab WSL
+                </button>
+              )
             )}
           </div>
         </div>
+
+        {data.activeRun && (data.activeRun.status === 'running' || data.activeRun.status === 'failed') && (() => {
+          const total = Math.max(1, data.activeRun.phases.length)
+          const current = data.activeRun.phases.find((p) => p.status === 'running' || p.status === 'failed')
+            ?? data.activeRun.phases.find((p) => p.index === data.activeRun?.currentPhase)
+            ?? data.activeRun.phases[total - 1]
+          const stepIndex = current?.index ?? data.activeRun.currentPhase ?? 1
+          const pct = data.activeRun.status === 'failed'
+            ? Math.round((stepIndex / total) * 100)
+            : Math.min(96, Math.max(10, Math.round(((stepIndex - 0.35) / total) * 100)))
+          const isFailed = data.activeRun.status === 'failed'
+          return (
+            <div className="training-live-bar" role="status" aria-live="polite">
+              <div className="training-live-bar-head">
+                <span className={`traffic-dot tone-${isFailed ? 'red' : 'amber'}`} aria-hidden="true" />
+                <span className="training-live-bar-title">
+                  {current?.title ?? 'Entrenando modelo'}
+                </span>
+                {(() => {
+                  const cleanSummary = sanitizeRunSummary(current?.summary, isFailed)
+                  const needsReauth = isFailed && Boolean(
+                    cleanSummary && /autoriz|sesión|permisos|expir/i.test(cleanSummary),
+                  )
+                  return (
+                    <>
+                      {cleanSummary && (
+                        <span className="training-live-bar-summary">{cleanSummary}</span>
+                      )}
+                      {needsReauth && isAdmin && (
+                        <button
+                          type="button"
+                          className="training-reauth-btn"
+                          onClick={() => {
+                            setWizardOpen(true)
+                            void runColabAuth()
+                          }}
+                        >
+                          Reautorizar
+                        </button>
+                      )}
+                    </>
+                  )
+                })()}
+                <span className="training-live-bar-step">{stepIndex}/{total}</span>
+              </div>
+              <div className="training-live-bar-track" aria-hidden="true">
+                <div
+                  className={`training-live-bar-fill${isFailed ? ' is-failed' : ''}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          )
+        })()}
+      </div>
+
+      <div className={`training-bento-grid${cm ? '' : ' is-two-col'}`}>
+        <div className="training-metric-card">
+          <strong className="training-section-kicker">Rendimiento F1</strong>
+          <div className="training-vchart" role="img" aria-label={`F1 Diagnóstico ${fmtPct(diagF1)}, F1 Predicción 60 s ${fmtPct(predF1)}`}>
+            <div className="training-vchart-yaxis" aria-hidden="true">
+              <span>100%</span>
+              <span>50%</span>
+              <span>0%</span>
+            </div>
+            <div className="training-vchart-plot">
+              <div className="training-vchart-grid" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
+              {[
+                { label: 'Diagnóstico', value: diagF1, variant: 'is-primary' },
+                { label: 'Predicción 60 s', value: predF1, variant: 'is-secondary' },
+              ].map((item) => {
+                const pct = Math.min(100, Math.max(0, (item.value ?? 0) * 100))
+                return (
+                  <div key={item.label} className="training-vchart-col">
+                    <span className="training-vchart-val">{fmtPct(item.value)}</span>
+                    <div className="training-vchart-bar-wrap">
+                      <div className={`training-vchart-bar ${item.variant}`} style={{ height: `${pct}%` }} />
+                    </div>
+                    <span className="training-vchart-lbl">{item.label}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="training-metric-card is-centered">
+          <strong className="training-section-kicker">Tiempo de inferencia</strong>
+          <div className="training-infer-dual">
+            {[
+              { label: 'Diagnóstico', micros: inferenceTimes?.diagnosis ?? null, variant: 'is-primary' },
+              { label: 'Predicción 60 s', micros: inferenceTimes?.prediction ?? null, variant: 'is-secondary' },
+            ].map((item) => {
+              const radius = 36
+              const circumference = 2 * Math.PI * radius
+              const ratio = item.micros === null
+                ? 0
+                : Math.min(1, Math.max(0.08, item.micros / 2500))
+              const dashOffset = circumference * (1 - ratio)
+              return (
+                <div key={item.label} className="training-infer-ring-card" title={`Inferencia ONNX: ${item.label}`}>
+                  <div className="training-infer-ring">
+                    <svg viewBox="0 0 88 88" className="training-infer-svg" aria-hidden="true">
+                      <circle className="training-infer-track" cx="44" cy="44" r={radius} />
+                      <circle
+                        className={`training-infer-arc ${item.variant}`}
+                        cx="44"
+                        cy="44"
+                        r={radius}
+                        strokeDasharray={circumference}
+                        strokeDashoffset={dashOffset}
+                      />
+                    </svg>
+                    <strong className="training-infer-value">{fmtInferenceTime(item.micros)}</strong>
+                  </div>
+                  <span className="training-infer-label">{item.label}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {cm && (
+          <div className="training-metric-card">
+            <div className="training-cm-head">
+              <div>
+                <strong className="training-section-kicker">{cm.title}</strong>
+                {cmTotal !== null && (
+                  <span className="training-cm-sub">{cmTotal.toLocaleString('es-EC')} evaluadas</span>
+                )}
+              </div>
+              {cm.hasDiagnosis && cm.hasPrediction && (
+                <div className="training-cm-toggle" role="tablist" aria-label="Tipo de matriz de confusión">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={cm.activeMode === 'prediction'}
+                    className={`training-cm-toggle-btn${cm.activeMode === 'prediction' ? ' is-active' : ''}`}
+                    onClick={() => setCmMode('prediction')}
+                  >
+                    Predicción
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={cm.activeMode === 'diagnosis'}
+                    className={`training-cm-toggle-btn${cm.activeMode === 'diagnosis' ? ' is-active' : ''}`}
+                    onClick={() => setCmMode('diagnosis')}
+                  >
+                    Diagnóstico
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="training-table-wrap">
+              <table className={`training-cm-table${cm.labels.length > 3 ? ' is-compact' : ''}`}>
+                <thead>
+                  <tr>
+                    <th />
+                    {cm.labels.map((lbl) => (
+                      <th key={lbl}>{lbl}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(() => {
+                    const maxVal = Math.max(1, ...cm.matrix.flat())
+                    return cm.matrix.map((row, rIdx) => (
+                      <tr key={rIdx}>
+                        <th>{cm.labels[rIdx] ?? rIdx}</th>
+                        {row.map((val, cIdx) => {
+                          const alpha = Math.max(0.1, Math.min(0.88, val / maxVal))
+                          return (
+                            <td
+                              key={cIdx}
+                              style={{
+                                backgroundColor: `rgb(var(--app-accent-rgb, 0 122 255) / ${alpha})`,
+                                color: alpha > 0.48 ? '#FFFFFF' : 'var(--md-sys-color-on-surface)',
+                              }}
+                            >
+                              {val.toLocaleString('es-EC')}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
+      </div>
+
+      <div className="training-usage-card">
+        <div className="training-usage-head">
+          <div>
+            <strong className="training-section-kicker">Uso del modelo</strong>
+            {usageData && (
+              <span className="training-cm-sub">
+                {usageData.totalEvaluations.toLocaleString('es-EC')} inferencias
+              </span>
+            )}
+          </div>
+          <div className="training-cm-toggle" role="tablist" aria-label="Rango de tiempo de uso del modelo">
+            {USAGE_WINDOWS.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                role="tab"
+                aria-selected={usageWindow === w.id}
+                className={`training-cm-toggle-btn${usageWindow === w.id ? ' is-active' : ''}`}
+                onClick={() => {
+                  setHoveredUsageIdx(null)
+                  setUsageWindow(w.id)
+                }}
+              >
+                {w.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(() => {
+          const pts = usageData?.points ?? []
+          const width = 760
+          const height = 190
+          const padL = 44
+          const padR = 16
+          const padT = 16
+          const padB = 28
+          const plotW = width - padL - padR
+          const plotH = height - padT - padB
+          const maxY = Math.max(10, ...pts.map((p) => p.evaluations))
+          const niceMax = Math.ceil(maxY / 10) * 10
+          const yTicks = [niceMax, Math.round(niceMax / 2), 0]
+          const coords = pts.map((p, idx) => {
+            const x = pts.length <= 1 ? padL : padL + (idx / (pts.length - 1)) * plotW
+            const y = padT + plotH - (p.evaluations / niceMax) * plotH
+            return { x, y, point: p }
+          })
+          const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ')
+          const areaPath = coords.length > 1
+            ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+            : ''
+          const xTickIndices = coords.length >= 4
+            ? [0, Math.floor((coords.length - 1) / 3), Math.floor(((coords.length - 1) * 2) / 3), coords.length - 1]
+            : coords.map((_, i) => i)
+          const hovered = hoveredUsageIdx !== null ? coords[hoveredUsageIdx] ?? null : null
+
+          return (
+            <div
+              className="training-usage-chart-wrap"
+              onMouseLeave={() => setHoveredUsageIdx(null)}
+            >
+              <svg
+                viewBox={`0 0 ${width} ${height}`}
+                className="training-usage-svg"
+                role="img"
+                aria-label="Gráfico de uso del modelo en el tiempo"
+              >
+                <defs>
+                  <linearGradient id="modelUsageFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="rgb(var(--app-accent-rgb, 0 122 255) / 28%)" />
+                    <stop offset="100%" stopColor="rgb(var(--app-accent-rgb, 0 122 255) / 0%)" />
+                  </linearGradient>
+                </defs>
+
+                {yTicks.map((val) => {
+                  const y = padT + plotH - (val / niceMax) * plotH
+                  return (
+                    <g key={val}>
+                      <line
+                        x1={padL}
+                        y1={y}
+                        x2={width - padR}
+                        y2={y}
+                        className="training-usage-grid-line"
+                      />
+                      <text x={padL - 8} y={y + 3.5} textAnchor="end" className="training-usage-axis-text">
+                        {val}
+                      </text>
+                    </g>
+                  )
+                })}
+
+                {areaPath && <path d={areaPath} fill="url(#modelUsageFill)" />}
+                {linePath && <path d={linePath} fill="none" className="training-usage-line" />}
+
+                {hovered && (
+                  <>
+                    <line
+                      x1={hovered.x}
+                      y1={padT}
+                      x2={hovered.x}
+                      y2={padT + plotH}
+                      className="training-usage-crosshair"
+                    />
+                    <circle cx={hovered.x} cy={hovered.y} r={4.5} className="training-usage-dot" />
+                  </>
+                )}
+
+                {xTickIndices.map((idx) => {
+                  const c = coords[idx]
+                  if (!c) return null
+                  return (
+                    <text
+                      key={idx}
+                      x={c.x}
+                      y={height - 6}
+                      textAnchor={idx === 0 ? 'start' : idx === coords.length - 1 ? 'end' : 'middle'}
+                      className="training-usage-axis-text"
+                    >
+                      {fmtUsageTick(c.point.timestamp, usageWindow)}
+                    </text>
+                  )
+                })}
+
+                {coords.map((c, idx) => (
+                  <rect
+                    key={idx}
+                    x={c.x - plotW / Math.max(1, coords.length * 2)}
+                    y={padT}
+                    width={plotW / Math.max(1, coords.length)}
+                    height={plotH}
+                    fill="transparent"
+                    onMouseEnter={() => setHoveredUsageIdx(idx)}
+                  />
+                ))}
+              </svg>
+
+              {hovered && (
+                <div
+                  className="training-usage-tooltip"
+                  style={{ left: `${Math.min(84, Math.max(16, (hovered.x / width) * 100))}%` }}
+                >
+                  <strong>{hovered.point.evaluations.toLocaleString('es-EC')} inferencias</strong>
+                  <span>{fmtUsageTick(hovered.point.timestamp, usageWindow)}</span>
+                </div>
+              )}
+            </div>
+          )
+        })()}
       </div>
     </section>
   )
