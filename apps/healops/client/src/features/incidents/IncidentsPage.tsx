@@ -1262,24 +1262,32 @@ export function IncidentsPage() {
                       <ul className="incident-modal-timeline">
                         {detailGroup.actions.map((act) => (
                           <li key={act.id} className="incident-modal-step">
-                            <div className="incident-modal-step-top">
-                              <span className="status-traffic-pill setup-decision-pill">
-                                <span className={`traffic-dot tone-${decisionStatusTone(act.status)}`} aria-hidden="true" />
-                                <span>{decisionStatusLabel(act.status)}</span>
-                              </span>
-                              <span className="pill-badge">
-                                <SfIcon name={act.source === 'RULES' ? 'sliders' : 'cpu'} size={11} />
-                                <span>{act.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
-                              </span>
-                              <time>{formatRelativeTime(act.updatedAt || act.createdAt, nowTickMs)}</time>
+                            <span
+                              className={`incident-timeline-node tone-${decisionStatusTone(act.status)}`}
+                              aria-hidden="true"
+                            />
+                            <div className="incident-modal-step-card">
+                              <div className="incident-modal-step-top">
+                                <span className="status-traffic-pill setup-decision-pill">
+                                  <span className={`traffic-dot tone-${decisionStatusTone(act.status)}`} aria-hidden="true" />
+                                  <span>{decisionStatusLabel(act.status)}</span>
+                                </span>
+                                <span className="pill-badge">
+                                  <SfIcon name={act.source === 'RULES' ? 'sliders' : 'cpu'} size={11} />
+                                  <span>{act.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
+                                </span>
+                                <time title={act.updatedAt || act.createdAt ? new Date(act.updatedAt || act.createdAt).toLocaleString('es-EC') : undefined}>
+                                  {formatRelativeTime(act.updatedAt || act.createdAt, nowTickMs)}
+                                </time>
+                              </div>
+                              <p className="incident-modal-step-body">
+                                {renderDecisionDetail(act, approverName).map((segment, segIdx) =>
+                                  typeof segment === 'string'
+                                    ? <span key={`m-${segIdx}`}>{segment}</span>
+                                    : <strong key={segment.key}>{segment.bold}</strong>,
+                                )}
+                              </p>
                             </div>
-                            <p className="incident-modal-step-body">
-                              {renderDecisionDetail(act, approverName).map((segment, segIdx) =>
-                                typeof segment === 'string'
-                                  ? <span key={`m-${segIdx}`}>{segment}</span>
-                                  : <strong key={segment.key}>{segment.bold}</strong>,
-                              )}
-                            </p>
                           </li>
                         ))}
                       </ul>

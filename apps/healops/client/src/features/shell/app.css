@@ -3703,9 +3703,18 @@ html[data-color-scheme='dark'] .incident-modal-card { background: #161A24; borde
 .incident-modal-title-row h3 { margin: 0; font-size: 1.05rem; font-weight: 720; letter-spacing: -0.02em; }
 .incident-modal-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.95rem; font-size: 0.78rem; font-weight: 600; color: var(--md-sys-color-on-surface-variant); padding-bottom: 0.55rem; border-bottom: 0.5px solid rgb(15 23 42 / 8%); }
 html[data-color-scheme='dark'] .incident-modal-meta { border-bottom-color: rgb(255 255 255 / 10%); }
-.incident-modal-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.7rem; }
-.incident-modal-step { display: grid; gap: 0.4rem; padding: 0.85rem 0.95rem; border-radius: 1.15rem; background: rgb(15 23 42 / 4%); }
-html[data-color-scheme='dark'] .incident-modal-step { background: rgb(255 255 255 / 5%); }
+.incident-modal-timeline { position: relative; list-style: none; margin: 0; padding: 0.25rem 0 0.25rem 1.45rem; display: grid; gap: 0.85rem; }
+.incident-modal-timeline::before { content: ''; position: absolute; left: 0.44rem; top: 0.9rem; bottom: 0.9rem; width: 2px; border-radius: 9999px; background: rgb(15 23 42 / 12%); }
+html[data-color-scheme='dark'] .incident-modal-timeline::before { background: rgb(255 255 255 / 14%); }
+.incident-modal-step { position: relative; display: grid; }
+.incident-timeline-node { position: absolute; left: -1.32rem; top: 1rem; width: 0.68rem; height: 0.68rem; border-radius: 9999px; border: 2px solid #FFFFFF; box-shadow: 0 0 0 2px rgb(15 23 42 / 10%); z-index: 1; }
+html[data-color-scheme='dark'] .incident-timeline-node { border-color: #161A24; box-shadow: 0 0 0 2px rgb(255 255 255 / 12%); }
+.incident-timeline-node.tone-green { background: #34C759; }
+.incident-timeline-node.tone-amber { background: #FF9F0A; }
+.incident-timeline-node.tone-red { background: #FF3B30; }
+.incident-timeline-node.tone-gray { background: #8E8E93; }
+.incident-modal-step-card { display: grid; gap: 0.4rem; padding: 0.85rem 0.95rem; border-radius: 1.15rem; background: rgb(15 23 42 / 4%); }
+html[data-color-scheme='dark'] .incident-modal-step-card { background: rgb(255 255 255 / 5%); }
 .incident-modal-step-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
 .incident-modal-step-top time { margin-left: auto; font-size: 0.74rem; color: var(--md-sys-color-on-surface-variant); font-variant-numeric: tabular-nums; }
 .incident-modal-step-body { margin: 0; font-size: 0.8rem; line-height: 1.48; color: var(--md-sys-color-on-surface-variant); }
