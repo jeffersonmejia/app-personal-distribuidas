@@ -5,7 +5,6 @@ import type { IncidentStatus } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { IosSelect, type IosSelectOption } from '../../shared/ui/IosSelect'
 import { EmptyState, localizeOperationalLabel, ResourceMessage } from '../../shared/ui/ResourceMessage'
-import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { IncidentsSkeleton, OverviewSectionSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
@@ -18,6 +17,20 @@ type IncidentGroup = 'all' | 'active' | 'closed'
 type SeverityFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'INFO'
 type OriginFilter = 'ALL' | 'RULES' | 'MODEL' | 'MANUAL'
 type DetectionOrigin = 'RULES' | 'MODEL' | 'MANUAL'
+
+function formatResolutionDuration(createdAt: string | undefined, updatedAt: string | undefined, isPending: boolean): string {
+  if (isPending || !createdAt || !updatedAt) return '—'
+  const start = new Date(createdAt).getTime()
+  const end = new Date(updatedAt).getTime()
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '—'
+  const sec = Math.max(1, Math.round((end - start) / 1000))
+  if (sec < 60) return `${sec}s`
+  const min = Math.round(sec / 60)
+  if (min < 60) return `${min}m`
+  const hr = Math.round(min / 60)
+  if (hr < 24) return `${hr}h`
+  return `${Math.round(hr / 24)}d`
+}
 
 function formatRelativeTime(iso: string | undefined, nowMs: number): string {
   if (!iso) return 'Ahora'
@@ -282,6 +295,81 @@ function formatServiceShort(serviceId: string): string {
   }
 }
 
+interface GroupedIncidentDecision {
+  hashId: string
+  key: string
+  serviceId: string
+  serviceName: string
+  diagnosisLabel: string
+  source: 'MODEL' | 'RULES'
+  status: OnnxDecisionItem['status']
+  pendingAction: OnnxDecisionItem | null
+  latestAction: OnnxDecisionItem
+  startedAt: string
+  endedAt: string
+  actions: OnnxDecisionItem[]
+}
+
+const INCIDENT_GROUP_WINDOW_MS = 15 * 60 * 1000
+
+function groupIncidentDecisions(decisions: OnnxDecisionItem[]): GroupedIncidentDecision[] {
+  const groups: GroupedIncidentDecision[] = []
+  for (const item of decisions) {
+    const itemMs = new Date(item.updatedAt || item.createdAt).getTime()
+    const match = groups.find((g) => {
+      if (g.serviceId !== item.serviceId || g.diagnosisLabel !== item.diagnosisLabel) return false
+      const gStartMs = new Date(g.startedAt).getTime()
+      const gEndMs = new Date(g.endedAt).getTime()
+      if (!Number.isFinite(itemMs) || !Number.isFinite(gStartMs) || !Number.isFinite(gEndMs)) return false
+      return Math.abs(gStartMs - itemMs) <= INCIDENT_GROUP_WINDOW_MS || Math.abs(gEndMs - itemMs) <= INCIDENT_GROUP_WINDOW_MS
+    })
+    if (match) {
+      match.actions.push(item)
+      if (item.status === 'pending_approval' && !match.pendingAction) {
+        match.pendingAction = item
+        match.status = 'pending_approval'
+      }
+      if (new Date(item.createdAt).getTime() < new Date(match.startedAt).getTime()) {
+        match.startedAt = item.createdAt
+      }
+      if (new Date(item.updatedAt || item.createdAt).getTime() > new Date(match.endedAt).getTime()) {
+        match.endedAt = item.updatedAt || item.createdAt
+        match.latestAction = item
+        if (!match.pendingAction) match.status = item.status
+      }
+    } else {
+      const cleanHex = item.id.replace(/[^a-f0-9]/gi, '').slice(0, 6).toLowerCase()
+      groups.push({
+        hashId: `#${cleanHex || 'inc001'}`,
+        key: item.id,
+        serviceId: item.serviceId,
+        serviceName: item.serviceName,
+        diagnosisLabel: item.diagnosisLabel,
+        source: item.source === 'RULES' ? 'RULES' : 'MODEL',
+        status: item.status,
+        pendingAction: item.status === 'pending_approval' ? item : null,
+        latestAction: item,
+        startedAt: item.createdAt,
+        endedAt: item.updatedAt || item.createdAt,
+        actions: [item],
+      })
+    }
+  }
+  return groups
+}
+
+const INCIDENTS_SEEN_KEY = 'healops.incidents.lastSeenAtMs'
+
+function readLastSeenMs(): number {
+  try {
+    const raw = window.localStorage.getItem(INCIDENTS_SEEN_KEY)
+    const parsed = raw ? Number(raw) : 0
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : Date.now() - 10 * 60 * 1000
+  } catch {
+    return Date.now() - 10 * 60 * 1000
+  }
+}
+
 export function IncidentsPage() {
   const { session, csrfToken } = useAuth()
   const { profile } = useUserProfile(session?.userId)
@@ -292,7 +380,6 @@ export function IncidentsPage() {
   const isAdmin = session?.role === 'ADMIN'
   const { refreshMs } = useActiveApplication()
   const { lastEvent, connection } = useLiveEvents()
-  const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
   const [mainTab, setMainTab] = useState<IncidentsMainTab>('approvals')
   const [page, setPage] = useState(1)
   const [group, setGroup] = useState<IncidentGroup>('all')
@@ -309,12 +396,37 @@ export function IncidentsPage() {
   const [decisionsPage, setDecisionsPage] = useState(1)
   const [decisionsPageSize, setDecisionsPageSize] = useState<string>('5')
   const [nowTickMs, setNowTickMs] = useState(() => Date.now())
+  const [seenBeforeEnterMs, setSeenBeforeEnterMs] = useState<number>(() => readLastSeenMs())
+  const [detailGroup, setDetailGroup] = useState<GroupedIncidentDecision | null>(null)
   const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!detailGroup) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetailGroup(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [detailGroup])
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTickMs(Date.now()), 30000)
     return () => window.clearInterval(id)
   }, [])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const now = Date.now()
+      try {
+        window.localStorage.setItem(INCIDENTS_SEEN_KEY, String(now))
+      } catch {
+        // ignore storage errors
+      }
+      setSeenBeforeEnterMs(now)
+      window.dispatchEvent(new CustomEvent('healops:incidents-seen', { detail: now }))
+    }, 4500)
+    return () => window.clearTimeout(timer)
+  }, [onnxState?.decisions?.length])
 
   const loadOnnxInference = useCallback(async () => {
     if (!session) return
@@ -381,9 +493,8 @@ export function IncidentsPage() {
 
   const load = useCallback(async () => {
     const data = await getIncidents(session!.accessToken, 0, subStatus || undefined, 100)
-    markSynced()
     return data
-  }, [session, subStatus, markSynced])
+  }, [session, subStatus])
   const refreshKey = useMemo(() => ({ lastEvent, connection }), [lastEvent, connection])
   const resource = useResource(load, refreshKey, refreshMs)
 
@@ -543,6 +654,7 @@ export function IncidentsPage() {
             const pagedItems = visibleItems.slice(startIdx, startIdx + INCIDENTS_PER_PAGE)
 
             const pendingApprovals = (onnxState?.decisions ?? []).filter((d) => d.status === 'pending_approval')
+            const groupedDecisions = groupIncidentDecisions(onnxState?.decisions ?? [])
 
             return (
               <>
@@ -555,7 +667,7 @@ export function IncidentsPage() {
                       className={`ios-segment${mainTab === 'approvals' ? ' is-active' : ''}`}
                       onClick={() => setMainTab('approvals')}
                     >
-                      Aprobación humana ({onnxState?.decisions?.length ?? 0})
+                      Aprobación humana ({groupedDecisions.length})
                     </button>
                     <button
                       type="button"
@@ -566,43 +678,6 @@ export function IncidentsPage() {
                     >
                       Histórico ({supervisedItems.length})
                     </button>
-                  </div>
-
-                  <div className="overview-inline-status">
-                    {onnxState?.modelActive && (
-                      <div className="status-popover-wrap" tabIndex={0}>
-                        <span className="status-traffic-pill incident-onnx-feedback-pill">
-                          <span className="traffic-dot tone-green" aria-hidden="true" />
-                          <span>Modelo IA principal</span>
-                        </span>
-                        <div className="status-tooltip-card" role="tooltip">
-                          <ul className="traffic-legend">
-                            <li className="is-current">
-                              <span className="traffic-dot tone-green" aria-hidden="true" />
-                              <div>
-                                <strong>Modelo IA (Principal)</strong>
-                                <span>Mitiga fallos leves y pide aprobación en graves.</span>
-                              </div>
-                            </li>
-                            <li>
-                              <span className="traffic-dot tone-amber" aria-hidden="true" />
-                              <div>
-                                <strong>Reglas (Respaldo)</strong>
-                                <span>Cubre caídas si el modelo no interviene.</span>
-                              </div>
-                            </li>
-                            <li>
-                              <span className="traffic-dot tone-red" aria-hidden="true" />
-                              <div>
-                                <strong>Manual (Crítico)</strong>
-                                <span>Requiere tu confirmación para ejecutarse.</span>
-                              </div>
-                            </li>
-                          </ul>
-                        </div>
-                      </div>
-                    )}
-                    <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
                   </div>
                 </div>
 
@@ -692,12 +767,11 @@ export function IncidentsPage() {
                       </div>
                     )}
 
-                    {(onnxState?.decisions?.length ?? 0) > 0 && (() => {
-                      const allDecisions = onnxState?.decisions ?? []
+                    {groupedDecisions.length > 0 && (() => {
                       const pageSizeNum = Math.max(1, Number(decisionsPageSize) || 5)
-                      const totalPages = Math.max(1, Math.ceil(allDecisions.length / pageSizeNum))
+                      const totalPages = Math.max(1, Math.ceil(groupedDecisions.length / pageSizeNum))
                       const safePage = Math.min(decisionsPage, totalPages)
-                      const pagedDecisions = allDecisions.slice(
+                      const pagedGroups = groupedDecisions.slice(
                         (safePage - 1) * pageSizeNum,
                         safePage * pageSizeNum,
                       )
@@ -714,7 +788,7 @@ export function IncidentsPage() {
                               <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={15} /></span>
                               <div>
                                 <h3>Actividad y aprobaciones</h3>
-                                <p>Activa el interruptor para aprobar; una vez ejecutada queda bloqueada e irreversible.</p>
+                                <p>Incidentes agrupados por servicio y diagnóstico con historial de acciones.</p>
                               </div>
                             </div>
                             <div className="incident-recent-controls">
@@ -734,63 +808,82 @@ export function IncidentsPage() {
                             <table className="incident-recent-table">
                               <thead>
                                 <tr>
-                                  <th>No.</th>
+                                  <th>ID</th>
                                   <th>Servicio</th>
                                   <th>Origen</th>
                                   <th>Diagnóstico</th>
                                   <th>Estado</th>
                                   <th>Tiempo</th>
-                                  <th>Detalle</th>
-                                  <th>Aprobar</th>
+                                  <th>Resolución</th>
+                                  <th>Acciones</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {pagedDecisions.map((item, idx) => {
-                                  const rowNumber = (safePage - 1) * pageSizeNum + idx + 1
-                                  const isPending = item.status === 'pending_approval'
-                                  const isApproved = item.status === 'approved_executed' || item.status === 'auto_executed'
-                                  const isLocked = !isPending || !isAdmin || decidingId === item.id
+                                {pagedGroups.map((grp) => {
+                                  const targetAction = grp.pendingAction ?? grp.latestAction
+                                  const isPending = Boolean(grp.pendingAction)
+                                  const isApproved = grp.status === 'approved_executed' || grp.status === 'auto_executed'
+                                  const isLocked = !isPending || !isAdmin || decidingId === targetAction.id
+                                  const tsMs = grp.endedAt ? new Date(grp.endedAt).getTime() : 0
+                                  const isFresh = Number.isFinite(tsMs) && tsMs > seenBeforeEnterMs
+                                  const rowClass = isPending
+                                    ? 'incident-row-pending'
+                                    : isFresh
+                                      ? 'incident-row-new'
+                                      : undefined
                                   return (
-                                    <tr key={item.id}>
-                                      <td className="incident-recent-num">{rowNumber}</td>
-                                      <td><strong>{item.serviceName}</strong></td>
+                                    <tr key={grp.key} className={rowClass}>
+                                      <td>
+                                        <code className="incident-hash-pill">{grp.hashId}</code>
+                                      </td>
+                                      <td><strong>{grp.serviceName}</strong></td>
                                       <td>
                                         <span className="pill-badge">
-                                          <SfIcon name={item.source === 'RULES' ? 'sliders' : 'cpu'} size={11} />
-                                          <span>{item.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
+                                          <SfIcon name={grp.source === 'RULES' ? 'sliders' : 'cpu'} size={11} />
+                                          <span>{grp.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
                                         </span>
                                       </td>
-                                      <td>{formatOnnxLabel(item.diagnosisLabel)}</td>
+                                      <td>{formatOnnxLabel(grp.diagnosisLabel)}</td>
                                       <td>
-                                        <span className="status-traffic-pill setup-decision-pill">
-                                          <span className={`traffic-dot tone-${decisionStatusTone(item.status)}`} aria-hidden="true" />
-                                          <span>{decisionStatusLabel(item.status)}</span>
-                                        </span>
+                                        <div className="incident-status-group">
+                                          <span className="status-traffic-pill setup-decision-pill">
+                                            <span className={`traffic-dot tone-${decisionStatusTone(grp.status)}`} aria-hidden="true" />
+                                            <span>{decisionStatusLabel(grp.status)}</span>
+                                          </span>
+                                          {grp.actions.length > 1 && (
+                                            <span className="incident-actions-count">{grp.actions.length} acciones</span>
+                                          )}
+                                        </div>
                                       </td>
                                       <td
                                         className="incident-recent-time"
-                                        title={item.updatedAt || item.createdAt ? new Date(item.updatedAt || item.createdAt).toLocaleString('es-EC') : undefined}
+                                        title={grp.endedAt ? new Date(grp.endedAt).toLocaleString('es-EC') : undefined}
                                       >
-                                        {formatRelativeTime(item.updatedAt || item.createdAt, nowTickMs)}
+                                        {formatRelativeTime(grp.endedAt, nowTickMs)}
                                       </td>
-                                      <td className="incident-recent-detail">
-                                        {renderDecisionDetail(item, approverName).map((segment, segIdx) =>
-                                          typeof segment === 'string'
-                                            ? <span key={`t-${segIdx}`}>{segment}</span>
-                                            : <strong key={segment.key}>{segment.bold}</strong>,
-                                        )}
+                                      <td className="incident-recent-time">
+                                        {formatResolutionDuration(grp.startedAt, grp.endedAt, isPending)}
                                       </td>
                                       <td>
-                                        <div className="incident-toggle-cell">
+                                        <div className="incident-actions-cell">
+                                          <button
+                                            type="button"
+                                            className="incident-eye-btn"
+                                            aria-label={`Ver detalle del incidente ${grp.hashId}`}
+                                            title="Ver detalle"
+                                            onClick={() => setDetailGroup(grp)}
+                                          >
+                                            <SfIcon name="eye" size={14} />
+                                          </button>
                                           <button
                                             type="button"
                                             role="switch"
                                             aria-checked={isApproved}
-                                            aria-label={isPending ? `Aprobar acción en ${item.serviceName}` : `Acción ${decisionStatusLabel(item.status)} (irreversible)`}
+                                            aria-label={isPending ? `Aprobar acción en ${grp.serviceName}` : `Acción ${decisionStatusLabel(grp.status)}`}
                                             title={isPending ? 'Aprobar y ejecutar' : 'Irreversible'}
                                             disabled={isLocked}
                                             className={`ios-approve-switch${isApproved ? ' is-on' : ''}${!isPending ? ' is-locked' : ''}`}
-                                            onClick={() => void handleOnnxDecision(item.id, 'approve')}
+                                            onClick={() => void handleOnnxDecision(targetAction.id, 'approve')}
                                           >
                                             <span className="ios-approve-thumb" aria-hidden="true">
                                               {!isPending && <SfIcon name="lock" size={10} />}
@@ -1021,6 +1114,69 @@ export function IncidentsPage() {
                   </div>
                 )}
                   </>
+                )}
+                {detailGroup && (
+                  <div
+                    className="incident-modal-backdrop"
+                    role="presentation"
+                    onClick={() => setDetailGroup(null)}
+                  >
+                    <div
+                      className="incident-modal-card"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label={`Detalle del incidente ${detailGroup.hashId}`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="incident-modal-head">
+                        <div className="incident-modal-title-row">
+                          <code className="incident-hash-pill">{detailGroup.hashId}</code>
+                          <h3>{detailGroup.serviceName}</h3>
+                          <span className="status-traffic-pill setup-decision-pill">
+                            <span className={`traffic-dot tone-${decisionStatusTone(detailGroup.status)}`} aria-hidden="true" />
+                            <span>{decisionStatusLabel(detailGroup.status)}</span>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="topo-edge-popover-close"
+                          aria-label="Cerrar"
+                          onClick={() => setDetailGroup(null)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div className="incident-modal-meta">
+                        <span>{formatOnnxLabel(detailGroup.diagnosisLabel)}</span>
+                        <span>Resolución {formatResolutionDuration(detailGroup.startedAt, detailGroup.endedAt, Boolean(detailGroup.pendingAction))}</span>
+                        <span>{detailGroup.actions.length} {detailGroup.actions.length === 1 ? 'acción' : 'acciones'}</span>
+                      </div>
+                      <ul className="incident-modal-timeline">
+                        {detailGroup.actions.map((act) => (
+                          <li key={act.id} className="incident-modal-step">
+                            <div className="incident-modal-step-top">
+                              <span className="status-traffic-pill setup-decision-pill">
+                                <span className={`traffic-dot tone-${decisionStatusTone(act.status)}`} aria-hidden="true" />
+                                <span>{decisionStatusLabel(act.status)}</span>
+                              </span>
+                              <span className="pill-badge">
+                                <SfIcon name={act.source === 'RULES' ? 'sliders' : 'cpu'} size={11} />
+                                <span>{act.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
+                              </span>
+                              <time>{formatRelativeTime(act.updatedAt || act.createdAt, nowTickMs)}</time>
+                            </div>
+                            <p className="incident-modal-step-body">
+                              {renderDecisionDetail(act, approverName).map((segment, segIdx) =>
+                                typeof segment === 'string'
+                                  ? <span key={`m-${segIdx}`}>{segment}</span>
+                                  : <strong key={segment.key}>{segment.bold}</strong>,
+                              )}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
                 )}
               </>
             )

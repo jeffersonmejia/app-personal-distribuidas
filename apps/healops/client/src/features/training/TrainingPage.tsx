@@ -219,7 +219,8 @@ export function TrainingPage() {
       })
       setData(res)
       if (!silent) {
-        if (res.onnxReady) setStep(4)
+        if (res.onnxReady && res.manifest) setStep(5)
+        else if (res.onnxReady) setStep(4)
         else if (res.activeRun) setStep(3)
         else if (res.lastGeneratedDataset) setStep(2)
       }
@@ -509,7 +510,10 @@ export function TrainingPage() {
 
               <div className="training-perf-footer">
                 <button type="button" className="setup-text-btn" onClick={() => setStep(4)}>
-                  Volver a Modelo activo
+                  Gestionar modelo
+                </button>
+                <button type="button" className="setup-text-btn" onClick={() => setStep(1)}>
+                  Reentrenar modelo
                 </button>
               </div>
             </div>

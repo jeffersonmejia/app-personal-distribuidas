@@ -16,11 +16,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::features::applications::infrastructure::postgres::PostgresApplicationsRepository;
 use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
+use crate::features::incidents::domain::{IncidentStatus, IncidentStatusEvent};
 use crate::features::intelligence::onnx_diagnosis::{OnnxPrediction, OnnxTreeEnsembleModel};
 use crate::features::observability::application::ports::TelemetrySnapshotSource;
 use crate::features::observability::domain::{ObservationState, ServiceNode};
 use crate::features::rules::application::hybrid_diagnosis::DiagnosisModelEvidence;
+use crate::features::rules::domain::RuleThresholds;
 
 const MAX_ARTIFACT_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 const DEFAULT_GITHUB_REPO: &str = "jeffersonmejia/app-personal-distribuidas";
@@ -45,6 +48,9 @@ pub struct TrainingHttpState {
     state_file: PathBuf,
     telemetry: Arc<dyn TelemetrySnapshotSource>,
     http_client: Client,
+    pool: Option<deadpool_postgres::Pool>,
+    applications: Option<Arc<PostgresApplicationsRepository>>,
+    events: Option<tokio::sync::broadcast::Sender<IncidentStatusEvent>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -422,9 +428,24 @@ impl TrainingHttpState {
             state_file,
             telemetry,
             http_client,
+            pool: None,
+            applications: None,
+            events: None,
         };
         state.reload_onnx_models();
         state
+    }
+
+    pub fn with_runtime_deps(
+        mut self,
+        pool: deadpool_postgres::Pool,
+        applications: Arc<PostgresApplicationsRepository>,
+        events: tokio::sync::broadcast::Sender<IncidentStatusEvent>,
+    ) -> Self {
+        self.pool = Some(pool);
+        self.applications = Some(applications);
+        self.events = Some(events);
+        self
     }
 
     pub fn read_manifest(&self) -> Option<serde_json::Value> {
@@ -807,6 +828,16 @@ struct ServiceOnnxInference {
     incident_in_next_60s: bool,
     incident_probability_60s: f64,
     prediction_inference_micros: u64,
+    #[serde(skip_serializing)]
+    http_p95_ms: Option<f64>,
+    #[serde(skip_serializing)]
+    http5xx_rate: Option<f64>,
+    #[serde(skip_serializing)]
+    cpu_ratio: Option<f64>,
+    #[serde(skip_serializing)]
+    ram_ratio: Option<f64>,
+    #[serde(skip_serializing)]
+    node_state: ObservationState,
 }
 
 #[derive(Serialize)]
@@ -962,6 +993,11 @@ fn evaluate_all_services(
                 incident_in_next_60s,
                 incident_probability_60s,
                 prediction_inference_micros,
+                http_p95_ms: node.http_p95_milliseconds,
+                http5xx_rate: node.http5xx_rate,
+                cpu_ratio: node.process_cpu_usage_ratio,
+                ram_ratio: node.jvm_heap_usage_ratio.or(node.system_memory_usage_ratio),
+                node_state: node.state,
             });
         }
     }
@@ -1002,25 +1038,168 @@ async fn run_safe_service_probe(client: &Client, service_id: &str) -> String {
     }
 }
 
+async fn load_active_thresholds(state: &TrainingHttpState) -> RuleThresholds {
+    if let Some(repo) = &state.applications
+        && let Ok(Some(thresholds)) = repo.get_thresholds_by_slug("microservices-lab").await
+    {
+        return thresholds;
+    }
+    RuleThresholds::default()
+}
+
+async fn record_onnx_notification(state: &TrainingHttpState, decision: &OnnxDecisionItem) {
+    let Some(pool) = &state.pool else {
+        return;
+    };
+    let Ok(mut conn) = pool.get().await else {
+        return;
+    };
+    let Ok(tx) = conn.transaction().await else {
+        return;
+    };
+    let fingerprint = format!("onnx:{}:{}", decision.service_id, decision.diagnosis_label);
+    let now_iso = decision.created_at.clone();
+    let sev_db = if decision.severity == "CRITICAL" {
+        "CRITICAL"
+    } else {
+        "WARNING"
+    };
+    let title = format!(
+        "{}: {}",
+        decision.service_name,
+        match decision.diagnosis_label.as_str() {
+            "elevated_latency" => "Latencia p95 crítica",
+            "http_5xx" => "Errores HTTP 5xx críticos",
+            "resource_saturation" => "Saturación de recursos",
+            "dependency_unavailable" => "Servicio o dependencia caída",
+            _ => "Anomalía crítica detectada",
+        }
+    );
+
+    let existing = tx
+        .query_opt(
+            "SELECT id, correlation_id FROM aiops.ops_incidents WHERE fingerprint = $1 AND status NOT IN ('RESUELTO', 'FALLIDO') FOR UPDATE",
+            &[&fingerprint],
+        )
+        .await
+        .ok()
+        .flatten();
+
+    let (incident_id, correlation_id) = if let Some(row) = existing {
+        let id: Uuid = row.get("id");
+        let corr: Uuid = row.get("correlation_id");
+        let _ = tx
+            .execute(
+                "UPDATE aiops.ops_incidents SET severity = $2, evidence_summary = $3, last_observed_at = $4::text::timestamptz WHERE id = $1",
+                &[&id, &sev_db, &decision.summary, &now_iso],
+            )
+            .await;
+        (id, corr)
+    } else {
+        let id = Uuid::new_v4();
+        let corr = Uuid::new_v4();
+        if tx
+            .execute(
+                "INSERT INTO aiops.ops_incidents (id, fingerprint, correlation_id, service_id, severity, status, title, evidence_summary, first_observed_at, last_observed_at) VALUES ($1, $2, $3, $4, $5, 'DETECTADO', $6, $7, $8::text::timestamptz, $8::text::timestamptz)",
+                &[
+                    &id,
+                    &fingerprint,
+                    &corr,
+                    &decision.service_id,
+                    &sev_db,
+                    &title,
+                    &decision.summary,
+                    &now_iso,
+                ],
+            )
+            .await
+            .is_err()
+        {
+            return;
+        }
+        (id, corr)
+    };
+
+    let event_id = Uuid::new_v4();
+    let inserted = tx
+        .query_one(
+            "INSERT INTO aiops.ops_incident_events (id, incident_id, correlation_id, event_type, summary, occurred_at) VALUES ($1, $2, $3, 'DIAGNOSIS', $4, $5::text::timestamptz) RETURNING to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at",
+            &[&event_id, &incident_id, &correlation_id, &decision.summary, &now_iso],
+        )
+        .await;
+    let Ok(event_row) = inserted else {
+        return;
+    };
+    let at: String = event_row.get("at");
+    if tx.commit().await.is_err() {
+        return;
+    }
+
+    if let Some(sender) = &state.events {
+        let _ = sender.send(IncidentStatusEvent::new(
+            incident_id,
+            correlation_id,
+            IncidentStatus::Detectado,
+            at,
+        ));
+    }
+}
+
 async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOnnxInference]) {
     let now = Utc::now();
     let now_iso = now.to_rfc3339();
+    let thresholds = load_active_thresholds(state).await;
+
     for svc in services {
         let is_fault = svc.diagnosis.label != "healthy";
         let high_risk = svc.incident_in_next_60s && svc.incident_probability_60s >= 0.65;
-        if !is_fault && !high_risk {
+        let latency_breach = svc
+            .http_p95_ms
+            .is_some_and(|ms| ms > thresholds.latency_p95_ms_threshold);
+        let http5xx_breach = svc
+            .http5xx_rate
+            .is_some_and(|rate| rate >= thresholds.http5xx_rate_threshold);
+        let cpu_breach = svc
+            .cpu_ratio
+            .is_some_and(|r| r >= thresholds.cpu_usage_threshold);
+        let ram_breach = svc
+            .ram_ratio
+            .is_some_and(|r| r >= thresholds.memory_usage_threshold);
+        let down_breach = svc.node_state == ObservationState::Down;
+
+        if !is_fault
+            && !high_risk
+            && !latency_breach
+            && !http5xx_breach
+            && !cpu_breach
+            && !ram_breach
+            && !down_breach
+        {
             continue;
         }
 
-        let is_critical = matches!(
-            svc.diagnosis.label.as_str(),
-            "http_5xx" | "resource_saturation" | "dependency_unavailable"
-        );
-        let effective_label = if is_fault {
+        let effective_label = if down_breach {
+            "dependency_unavailable".to_owned()
+        } else if http5xx_breach {
+            "http_5xx".to_owned()
+        } else if latency_breach {
+            "elevated_latency".to_owned()
+        } else if cpu_breach || ram_breach {
+            "resource_saturation".to_owned()
+        } else if is_fault {
             svc.diagnosis.label.clone()
         } else {
             "predictive_warning_60s".to_owned()
         };
+
+        let is_critical = matches!(
+            effective_label.as_str(),
+            "http_5xx" | "resource_saturation" | "dependency_unavailable"
+        ) || latency_breach
+            || http5xx_breach
+            || cpu_breach
+            || ram_breach
+            || down_breach;
 
         let recently_recorded = {
             let guard = state.inner.read();
@@ -1037,7 +1216,71 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
             continue;
         }
 
-        let decision = if is_critical {
+        let decision = if effective_label == "dependency_unavailable" {
+            let recovery_note = trigger_local_service_recovery(&svc.service_id)
+                .unwrap_or_else(|| "Orden de arranque automático enviada.".to_owned());
+            let completed_iso = Utc::now().to_rfc3339();
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: svc.service_id.clone(),
+                service_name: svc.service_name.clone(),
+                diagnosis_label: effective_label,
+                confidence: svc.diagnosis.confidence,
+                incident_probability_60s: svc.incident_probability_60s,
+                severity: "CRITICAL".to_owned(),
+                mode: "auto_mitigated".to_owned(),
+                source: "MODEL".to_owned(),
+                justification: "Servicio caído levantado automáticamente sin requerir aprobación humana.".to_owned(),
+                proposed_action: "Levantar servicio automáticamente".to_owned(),
+                status: "auto_executed".to_owned(),
+                summary: format!(
+                    "{} detectado fuera de línea y levantado automáticamente. {recovery_note}",
+                    svc.service_name
+                ),
+                decided_by: Some("Recuperación automática".to_owned()),
+                created_at: now_iso.clone(),
+                updated_at: completed_iso,
+            }
+        } else if is_critical {
+            let (proposed_action, summary) = match effective_label.as_str() {
+                "elevated_latency" => {
+                    let measured = svc.http_p95_ms.unwrap_or(0.0);
+                    (
+                        "Reiniciar servicio o aliviar carga".to_owned(),
+                        format!(
+                            "{} tiene latencia p95 crítica de {:.0} ms (umbral < {:.0} ms). Acción sugerida: aprobar recuperación en Incidentes o reiniciar {}.",
+                            svc.service_name,
+                            measured,
+                            thresholds.latency_p95_ms_threshold,
+                            svc.service_name,
+                        ),
+                    )
+                }
+                "http_5xx" => {
+                    let measured = svc.http5xx_rate.unwrap_or(0.0) * 100.0;
+                    (
+                        "Reiniciar servicio y verificar errores 5xx".to_owned(),
+                        format!(
+                            "{} registra errores HTTP 5xx de {:.1}% (umbral < {:.1}%). Acción sugerida: aprobar recuperación en Incidentes.",
+                            svc.service_name,
+                            measured,
+                            thresholds.http5xx_rate_threshold * 100.0,
+                        ),
+                    )
+                }
+                _ => {
+                    let cpu_pct = svc.cpu_ratio.unwrap_or(0.0) * 100.0;
+                    let ram_pct = svc.ram_ratio.unwrap_or(0.0) * 100.0;
+                    (
+                        "Liberar carga o reiniciar servicio".to_owned(),
+                        format!(
+                            "{} supera el umbral de recursos (CPU {:.0}%, RAM {:.0}%). Acción sugerida: aprobar reinicio controlado en Incidentes.",
+                            svc.service_name, cpu_pct, ram_pct,
+                        ),
+                    )
+                }
+            };
+
             OnnxDecisionItem {
                 id: Uuid::new_v4().to_string(),
                 service_id: svc.service_id.clone(),
@@ -1048,20 +1291,17 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                 severity: "CRITICAL".to_owned(),
                 mode: "human_approval".to_owned(),
                 source: "MODEL".to_owned(),
-                justification: "Detectado por modelo IA como motor principal al correlacionar latencia, errores y disponibilidad por encima de un patrón normal.".to_owned(),
-                proposed_action: "Levantar servicio y verificar salud".to_owned(),
+                justification: "Detectado por modelo IA al cruzar el umbral operativo configurado; requiere confirmación humana.".to_owned(),
+                proposed_action,
                 status: "pending_approval".to_owned(),
-                summary: format!(
-                    "Incidente crítico detectado por modelo ONNX en {} ({}% de confianza). Esperando confirmación humana.",
-                    svc.service_name,
-                    (svc.diagnosis.confidence * 100.0).round()
-                ),
+                summary,
                 decided_by: None,
                 created_at: now_iso.clone(),
                 updated_at: now_iso.clone(),
             }
         } else {
             let probe_note = run_safe_service_probe(&state.http_client, &svc.service_id).await;
+            let completed_iso = Utc::now().to_rfc3339();
             OnnxDecisionItem {
                 id: Uuid::new_v4().to_string(),
                 service_id: svc.service_id.clone(),
@@ -1080,9 +1320,13 @@ async fn process_onnx_decisions(state: &TrainingHttpState, services: &[ServiceOn
                 ),
                 decided_by: Some("Modelo ONNX".to_owned()),
                 created_at: now_iso.clone(),
-                updated_at: now_iso.clone(),
+                updated_at: completed_iso,
             }
         };
+
+        if decision.severity == "CRITICAL" {
+            record_onnx_notification(state, &decision).await;
+        }
 
         let mut guard = state.inner.write();
         guard.decisions.insert(0, decision);
@@ -1137,7 +1381,34 @@ async fn process_rule_fallback_decisions(state: &TrainingHttpState) {
             continue;
         }
 
-        let decision = if is_critical {
+        let decision = if label == "dependency_unavailable" {
+            let recovery_note = trigger_local_service_recovery(&node.id)
+                .unwrap_or_else(|| "Orden de arranque automático enviada.".to_owned());
+            let completed_iso = Utc::now().to_rfc3339();
+            OnnxDecisionItem {
+                id: Uuid::new_v4().to_string(),
+                service_id: node.id.clone(),
+                service_name: node.name.clone(),
+                diagnosis_label: label.to_owned(),
+                confidence: 1.0,
+                incident_probability_60s: 1.0,
+                severity: "CRITICAL".to_owned(),
+                mode: "auto_mitigated".to_owned(),
+                source: "RULES".to_owned(),
+                justification: format!(
+                    "{reason} Servicio levantado automáticamente sin aprobación humana."
+                ),
+                proposed_action: "Levantar servicio automáticamente".to_owned(),
+                status: "auto_executed".to_owned(),
+                summary: format!(
+                    "{} detectado fuera de línea por reglas y levantado automáticamente. {recovery_note}",
+                    node.name
+                ),
+                decided_by: Some("Motor de reglas".to_owned()),
+                created_at: now_iso.clone(),
+                updated_at: completed_iso,
+            }
+        } else if is_critical {
             OnnxDecisionItem {
                 id: Uuid::new_v4().to_string(),
                 service_id: node.id.clone(),
@@ -1151,7 +1422,7 @@ async fn process_rule_fallback_decisions(state: &TrainingHttpState) {
                 justification: format!(
                     "{reason} Respaldo determinista cuando el modelo IA no cubre el evento."
                 ),
-                proposed_action: "Levantar servicio y verificar salud".to_owned(),
+                proposed_action: "Reiniciar servicio y verificar errores 5xx".to_owned(),
                 status: "pending_approval".to_owned(),
                 summary: format!(
                     "Incidente crítico detectado por reglas en {}. Esperando confirmación humana.",
@@ -1163,6 +1434,7 @@ async fn process_rule_fallback_decisions(state: &TrainingHttpState) {
             }
         } else {
             let probe_note = run_safe_service_probe(&state.http_client, &node.id).await;
+            let completed_iso = Utc::now().to_rfc3339();
             OnnxDecisionItem {
                 id: Uuid::new_v4().to_string(),
                 service_id: node.id.clone(),
@@ -1179,7 +1451,7 @@ async fn process_rule_fallback_decisions(state: &TrainingHttpState) {
                 summary: format!("Anomalía leve atendida automáticamente por reglas. {probe_note}"),
                 decided_by: Some("Motor de reglas".to_owned()),
                 created_at: now_iso.clone(),
-                updated_at: now_iso.clone(),
+                updated_at: completed_iso,
             }
         };
 

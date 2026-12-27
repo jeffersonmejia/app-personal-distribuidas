@@ -1,6 +1,7 @@
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useEffect, useRef, useState } from 'react'
-import { NotificationCenter } from '../notifications/NotificationCenter'
+import { getIncidents, getOverview, request } from '../../shared/api/client'
+import type { ObservationState } from '../../shared/api/contracts'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
 import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
@@ -24,11 +25,30 @@ interface IslandAlert {
   sticky?: boolean
 }
 
+const ISLAND_REFRESH_PRESETS = [
+  { label: '3 s', seconds: 3 },
+  { label: '1 min', seconds: 60 },
+  { label: '5 min', seconds: 300 },
+  { label: '15 min', seconds: 900 },
+] as const
+
+function formatIslandStatus(status: ObservationState): { label: string; tone: 'green' | 'amber' | 'red' | 'gray' } {
+  if (status === 'UP') return { label: 'Saludable', tone: 'green' }
+  if (status === 'DEGRADED') return { label: 'Degradado', tone: 'amber' }
+  if (status === 'DOWN') return { label: 'Caído', tone: 'red' }
+  return { label: 'Sin señal', tone: 'gray' }
+}
+
+function formatIslandInterval(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`
+  if (seconds % 60 === 0) return `${seconds / 60} min`
+  return `${seconds} s`
+}
+
 const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: boolean }> = [
   { to: '/', label: 'Inicio', icon: 'house', end: true },
-  { to: '/services', label: 'Servicios', icon: 'server' },
+  { to: '/services', label: 'Topología', icon: 'server' },
   { to: '/incidents', label: 'Incidentes', icon: 'clock' },
-  { to: '/rules', label: 'Reglas', icon: 'sliders' },
   { to: '/settings', label: 'Ajustes', icon: 'gear' },
 ]
 
@@ -230,10 +250,113 @@ function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
 
 export function AppShell() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { session, signOut } = useAuth()
   const { profile } = useUserProfile(session?.userId)
   const { lastEvent, connection } = useLiveEvents()
   const [asideAvatarBroken, setAsideAvatarBroken] = useState(false)
+  const { refreshSeconds, refreshMs, savingRefresh, setActiveAppRefreshSeconds } = useActiveApplication()
+  const [appStatus, setAppStatus] = useState<ObservationState>('UNKNOWN')
+  const [incidentBadgeCount, setIncidentBadgeCount] = useState<number>(0)
+  const [unreadIncidentDot, setUnreadIncidentDot] = useState<boolean>(false)
+  const [refreshOpen, setRefreshOpen] = useState(false)
+  const islandRef = useRef<HTMLElement>(null)
+  const isAdmin = session?.role === 'ADMIN'
+  const islandStatus = formatIslandStatus(appStatus)
+
+  useEffect(() => {
+    if (!location.pathname.startsWith('/incidents')) return
+    const timer = window.setTimeout(() => {
+      const now = Date.now()
+      try {
+        window.localStorage.setItem('healops.incidents.lastSeenAtMs', String(now))
+      } catch {
+        // ignore storage errors
+      }
+      setUnreadIncidentDot(false)
+      setIncidentBadgeCount(0)
+    }, 1_800)
+    return () => window.clearTimeout(timer)
+  }, [location.pathname])
+
+  useEffect(() => {
+    const onSeen = () => {
+      setUnreadIncidentDot(false)
+      setIncidentBadgeCount(0)
+    }
+    window.addEventListener('healops:incidents-seen', onSeen)
+    return () => window.removeEventListener('healops:incidents-seen', onSeen)
+  }, [])
+
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    const fetchStatus = () => {
+      let lastSeenMs = 0
+      try {
+        lastSeenMs = Number(window.localStorage.getItem('healops.incidents.lastSeenAtMs') ?? '0') || 0
+      } catch {
+        lastSeenMs = 0
+      }
+      Promise.all([
+        getOverview(session.accessToken).catch(() => null),
+        getIncidents(session.accessToken, 0).catch(() => null),
+        request<{ decisions: Array<{ status: string; createdAt?: string; updatedAt?: string }> }>('/api/v1/training/model/live', {
+          token: session.accessToken,
+        }).catch(() => null),
+      ]).then(([overview, incidentsRes, live]) => {
+        if (!active) return
+        if (overview) setAppStatus(overview.collectionStatus)
+        if (location.pathname.startsWith('/incidents')) {
+          setIncidentBadgeCount(0)
+          setUnreadIncidentDot(false)
+          return
+        }
+        const unseenIncidents = incidentsRes?.items.filter((inc) => {
+          const ts = new Date(inc.lastObservedAt || inc.firstObservedAt).getTime()
+          return inc.status !== 'RESUELTO' && (!lastSeenMs || ts > lastSeenMs)
+        }).length ?? 0
+        const unseenDecisions = live?.decisions.filter((d) => {
+          const ts = new Date(d.updatedAt || d.createdAt || 0).getTime()
+          return d.status === 'pending_approval' || (lastSeenMs > 0 && ts > lastSeenMs)
+        }).length ?? 0
+        setIncidentBadgeCount(Math.max(unseenIncidents, unseenDecisions))
+      })
+    }
+    fetchStatus()
+    const id = window.setInterval(fetchStatus, Math.max(3000, Math.min(refreshMs, 10_000)))
+    return () => {
+      active = false
+      window.clearInterval(id)
+    }
+  }, [session, refreshMs, lastEvent, location.pathname])
+
+  useEffect(() => {
+    const onStatusUpdated = (event: Event) => {
+      const next = (event as CustomEvent<ObservationState>).detail
+      if (next) setAppStatus(next)
+    }
+    window.addEventListener('healops:status-updated', onStatusUpdated)
+    return () => window.removeEventListener('healops:status-updated', onStatusUpdated)
+  }, [])
+
+  useEffect(() => {
+    if (!refreshOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRefreshOpen(false)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (islandRef.current && !islandRef.current.contains(event.target as Node)) {
+        setRefreshOpen(false)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [refreshOpen])
   const [islandAlert, setIslandAlert] = useState<IslandAlert | null>(null)
   const [renderedIslandAlert, setRenderedIslandAlert] = useState<IslandAlert | null>(null)
   const islandTimerRef = useRef<number | null>(null)
@@ -319,15 +442,64 @@ export function AppShell() {
     const status = lastEvent.payload.status
     const isResolved = status === 'RESUELTO'
     const isCritical = status === 'DETECTADO' || status === 'FALLIDO'
-    showIslandAlert({
+    if (isCritical || !isResolved) {
+      setIncidentBadgeCount((count) => Math.max(1, count))
+      if (!location.pathname.startsWith('/incidents')) {
+        setUnreadIncidentDot(true)
+      }
+    }
+    const fallbackAlert: IslandAlert = {
       id: `${lastEvent.incidentId}-${lastEvent.occurredAt}`,
       tone: isResolved ? 'green' : isCritical ? 'red' : 'amber',
       icon: isResolved ? 'checkmarkCircle' : isCritical ? 'bolt' : 'exclamation',
       title: isResolved ? 'Incidente resuelto' : isCritical ? 'Incidente detectado' : 'Incidente actualizado',
-      detail: `Estado ${status.toLowerCase().replace(/_/g, ' ')}`,
-      route: `/incidents/${lastEvent.incidentId}`,
-    })
-  }, [lastEvent])
+      detail: isCritical ? 'Revisar y aprobar en Incidentes' : `Estado ${status.toLowerCase().replace(/_/g, ' ')}`,
+      route: isCritical ? '/incidents' : `/incidents/${lastEvent.incidentId}`,
+    }
+
+    if (!isCritical || !session) {
+      showIslandAlert(fallbackAlert)
+      return
+    }
+
+    let active = true
+    request<{
+      decisions: Array<{
+        id: string
+        serviceName: string
+        diagnosisLabel: string
+        proposedAction: string
+        status: string
+      }>
+    }>('/api/v1/training/model/live', { token: session.accessToken })
+      .then((res) => {
+        if (!active) return
+        const pending = res.decisions.find((item) => item.status === 'pending_approval')
+        if (pending) {
+          const faultTitle = pending.diagnosisLabel === 'elevated_latency'
+            ? 'Latencia crítica'
+            : pending.diagnosisLabel === 'http_5xx'
+              ? 'Errores 5xx críticos'
+              : pending.diagnosisLabel === 'resource_saturation'
+                ? 'Recursos saturados'
+                : 'Fallo crítico'
+          showIslandAlert({
+            id: `${lastEvent.incidentId}-${pending.id}`,
+            tone: 'red',
+            icon: 'bolt',
+            title: `${faultTitle} (${pending.serviceName})`,
+            detail: `${pending.proposedAction} — Ir a Incidentes`,
+            route: '/incidents',
+          }, 12000)
+          return
+        }
+        showIslandAlert(fallbackAlert)
+      })
+      .catch(() => {
+        if (active) showIslandAlert(fallbackAlert)
+      })
+    return () => { active = false }
+  }, [lastEvent, session])
 
   useEffect(() => {
     if (connection === 'reconnecting') {
@@ -357,8 +529,18 @@ export function AppShell() {
     <div className="app-frame" ref={frameRef}>
       <div className="app-bg-image" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
-      <header className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}`}>
+      <header
+        ref={islandRef}
+        className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}${refreshOpen ? ' is-refresh-open' : ''}`}
+      >
         <ColorSchemeToggle />
+
+        {session && (
+          <span className={`island-status-pill tone-${islandStatus.tone}`} aria-label={`Estado actual: ${islandStatus.label}`}>
+            <i className="traffic-dot" aria-hidden="true" />
+            <span>{islandStatus.label}</span>
+          </span>
+        )}
 
         <div
           className={`island-activity-shell${islandAlert ? ' is-open' : ''}`}
@@ -401,7 +583,46 @@ export function AppShell() {
           )}
         </div>
 
-        {session && <NotificationCenter />}
+        {session && (
+          <>
+            <button
+              type="button"
+              className={`island-clock-btn${refreshOpen ? ' is-open' : ''}`}
+              aria-expanded={refreshOpen}
+              aria-label={`Ajustar intervalo de actualización (${formatIslandInterval(refreshSeconds)})`}
+              title={`Actualizar cada ${formatIslandInterval(refreshSeconds)}`}
+              onClick={() => {
+                setRefreshOpen((open) => !open)
+                if (islandAlert && !islandAlert.sticky) clearIslandAlert()
+              }}
+            >
+              <SfIcon name="clock" size={14} />
+            </button>
+
+            <div className={`island-refresh-shell${refreshOpen ? ' is-open' : ''}`} aria-hidden={!refreshOpen}>
+              <div className="island-refresh-options" role="group" aria-label="Intervalo de actualización">
+                {ISLAND_REFRESH_PRESETS.map((preset) => {
+                  const selected = refreshSeconds === preset.seconds
+                  return (
+                    <button
+                      key={preset.seconds}
+                      type="button"
+                      className={`island-refresh-option${selected ? ' is-active' : ''}`}
+                      tabIndex={refreshOpen ? 0 : -1}
+                      disabled={!isAdmin || savingRefresh}
+                      onClick={() => {
+                        void setActiveAppRefreshSeconds(preset.seconds)
+                        setRefreshOpen(false)
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </>
+        )}
       </header>
       <div className="workspace">
         <nav className="primary-nav" aria-label="Secciones principales">
@@ -426,6 +647,23 @@ export function AppShell() {
                 <SfIcon name={item.icon} size={18} />
               </span>
               <span>{item.label}</span>
+              {item.to === '/incidents' && !location.pathname.startsWith('/incidents') && (incidentBadgeCount > 0 || unreadIncidentDot || appStatus === 'DEGRADED' || appStatus === 'DOWN') && (
+                incidentBadgeCount > 0 ? (
+                  <span
+                    className="nav-incident-badge"
+                    aria-label={`${incidentBadgeCount} incidentes activos`}
+                    title={`${incidentBadgeCount} incidentes activos`}
+                  >
+                    {incidentBadgeCount > 99 ? '99+' : incidentBadgeCount}
+                  </span>
+                ) : (
+                  <span
+                    className="nav-incident-dot"
+                    aria-label="Incidente detectado"
+                    title="Incidente detectado"
+                  />
+                )
+              )}
             </NavLink>
           ))}
           {session && (

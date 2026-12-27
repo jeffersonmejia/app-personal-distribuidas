@@ -164,6 +164,7 @@ pub struct TelemetryOverview {
     pub process_cpu_usage_ratio: Option<f64>,
     pub system_memory_usage_ratio: Option<f64>,
     pub jvm_heap_usage_ratio: Option<f64>,
+    pub storage_usage_ratio: Option<f64>,
     pub active_incident_count: Option<u32>,
     pub resolved_incident_count_24h: Option<u32>,
     pub recovery_count_24h: Option<u32>,
@@ -220,9 +221,6 @@ pub fn service_state(
     {
         return ObservationState::Degraded;
     }
-    if http5xx_rate.is_none() || http_p95_milliseconds.is_none() {
-        return ObservationState::Unknown;
-    }
     ObservationState::Up
 }
 
@@ -235,12 +233,15 @@ pub fn collection_state(nodes: &[ServiceNode]) -> ObservationState {
         return ObservationState::Unknown;
     }
 
-    let service_count = nodes.iter().filter(|node| !node.is_database()).count();
-    let up_count = observed
+    let services_all_up = nodes
         .iter()
-        .filter(|node| node.state == ObservationState::Up)
-        .count();
-    if up_count == service_count {
+        .filter(|node| !node.is_database())
+        .all(|node| node.state == ObservationState::Up);
+    let any_db_unhealthy = nodes
+        .iter()
+        .filter(|node| node.is_database())
+        .any(|node| matches!(node.state, ObservationState::Down | ObservationState::Degraded));
+    if services_all_up && !any_db_unhealthy {
         ObservationState::Up
     } else {
         ObservationState::Degraded

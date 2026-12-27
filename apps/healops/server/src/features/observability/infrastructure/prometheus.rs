@@ -365,6 +365,8 @@ pub enum InstantMetric {
     MicroservicesOrdersOrderCreateFailureObservedAt,
     ContainerRunningByApplication,
     ContainerObservedAtByApplication,
+    StorageUsageRatio,
+    UnifiedAppJvmHeapRatio,
 }
 
 impl InstantMetric {
@@ -499,6 +501,12 @@ impl InstantMetric {
                 .unwrap_or_else(|| {
                     format!("aiops_container_observed_at_seconds{{{container_selector}}}")
                 }),
+            Self::StorageUsageRatio => {
+                "sum(disk_total_bytes - disk_free_bytes) / sum(disk_total_bytes)".to_owned()
+            }
+            Self::UnifiedAppJvmHeapRatio => {
+                "sum(jvm_memory_used_bytes{area=\"heap\",job=~\"microservices-.*\"}) / sum(jvm_memory_max_bytes{area=\"heap\",job=~\"microservices-.*\"})".to_owned()
+            }
         }
     }
 

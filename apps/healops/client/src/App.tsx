@@ -25,7 +25,6 @@ const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
-const RulesPage = lazy(() => import('./features/rules/RulesPage').then((module) => ({ default: module.RulesPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 
@@ -209,7 +208,7 @@ function AuthenticatedRoutes() {
       <Route path="services" element={<ServicesPage />} />
       <Route path="incidents" element={<IncidentsPage />} />
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
-      <Route path="rules" element={<RulesPage />} />
+      <Route path="rules" element={<Navigate to="/settings?tab=rules" replace />} />
       <Route path="training" element={<Navigate to="/settings?tab=training" replace />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="profile" element={<ProfilePage />} />

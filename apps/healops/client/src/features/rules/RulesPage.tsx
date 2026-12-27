@@ -29,7 +29,6 @@ import {
   ResourceMessage,
   StatePill,
 } from '../../shared/ui/ResourceMessage'
-import { RefreshIntervalPicker, useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, RulesSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
@@ -1005,11 +1004,10 @@ function buildConditionSummary(
   return `${metric.token} ${operator} ${cleanVal}${unitPart}${windowPart}`
 }
 
-export function RulesPage() {
+export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { session, csrfToken } = useAuth()
   const { activeApp, refreshMs } = useActiveApplication()
   const { lastEvent } = useLiveEvents()
-  const { lastSyncedAt, justUpdated, markSynced } = useSyncPulse()
   const [section, setSection] = useState<RulesSection>('live')
   const [lastTestTab, setLastTestTab] = useState<'fire' | 'simulator'>('fire')
   const [lastManageTab, setLastManageTab] = useState<'catalog' | 'create'>('catalog')
@@ -1100,9 +1098,8 @@ export function RulesPage() {
   const loadCatalog = useCallback(() => getRules(session!.accessToken), [session])
   const loadAssessment = useCallback(async () => {
     const data = await getRuleAssessment(session!.accessToken)
-    markSynced()
     return data
-  }, [session, markSynced])
+  }, [session])
   const loadApplications = useCallback(() => listApplications(session!.accessToken), [session])
 
   const catalog = useResource(loadCatalog)
@@ -1268,12 +1265,14 @@ export function RulesPage() {
 
   return (
     <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>Reglas</h2>
-          <p>Evaluación determinista de salud, diagnóstico y riesgo operativo.</p>
+      {!embedded && (
+        <div className="page-heading">
+          <div>
+            <h2>Reglas</h2>
+            <p>Evaluación determinista de salud, diagnóstico y riesgo operativo.</p>
+          </div>
         </div>
-      </div>
+      )}
 
       {initialSkeleton ? (
         <RulesSkeleton label="Cargando motor de reglas…" />
@@ -1308,9 +1307,6 @@ export function RulesPage() {
               >
                 {isAdmin ? 'Gestión' : 'Catálogo'}
               </button>
-            </div>
-            <div className="overview-inline-status">
-              <RefreshIntervalPicker lastSyncedAt={lastSyncedAt} justUpdated={justUpdated} />
             </div>
           </div>
 

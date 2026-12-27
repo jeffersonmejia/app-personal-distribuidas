@@ -51,6 +51,11 @@ pub fn router_with_pool(source: Arc<dyn TelemetrySnapshotSource>, pool: Pool) ->
 fn build_router(state: ObservabilityState) -> Router {
     Router::new()
         .route("/api/v1/observability/overview", get(overview))
+        .route("/api/v1/observability/databases", get(databases_metrics))
+        .route(
+            "/api/v1/observability/services-history",
+            get(services_history),
+        )
         .route("/api/v1/services", get(topology))
         .route("/api/v1/services/runtime-info", get(services_runtime_info))
         .route(
@@ -103,6 +108,274 @@ async fn overview(State(state): State<ObservabilityState>) -> Response {
         }
         Err(error) => telemetry_error(error),
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DatabaseMetricsItem {
+    service_id: &'static str,
+    name: &'static str,
+    schema: &'static str,
+    engine: &'static str,
+    port: u16,
+    connections_active: Option<f64>,
+    connections_idle: Option<f64>,
+    connections_max: Option<f64>,
+    connections_pending: Option<f64>,
+    connections_timeouts: Option<f64>,
+    acquire_avg_ms: Option<f64>,
+    usage_avg_ms: Option<f64>,
+    connections_history: Vec<MetricPointResponse>,
+    latency_history: Vec<MetricPointResponse>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DatabaseMetricsListResponse {
+    items: Vec<DatabaseMetricsItem>,
+}
+
+#[derive(Deserialize)]
+struct PromQueryEnvelope {
+    data: Option<PromQueryData>,
+}
+
+#[derive(Deserialize)]
+struct PromQueryData {
+    result: Vec<PromQuerySample>,
+}
+
+#[derive(Deserialize)]
+struct PromQuerySample {
+    metric: HashMap<String, String>,
+    value: Option<(f64, String)>,
+}
+
+#[derive(Deserialize)]
+struct PromRangeEnvelope {
+    data: Option<PromRangeData>,
+}
+
+#[derive(Deserialize)]
+struct PromRangeData {
+    result: Vec<PromRangeSeries>,
+}
+
+#[derive(Deserialize)]
+struct PromRangeSeries {
+    metric: HashMap<String, String>,
+    values: Option<Vec<(f64, String)>>,
+}
+
+async fn query_prom_range_by_job(
+    client: &reqwest::Client,
+    base_url: &str,
+    encoded_query: &str,
+    start: u64,
+    end: u64,
+    scale: f64,
+) -> HashMap<String, Vec<MetricPointResponse>> {
+    let mut out: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
+    let url = format!(
+        "{base_url}/api/v1/query_range?query={encoded_query}&start={start}&end={end}&step=30s"
+    );
+    let Ok(resp) = client.get(url).send().await else {
+        return out;
+    };
+    let Ok(envelope) = resp.json::<PromRangeEnvelope>().await else {
+        return out;
+    };
+    let Some(data) = envelope.data else {
+        return out;
+    };
+    for series in data.result {
+        let Some(job) = series.metric.get("job").cloned() else {
+            continue;
+        };
+        let Some(points) = series.values else {
+            continue;
+        };
+        let mapped: Vec<MetricPointResponse> = points
+            .into_iter()
+            .filter_map(|(ts, raw)| {
+                let v = raw.parse::<f64>().ok()?;
+                if !v.is_finite() {
+                    return None;
+                }
+                let ms = (ts * 1000.0).round() as i64;
+                Some(MetricPointResponse {
+                    timestamp: format_instant(ms),
+                    value: v * scale,
+                })
+            })
+            .collect();
+        if !mapped.is_empty() {
+            out.insert(job, mapped);
+        }
+    }
+    out
+}
+
+async fn databases_metrics() -> Response {
+    let base_url = std::env::var("AIOPS_PROMETHEUS_BASE_URL")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:9090".to_owned());
+
+    let encoded_query = "%7B__name__%3D~%22hikaricp_connections_%28active%7Cidle%7Cmax%7Cpending%7Ctimeout_total%7Cacquire_seconds_sum%7Cacquire_seconds_count%7Cusage_seconds_sum%7Cusage_seconds_count%29%22%7D";
+    let mut values: HashMap<(String, String), f64> = HashMap::new();
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_u64, |d| d.as_secs());
+    let start_secs = now_secs.saturating_sub(1800);
+
+    let mut conn_history_map: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
+    let mut lat_history_map: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
+
+    if let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(2))
+        .build()
+    {
+        let instant_fut = async {
+            let Ok(resp) = client
+                .get(format!("{base_url}/api/v1/query?query={encoded_query}"))
+                .send()
+                .await
+            else {
+                return;
+            };
+            if let Ok(envelope) = resp.json::<PromQueryEnvelope>().await
+                && let Some(data) = envelope.data
+            {
+                for sample in data.result {
+                    let Some(job) = sample.metric.get("job").cloned() else {
+                        continue;
+                    };
+                    let Some(name) = sample.metric.get("__name__").cloned() else {
+                        continue;
+                    };
+                    if let Some((_, raw)) = sample.value
+                        && let Ok(parsed) = raw.parse::<f64>()
+                        && parsed.is_finite()
+                    {
+                        values.insert((job, name), parsed);
+                    }
+                }
+            }
+        };
+        let conn_q = "hikaricp_connections_active%20%2B%20hikaricp_connections_idle%20or%20hikaricp_connections_active";
+        let lat_q = "hikaricp_connections_usage_seconds_sum%20%2F%20clamp_min%28hikaricp_connections_usage_seconds_count%2C%201%29";
+
+        let (_, ch, lh) = tokio::join!(
+            instant_fut,
+            query_prom_range_by_job(&client, &base_url, conn_q, start_secs, now_secs, 1.0),
+            query_prom_range_by_job(&client, &base_url, lat_q, start_secs, now_secs, 1000.0),
+        );
+        conn_history_map = ch;
+        lat_history_map = lh;
+    }
+
+    let specs: [(&'static str, &'static str, &'static str); 3] = [
+        ("microservices-auth", "Auth DB", "auth"),
+        ("microservices-products", "Productos DB", "products"),
+        ("microservices-orders", "Pedidos DB", "orders"),
+    ];
+
+    let items = specs
+        .into_iter()
+        .map(|(service_id, name, schema)| {
+            let get_val = |metric: &str| values.get(&(service_id.to_owned(), metric.to_owned())).copied();
+            let avg_ms = |sum_metric: &str, count_metric: &str| -> Option<f64> {
+                let sum = get_val(sum_metric)?;
+                let count = get_val(count_metric)?;
+                if count > 0.0 {
+                    Some((sum / count) * 1000.0)
+                } else {
+                    Some(0.0)
+                }
+            };
+            DatabaseMetricsItem {
+                service_id,
+                name,
+                schema,
+                engine: "PostgreSQL 18",
+                port: 55433,
+                connections_active: get_val("hikaricp_connections_active"),
+                connections_idle: get_val("hikaricp_connections_idle"),
+                connections_max: get_val("hikaricp_connections_max"),
+                connections_pending: get_val("hikaricp_connections_pending"),
+                connections_timeouts: get_val("hikaricp_connections_timeout_total"),
+                acquire_avg_ms: avg_ms(
+                    "hikaricp_connections_acquire_seconds_sum",
+                    "hikaricp_connections_acquire_seconds_count",
+                ),
+                usage_avg_ms: avg_ms(
+                    "hikaricp_connections_usage_seconds_sum",
+                    "hikaricp_connections_usage_seconds_count",
+                ),
+                connections_history: conn_history_map.remove(service_id).unwrap_or_default(),
+                latency_history: lat_history_map.remove(service_id).unwrap_or_default(),
+            }
+        })
+        .collect();
+
+    (StatusCode::OK, Json(DatabaseMetricsListResponse { items })).into_response()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceHistoryItem {
+    service_id: String,
+    request_history: Vec<MetricPointResponse>,
+    latency_history: Vec<MetricPointResponse>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServicesHistoryResponse {
+    items: Vec<ServiceHistoryItem>,
+}
+
+async fn services_history() -> Response {
+    let base_url = std::env::var("AIOPS_PROMETHEUS_BASE_URL")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:9090".to_owned());
+
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_u64, |d| d.as_secs());
+    let start_secs = now_secs.saturating_sub(1800);
+
+    let mut req_map: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
+    let mut lat_map: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
+
+    if let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(2))
+        .build()
+    {
+        let req_q = "sum%20by%20%28job%29%20%28rate%28http_server_requests_seconds_count%7Bjob%3D~%22microservices-.*%22%7D%5B1m%5D%29%29";
+        let lat_q = "histogram_quantile%280.95%2C%20sum%20by%20%28job%2C%20le%29%20%28rate%28http_server_requests_seconds_bucket%7Bjob%3D~%22microservices-.*%22%7D%5B1m%5D%29%29%29";
+        let (rm, lm) = tokio::join!(
+            query_prom_range_by_job(&client, &base_url, req_q, start_secs, now_secs, 1.0),
+            query_prom_range_by_job(&client, &base_url, lat_q, start_secs, now_secs, 1000.0),
+        );
+        req_map = rm;
+        lat_map = lm;
+    }
+
+    let items = ["microservices-auth", "microservices-products", "microservices-orders"]
+        .into_iter()
+        .map(|service_id| ServiceHistoryItem {
+            service_id: service_id.to_owned(),
+            request_history: req_map.remove(service_id).unwrap_or_default(),
+            latency_history: lat_map.remove(service_id).unwrap_or_default(),
+        })
+        .collect();
+
+    (StatusCode::OK, Json(ServicesHistoryResponse { items })).into_response()
 }
 
 async fn topology(State(state): State<ObservabilityState>) -> Response {
@@ -820,6 +1093,7 @@ struct OverviewResponse {
     process_cpu_usage_ratio: Option<f64>,
     system_memory_usage_ratio: Option<f64>,
     jvm_heap_usage_ratio: Option<f64>,
+    storage_usage_ratio: Option<f64>,
     active_incident_count: Option<u32>,
     resolved_incident_count_24h: Option<u32>,
     recovery_count_24h: Option<u32>,
@@ -845,6 +1119,7 @@ impl From<TelemetryOverview> for OverviewResponse {
             process_cpu_usage_ratio: value.process_cpu_usage_ratio,
             system_memory_usage_ratio: value.system_memory_usage_ratio,
             jvm_heap_usage_ratio: value.jvm_heap_usage_ratio,
+            storage_usage_ratio: value.storage_usage_ratio,
             active_incident_count: value.active_incident_count,
             resolved_incident_count_24h: value.resolved_incident_count_24h,
             recovery_count_24h: value.recovery_count_24h,
