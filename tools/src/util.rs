@@ -109,7 +109,7 @@ pub fn prompt(text: &str) -> io::Result<String> {
     io::stdout().flush()?;
     let mut value = String::new();
     io::stdin().read_line(&mut value)?;
-    Ok(value.trim().to_owned())
+    Ok(value.trim_start_matches('\u{feff}').trim().to_owned())
 }
 
 pub fn spawn_detached(program: &str, args: &[String], cwd: &Path) -> io::Result<()> {

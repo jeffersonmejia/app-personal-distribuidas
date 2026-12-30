@@ -89,6 +89,16 @@ function formatFreshness(lastPolledAt: number | null, nowMs: number): string {
   return `hace ${Math.floor(mins / 60)}h`
 }
 
+function detectMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } }
+  const platform = nav.userAgentData?.platform ?? navigator.platform ?? ''
+  return /mac/i.test(platform)
+}
+
+const IS_MAC_PLATFORM = detectMacPlatform()
+const ISLAND_SHORTCUT_LABEL = IS_MAC_PLATFORM ? '⌘K' : 'Ctrl K'
+
 const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: boolean }> = [
   { to: '/', label: 'Inicio', icon: 'house', end: true },
   { to: '/services', label: 'Topología', icon: 'server' },
@@ -389,6 +399,37 @@ export function AppShell() {
   }, [controlCenterOpen])
 
   useEffect(() => {
+    if (!session) return
+    const isEditableElement = (el: HTMLElement | null): boolean =>
+      Boolean(
+        el &&
+          (el.tagName === 'INPUT' ||
+            el.tagName === 'TEXTAREA' ||
+            el.tagName === 'SELECT' ||
+            el.isContentEditable),
+      )
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const hasPrimaryModifier = IS_MAC_PLATFORM
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey
+      if (!hasPrimaryModifier || event.shiftKey || event.altKey) return
+      if (event.key.toLowerCase() !== 'k') return
+      if (
+        isEditableElement(event.target as HTMLElement | null) ||
+        isEditableElement(document.activeElement as HTMLElement | null)
+      ) {
+        return
+      }
+      event.preventDefault()
+      setControlCenterOpen((open) => !open)
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [session])
+
+  useEffect(() => {
     if (!controlCenterOpen && !profileMenuOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -618,6 +659,7 @@ export function AppShell() {
                 aria-expanded={controlCenterOpen}
                 aria-controls="island-control-center"
                 aria-label={`Centro de Control (${islandStatus.label})`}
+                aria-keyshortcuts={IS_MAC_PLATFORM ? 'Meta+K' : 'Control+K'}
                 tabIndex={islandAlert ? -1 : 0}
                 onClick={() => {
                   setControlCenterOpen((open) => !open)
@@ -643,6 +685,12 @@ export function AppShell() {
               )}
             </div>
           </div>
+        )}
+
+        {session && !controlCenterOpen && !islandAlert && (
+          <span className="island-shortcut-tooltip" aria-hidden="true">
+            <kbd>{ISLAND_SHORTCUT_LABEL}</kbd>
+          </span>
         )}
 
         <div
@@ -770,9 +818,14 @@ export function AppShell() {
                     )}
                   </div>
 
-                  <div className="icc-live-meta" title={`WebSocket: ${wsStatus.label}`}>
-                    <span className={`icc-ws-dot tone-${wsStatus.tone}`} aria-hidden="true" />
-                    <span>{freshnessLabel}</span>
+                  <div className="icc-header-meta">
+                    <div className="icc-live-meta" title={`WebSocket: ${wsStatus.label}`}>
+                      <span className={`icc-ws-dot tone-${wsStatus.tone}`} aria-hidden="true" />
+                      <span>{freshnessLabel}</span>
+                    </div>
+                    <kbd className="icc-shortcut-hint" title={`Atajo de teclado: ${ISLAND_SHORTCUT_LABEL}`}>
+                      {ISLAND_SHORTCUT_LABEL}
+                    </kbd>
                   </div>
                 </div>
 
