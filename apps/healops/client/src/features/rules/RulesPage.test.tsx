@@ -114,9 +114,9 @@ describe('RulesPage deterministic rule assessment and evaluator', () => {
     render(<RulesPage />)
 
     expect(await screen.findByText('12.0%')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'Gestión' }))
     expect(await screen.findByText('Servicio caído')).toBeTruthy()
-    expect(screen.getByText('rule-service-down')).toBeTruthy()
+    fireEvent.click(screen.getByText('Servicio caído'))
+    expect(await screen.findByText('rule-service-down')).toBeTruthy()
     expect(getRules).toHaveBeenCalledWith('memory-token')
     expect(getRuleAssessment).toHaveBeenCalledWith('memory-token')
   })
@@ -157,7 +157,7 @@ describe('RulesPage deterministic rule assessment and evaluator', () => {
     render(<RulesPage />)
 
     await screen.findByText('12.0%')
-    fireEvent.click(screen.getByRole('tab', { name: 'Pruebas' }))
+    fireEvent.click(screen.getByRole('button', { name: /Pruebas y caos/ }))
     fireEvent.click(screen.getByRole('tab', { name: /Simulador/ }))
 
     fireEvent.click(await screen.findByRole('button', { name: 'Evaluar reglas' }))

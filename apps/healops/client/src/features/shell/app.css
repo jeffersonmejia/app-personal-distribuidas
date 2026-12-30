@@ -3030,6 +3030,54 @@ html[data-color-scheme='dark'] .app-frame > .app-header::after {
   transform: translateX(-50%) scale(1.015);
 }
 
+.island-shortcut-tooltip {
+  position: absolute;
+  top: calc(100% + 0.42rem);
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.22rem 0.56rem;
+  border-radius: 9999px;
+  background: rgb(0 0 0 / 82%);
+  border: 0.5px solid rgb(255 255 255 / 14%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 10%),
+    0 8px 20px rgb(0 0 0 / 28%);
+  backdrop-filter: blur(14px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  color: rgb(255 255 255 / 84%);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%) translateY(-4px) scale(0.95);
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0ms linear 150ms;
+  z-index: 64;
+}
+
+.island-shortcut-tooltip kbd {
+  font-family: 'SF Mono', 'SF Pro Text', 'Inter', ui-monospace, monospace;
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.app-header.dynamic-island:not(.is-control-open):not(.is-expanded):hover .island-shortcut-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0) scale(1);
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    visibility 0ms linear 110ms;
+}
+
 /* Apple Control Center dropdown anchored to the Dynamic Island (Pure OLED Matte Black) */
 .island-control-center {
   position: absolute;
@@ -3146,6 +3194,13 @@ html[data-color-scheme='dark'] .app-frame > .app-header::after {
   flex-shrink: 0;
 }
 
+.icc-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
 .icc-live-meta {
   display: inline-flex;
   align-items: center;
@@ -3155,6 +3210,25 @@ html[data-color-scheme='dark'] .app-frame > .app-header::after {
   color: rgb(255 255 255 / 66%);
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.icc-shortcut-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.24rem;
+  padding: 0 0.4rem;
+  border-radius: 0.42rem;
+  background: rgb(255 255 255 / 7%);
+  border: 0.5px solid rgb(255 255 255 / 12%);
+  color: rgb(255 255 255 / 46%);
+  font-family: 'SF Mono', 'SF Pro Text', 'Inter', ui-monospace, monospace;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  user-select: none;
+  white-space: nowrap;
 }
 
 .icc-ws-dot {
