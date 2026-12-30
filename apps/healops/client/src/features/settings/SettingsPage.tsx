@@ -1151,13 +1151,6 @@ export function SettingsPage() {
     [appsResource],
   )
 
-  const totals = useMemo(() => ({
-    apps: appItems.length,
-    activeApps: appItems.filter((item) => item.enabled).length,
-    services: appItems.reduce((sum, item) => sum + item.serviceCount, 0),
-    secrets: appItems.reduce((sum, item) => sum + item.secretCount, 0),
-  }), [appItems])
-
   const filteredApps = useMemo(() => {
     const query = appQuery.trim().toLowerCase()
     return appItems.filter((app) => {
@@ -1337,194 +1330,88 @@ export function SettingsPage() {
   const pagedSecrets = secretsList.slice(secretsStart, secretsStart + SECRETS_PER_PAGE)
 
   const creatingApp = viewMode === 'create'
+  const sheetOpen = viewMode !== 'list'
   const effectiveEditorSection: EditorSection = creatingApp && activeSection === 'secrets'
     ? 'general'
     : activeSection
 
+  useEffect(() => {
+    if (!sheetOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') openList()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [sheetOpen])
+
+  const SETTINGS_TABS: Array<{ id: 'apps' | 'training' | 'rules' | 'drive' | 'api'; label: string }> = [
+    { id: 'apps', label: 'Aplicaciones' },
+    { id: 'training', label: 'Modelo' },
+    { id: 'rules', label: 'Reglas' },
+    { id: 'drive', label: 'Drive' },
+    { id: 'api', label: 'API' },
+  ]
+
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>
-            {viewMode === 'list'
-              ? (settingsTab === 'api' ? 'Documentación de la API' : 'Aplicaciones')
-              : creatingApp
-                ? 'Nueva aplicación'
-                : (loadedDetail?.name ?? 'Aplicación')}
-          </h2>
-          <p>
-            {viewMode === 'list'
-              ? (settingsTab === 'api'
-                  ? 'Contratos, métricas esperadas y plantillas listas para conectar cualquier servicio.'
-                  : 'Supervisa tus aplicaciones, servicios y secretos cifrados.')
-              : creatingApp
-                ? 'Completa los datos generales, umbrales y al menos un servicio.'
-                : loadedDetail
-                  ? `${loadedDetail.slug} (${loadedDetail.environment})`
-                  : 'Configuración por secciones.'}
-          </p>
-        </div>
-        <div className="inline-actions">
-          {viewMode === 'list' && settingsTab === 'apps' && isAdmin && (
-            <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
-              + Nueva aplicación
-            </button>
-          )}
-          {viewMode !== 'list' && (
-            <button type="button" className="button button-secondary back-pill-btn" onClick={openList}>
-              <SfIcon name="chevronLeft" size={15} />
-              <span>Volver</span>
-            </button>
-          )}
-        </div>
+    <div className="page-stack settings-single-col">
+      <h2 className="sr-only">Ajustes</h2>
+      <div className="settings-top-bar">
+        <nav className="settings-segmented-nav" role="tablist" aria-label="Subsecciones de ajustes">
+          {SETTINGS_TABS.map((tab) => {
+            const active = settingsTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`settings-segmented-item${active ? ' is-active' : ''}`}
+                onClick={() => {
+                  setViewMode('list')
+                  setSettingsTab(tab.id)
+                }}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
+        </nav>
+        {settingsTab === 'apps' && isAdmin && (
+          <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
+            + Nueva aplicación
+          </button>
+        )}
       </div>
 
       {initialSkeleton ? (
         <SettingsSkeleton label="Cargando aplicaciones…" />
       ) : (
-        <div className="meta-settings-grid section-fade-in">
-          <aside className="meta-settings-rail" aria-label="Navegación de ajustes">
-            <nav className="meta-menu-card" aria-label="Subsecciones de ajustes">
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'apps' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'apps' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('apps')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="server" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Aplicaciones</strong>
-                  <small>Servicios, umbrales y secretos</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'training' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'training' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('training')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="cpu" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Modelo</strong>
-                  <small>Entrenamiento ONNX y métricas</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'rules' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'rules' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('rules')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="sliders" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Reglas</strong>
-                  <small>Motor determinista y pruebas</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'drive' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'drive' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('drive')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="waveform" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Drive</strong>
-                  <small>Sincronización con Colab</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'api' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'api' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('api')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="bolt" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>API</strong>
-                  <small>Contratos y endpoints</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-            </nav>
-          </aside>
-
-          <div className="meta-settings-content">
+        <div className="settings-stage section-fade-in">
           {!isAdmin && settingsTab === 'apps' && (
             <p className="data-limit" role="note">
               Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
             </p>
           )}
 
-          {viewMode === 'list' && settingsTab === 'api' && (
+          {settingsTab === 'api' && (
             <ApiIntegrationGuide onStartCreateApp={startCreateApp} isAdmin={isAdmin} />
           )}
 
-          {viewMode === 'list' && settingsTab === 'training' && (
+          {settingsTab === 'training' && (
             <div className="settings-training-stack">
               <TrainingPage />
             </div>
           )}
 
-          {viewMode === 'list' && settingsTab === 'rules' && (
+          {settingsTab === 'rules' && (
             <RulesPage embedded />
           )}
 
-          {viewMode === 'list' && settingsTab === 'drive' && (
+          {settingsTab === 'drive' && (
             <TrainingIntegrationsSection isAdmin={isAdmin} />
           )}
 
-          {viewMode === 'list' && settingsTab === 'apps' && (
-            <>
-              <section className="health-section" aria-label="Resumen de aplicaciones">
-                <div className="metric-grid">
-                  <article className="metric-card health-card health-tone-accent">
-                    <div className="health-card-top">
-                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="server" size={15} /></span>
-                      <p>Aplicaciones activas</p>
-                    </div>
-                    <strong className="health-value"><span>{totals.activeApps} / {totals.apps}</span></strong>
-                  </article>
-                  <article className="metric-card health-card health-tone-accent">
-                    <div className="health-card-top">
-                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
-                      <p>Servicios registrados</p>
-                    </div>
-                    <strong className="health-value"><span>{totals.services}</span></strong>
-                  </article>
-                  <article className="metric-card health-card health-tone-accent">
-                    <div className="health-card-top">
-                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="lock" size={15} /></span>
-                      <p>Secretos cifrados</p>
-                    </div>
-                    <strong className="health-value"><span>{totals.secrets}</span></strong>
-                  </article>
-                </div>
-              </section>
-
+          {settingsTab === 'apps' && (
           <section className="page-stack">
             {listFeedback && (
               <p
@@ -1535,7 +1422,7 @@ export function SettingsPage() {
               </p>
             )}
 
-            <div className="crud-toolbar">
+            <div className="crud-toolbar settings-glass-toolbar">
               <span className="crud-search-wrap">
                 <SfIcon name="sliders" size={14} className="navbar-app-icon" />
                 <input
@@ -1566,19 +1453,21 @@ export function SettingsPage() {
                   setAppsPage(1)
                 }}
               />
-              <IosSelect
-                ariaLabel="Filas por página"
-                value={String(appsPageSize)}
-                options={[
-                  { value: '5', label: '5 por página' },
-                  { value: '10', label: '10 por página' },
-                  { value: '20', label: '20 por página' },
-                ]}
-                onChange={(next) => {
-                  setAppsPageSize(Number(next))
-                  setAppsPage(1)
-                }}
-              />
+              {filteredApps.length > appsPageSize && (
+                <IosSelect
+                  ariaLabel="Filas por página"
+                  value={String(appsPageSize)}
+                  options={[
+                    { value: '5', label: '5 por página' },
+                    { value: '10', label: '10 por página' },
+                    { value: '20', label: '20 por página' },
+                  ]}
+                  onChange={(next) => {
+                    setAppsPageSize(Number(next))
+                    setAppsPage(1)
+                  }}
+                />
+              )}
             </div>
 
             <ResourceMessage state={appsResource} onRetry={appsResource.reload}>
@@ -1590,16 +1479,16 @@ export function SettingsPage() {
                 <EmptyState>No se encontraron aplicaciones que coincidan con tu búsqueda.</EmptyState>
               ) : (
                 <>
-                  <div className="crud-table-wrap">
-                    <table className="crud-table" aria-label="Aplicaciones configuradas">
+                  <div className="settings-clean-table-wrap">
+                    <table className="crud-table settings-clean-table" aria-label="Aplicaciones configuradas">
                       <thead>
                         <tr>
-                          <th><span className="th-icon-label"><SfIcon name="server" size={13} /> Aplicación</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="sliders" size={13} /> Entorno</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="shieldCheck" size={13} /> Estado</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="waveform" size={13} /> Servicios</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="lock" size={13} /> Secretos</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="clock" size={13} /> Actualizada</span></th>
+                          <th>Aplicación</th>
+                          <th>Entorno</th>
+                          <th>Estado</th>
+                          <th>Servicios</th>
+                          <th>Secretos</th>
+                          <th>Actualizada</th>
                           <th>Acciones</th>
                         </tr>
                       </thead>
@@ -1705,38 +1594,72 @@ export function SettingsPage() {
                     </table>
                   </div>
 
-                  <div className="pagination">
-                    <span>
-                      Mostrando {appsStart + 1}–{Math.min(appsStart + appsPageSize, filteredApps.length)} de {filteredApps.length} aplicaciones · Página {safeAppsPage} de {totalAppPages}
-                    </span>
-                    <div>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={safeAppsPage <= 1}
-                        onClick={() => setAppsPage((page) => Math.max(1, page - 1))}
-                      >
-                        Anterior
-                      </button>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={safeAppsPage >= totalAppPages}
-                        onClick={() => setAppsPage((page) => Math.min(totalAppPages, page + 1))}
-                      >
-                        Siguiente
-                      </button>
+                  {filteredApps.length > appsPageSize && (
+                    <div className="pagination">
+                      <span>
+                        Mostrando {appsStart + 1}–{Math.min(appsStart + appsPageSize, filteredApps.length)} de {filteredApps.length} aplicaciones · Página {safeAppsPage} de {totalAppPages}
+                      </span>
+                      <div>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safeAppsPage <= 1}
+                          onClick={() => setAppsPage((page) => Math.max(1, page - 1))}
+                        >
+                          Anterior
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safeAppsPage >= totalAppPages}
+                          onClick={() => setAppsPage((page) => Math.min(totalAppPages, page + 1))}
+                        >
+                          Siguiente
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </>
               )}
             </ResourceMessage>
           </section>
-        </>
-      )}
+          )}
 
-      {viewMode !== 'list' && (
-        <section className="detail-card">
+      {sheetOpen && (
+        <div
+          className="settings-sheet-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) openList()
+          }}
+        >
+          <aside
+            className="settings-sheet-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Configurar aplicación')}
+          >
+            <div className="settings-sheet-header">
+              <div>
+                <h3>{creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Aplicación')}</h3>
+                <p>
+                  {creatingApp
+                    ? 'Completa los datos generales, umbrales y al menos un servicio.'
+                    : loadedDetail
+                      ? `${loadedDetail.slug} · ${loadedDetail.environment}`
+                      : 'Configuración por secciones.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="button button-secondary back-pill-btn"
+                onClick={openList}
+                aria-label="Cerrar panel"
+              >
+                <span>Volver</span>
+              </button>
+            </div>
+            <section className="settings-sheet-body">
           <div className="ios-segmented-control" role="tablist" aria-label="Secciones de configuración">
             <button
               type="button"
@@ -1985,9 +1908,10 @@ export function SettingsPage() {
               )}
             </div>
           )}
-        </section>
+            </section>
+          </aside>
+        </div>
       )}
-          </div>
         </div>
       )}
     </div>

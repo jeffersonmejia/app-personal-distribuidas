@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getIncidents, getOverview, request } from '../../shared/api/client'
 import type { ObservationState } from '../../shared/api/contracts'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
@@ -253,6 +253,61 @@ export function AppShell() {
   const location = useLocation()
   const { session, signOut } = useAuth()
   const { profile } = useUserProfile(session?.userId)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('healops.sidebar.collapsed')
+      return saved === null ? true : saved === '1'
+    } catch {
+      return true
+    }
+  })
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('healops.sidebar.collapsed', next ? '1' : '0')
+      } catch {
+        // ignore storage restrictions
+      }
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    const p = location.pathname
+    const section =
+      p === '/' || p === ''
+        ? null
+        : p.startsWith('/services')
+          ? 'Topología'
+          : p.startsWith('/incidents')
+            ? 'Incidentes'
+            : p.startsWith('/settings')
+              ? 'Ajustes'
+              : p.startsWith('/rules')
+                ? 'Reglas'
+                : p.startsWith('/profile')
+                  ? 'Perfil'
+                  : null
+    document.title = section ? `${section} · HealOps` : 'HealOps'
+  }, [location.pathname])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        toggleSidebar()
+      } else if (event.key === ',') {
+        event.preventDefault()
+        navigate('/settings')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [toggleSidebar, navigate])
   const { lastEvent, connection } = useLiveEvents()
   const [asideAvatarBroken, setAsideAvatarBroken] = useState(false)
   const { refreshSeconds, refreshMs, savingRefresh, setActiveAppRefreshSeconds } = useActiveApplication()
@@ -630,8 +685,11 @@ export function AppShell() {
           </>
         )}
       </header>
-      <div className="workspace">
-        <nav className="primary-nav" aria-label="Secciones principales">
+      <div className={`workspace${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
+        <nav
+          className={`primary-nav${sidebarCollapsed ? ' is-collapsed' : ''}`}
+          aria-label="Secciones principales"
+        >
           <div className="aside-brand-slot">
             <div className="aside-brand-left">
               <span className="brand-mark" aria-hidden="true">
@@ -639,47 +697,69 @@ export function AppShell() {
               </span>
               <h1 className="aside-brand-title">HealOps</h1>
             </div>
-            {session && <NavbarAppSwitcher isAdmin={session.role === 'ADMIN'} />}
+            <div className="aside-brand-actions">
+              {session && !sidebarCollapsed && <NavbarAppSwitcher isAdmin={session.role === 'ADMIN'} />}
+              <button
+                type="button"
+                className="aside-collapse-btn"
+                data-tooltip={sidebarCollapsed ? 'Expandir' : 'Contraer'}
+                title={sidebarCollapsed ? 'Expandir (Ctrl+B)' : 'Contraer (Ctrl+B)'}
+                aria-label={sidebarCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
+                aria-expanded={!sidebarCollapsed}
+                onClick={toggleSidebar}
+              >
+                <SfIcon
+                  name="chevronLeft"
+                  size={13}
+                  className={sidebarCollapsed ? 'is-flipped' : undefined}
+                />
+              </button>
+            </div>
           </div>
           <div className="aside-profile-divider" role="separator" />
-          {destinations.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) => `nav-link${isActive ? ' nav-active' : ''}`}
-            >
-              <span className="nav-icon" aria-hidden="true">
-                <SfIcon name={item.icon} size={18} />
-              </span>
-              <span>{item.label}</span>
-              {item.to === '/incidents' && !location.pathname.startsWith('/incidents') && (incidentBadgeCount > 0 || unreadIncidentDot || appStatus === 'DEGRADED' || appStatus === 'DOWN') && (
-                incidentBadgeCount > 0 ? (
-                  <span
-                    className="nav-incident-badge"
-                    aria-label={`${incidentBadgeCount} incidentes activos`}
-                    title={`${incidentBadgeCount} incidentes activos`}
-                  >
-                    {incidentBadgeCount > 99 ? '99+' : incidentBadgeCount}
-                  </span>
-                ) : (
-                  <span
-                    className="nav-incident-dot"
-                    aria-label="Incidente detectado"
-                    title="Incidente detectado"
-                  />
-                )
-              )}
-            </NavLink>
-          ))}
+          <div className="aside-nav-group">
+            {destinations.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                data-tooltip={item.label}
+                aria-label={item.label}
+                className={({ isActive }) => `nav-link${isActive ? ' nav-active' : ''}`}
+              >
+                <span className="nav-icon" aria-hidden="true">
+                  <SfIcon name={item.icon} size={18} />
+                </span>
+                <span className="nav-link-label">{item.label}</span>
+                {item.to === '/incidents' && !location.pathname.startsWith('/incidents') && (incidentBadgeCount > 0 || unreadIncidentDot || appStatus === 'DEGRADED' || appStatus === 'DOWN') && (
+                  incidentBadgeCount > 0 && !sidebarCollapsed ? (
+                    <span
+                      className="nav-incident-badge"
+                      aria-label={`${incidentBadgeCount} incidentes activos`}
+                      title={`${incidentBadgeCount} incidentes activos`}
+                    >
+                      {incidentBadgeCount > 99 ? '99+' : incidentBadgeCount}
+                    </span>
+                  ) : (
+                    <span
+                      className="nav-incident-dot"
+                      aria-label="Incidente detectado"
+                      title="Incidente detectado"
+                    />
+                  )
+                )}
+              </NavLink>
+            ))}
+          </div>
           {session && (
             <>
-              <div className="aside-profile-divider" role="separator" />
+              <div className="aside-profile-divider aside-bottom-divider" role="separator" />
               <div className="aside-account-row">
                 <NavLink
                   to="/profile"
+                  data-tooltip={displayName}
                   className={({ isActive }) => `aside-profile-link${isActive ? ' nav-active' : ''}`}
-                  title={`${fullName || displayName} (${session.role === 'ADMIN' ? 'Administrador' : 'Operador'})`}
+                  aria-label={`${fullName || displayName} (${session.role === 'ADMIN' ? 'Administrador' : 'Operador'})`}
                 >
                   <span className="aside-profile-avatar" aria-hidden="true">
                     {profile.avatarUrl && !asideAvatarBroken ? (
@@ -701,8 +781,8 @@ export function AppShell() {
                 <button
                   className="icon-button aside-logout-btn logout-btn"
                   type="button"
+                  data-tooltip="Cerrar sesión"
                   aria-label="Salir"
-                  title="Salir"
                   onClick={() => void signOut()}
                 >
                   <SfIcon name="logout" size={17} />

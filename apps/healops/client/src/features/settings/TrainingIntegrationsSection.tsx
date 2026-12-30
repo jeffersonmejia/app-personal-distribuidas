@@ -178,26 +178,24 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
   return (
     <form className="training-cfg-stack" onSubmit={(e) => void handleSave(e)}>
       <div className="training-cfg-subbar">
-        <div className="ios-segmented-control" role="tablist" aria-label="Subsecciones de entrenamiento">
+        <div className="settings-subtabs" role="tablist" aria-label="Subsecciones de entrenamiento">
           <button
             type="button"
             role="tab"
             aria-selected={subtab === 'drive'}
-            className={`ios-segment${subtab === 'drive' ? ' is-active' : ''}`}
+            className={`settings-subtab${subtab === 'drive' ? ' is-active' : ''}`}
             onClick={() => setSubtab('drive')}
           >
-            <SfIcon name="server" size={14} />
-            <span>Google Drive</span>
+            Google Drive
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={subtab === 'github'}
-            className={`ios-segment${subtab === 'github' ? ' is-active' : ''}`}
+            className={`settings-subtab${subtab === 'github' ? ' is-active' : ''}`}
             onClick={() => setSubtab('github')}
           >
-            <SfIcon name="cpu" size={14} />
-            <span>GitHub y servidor</span>
+            GitHub y servidor
           </button>
         </div>
 

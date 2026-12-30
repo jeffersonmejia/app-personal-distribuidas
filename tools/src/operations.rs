@@ -505,7 +505,7 @@ pub fn start_platform(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
 }
 
 pub fn start_full_app(root: &Path, timeout: u64) -> Result<(), Box<dyn std::error::Error>> {
-    // Ensure NATS and file server containers are up alongside PostgreSQL
+    // Ensure NATS, file server, PostgreSQL, and Prometheus containers are up
     let _ = compose(
         root,
         &[
@@ -518,6 +518,7 @@ pub fn start_full_app(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
             "--wait",
         ],
     );
+    let _ = util::command("docker", ["start", "healops-prometheus"], root);
     start_platform(root, timeout)?;
     let client_url = "http://127.0.0.1:5173/";
     if !util::is_ready(client_url) {
@@ -537,6 +538,7 @@ pub fn start_full_app(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
 }
 
 pub fn stop_platform(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = util::command("docker", ["stop", "healops-prometheus"], root);
     compose(
         root,
         &["--env-file", ".env", "--file", "compose.yaml", "down"],
