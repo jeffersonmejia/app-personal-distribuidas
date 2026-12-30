@@ -20,11 +20,18 @@ struct Cli {
     #[arg(long, global = true, value_name = "PATH")]
     repo: Option<PathBuf>,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Start the full app (databases, NATS, microservices, HealOps backend, and web UI)
+    Up {
+        #[arg(long, default_value_t = 300)]
+        readiness_timeout: u64,
+    },
+    /// Stop local Docker infrastructure
+    Down,
     Bootstrap(BootstrapCommand),
     Git(GitCommand),
     Platform(PlatformCommand),
@@ -335,9 +342,51 @@ fn main() {
     }
 }
 
+fn interactive_menu(repo: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{self, Write};
+    loop {
+        println!();
+        println!("HealOps · dev-tools");
+        println!("  1) Prender toda la app (BD, NATS, microservicios, backend y web)");
+        println!("  2) Apagar contenedores Docker");
+        println!("  3) Commit y push");
+        println!("  4) Estado del repositorio");
+        println!("  0) Salir");
+        print!("\nElige una opción [1]: ");
+        io::stdout().flush()?;
+        let mut choice = String::new();
+        io::stdin().read_line(&mut choice)?;
+        match choice.trim() {
+            "" | "1" => {
+                operations::start_full_app(repo, 300)?;
+                break;
+            }
+            "2" => {
+                operations::stop_platform(repo)?;
+                break;
+            }
+            "3" => {
+                git_tools::commit(repo)?;
+                break;
+            }
+            "4" => {
+                repo_tools::status(repo)?;
+            }
+            "0" | "q" | "Q" => break,
+            other => println!("Opción no válida: {other}"),
+        }
+    }
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let repo = util::repository_root(cli.repo)?;
-    match cli.command {
+    let Some(command) = cli.command else {
+        return interactive_menu(&repo);
+    };
+    match command {
+        Command::Up { readiness_timeout } => operations::start_full_app(&repo, readiness_timeout)?,
+        Command::Down => operations::stop_platform(&repo)?,
         Command::Bootstrap(command) => match command.command {
             BootstrapAction::Init => bootstrap::initialize(&repo)?,
             BootstrapAction::InitMicroservices => bootstrap::initialize_microservices(&repo)?,
