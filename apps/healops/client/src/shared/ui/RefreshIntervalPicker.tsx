@@ -48,6 +48,14 @@ function pulseGlobalSync() {
 }
 
 function ensureInternalClock(intervalMs: number) {
+  if (intervalMs <= 0) {
+    if (internalClockId !== null) {
+      window.clearInterval(internalClockId)
+      internalClockId = null
+    }
+    activeIntervalMs = 0
+    return
+  }
   const safeMs = Math.max(1_000, intervalMs)
   if (internalClockId !== null && activeIntervalMs === safeMs) return
   activeIntervalMs = safeMs
@@ -110,10 +118,15 @@ export function useSyncPulse() {
     }
   }, [])
 
+  const triggerSync = useCallback(() => {
+    pulseGlobalSync()
+  }, [])
+
   return {
     lastSyncedAt: state.lastSyncedAt,
     justUpdated: state.justUpdated,
     markSynced,
+    triggerSync,
   }
 }
 

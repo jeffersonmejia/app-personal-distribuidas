@@ -413,7 +413,7 @@ export function IncidentsPage() {
     return full || getDisplayFirstName(profile, session?.username)
   }, [profile, session?.username])
   const isAdmin = session?.role === 'ADMIN'
-  const { refreshMs } = useActiveApplication()
+  const { refreshMs, pollingPaused } = useActiveApplication()
   const { lastEvent, connection } = useLiveEvents()
   const [mainTab, setMainTab] = useState<IncidentsMainTab>('approvals')
   const [page, setPage] = useState(1)
@@ -482,12 +482,20 @@ export function IncidentsPage() {
 
   useEffect(() => {
     void loadOnnxInference()
+    const onForceRefresh = () => { void loadOnnxInference() }
+    window.addEventListener('healops:force-refresh', onForceRefresh)
+    if (pollingPaused) {
+      return () => window.removeEventListener('healops:force-refresh', onForceRefresh)
+    }
     const intervalMs = Math.max(8000, refreshMs || 15000)
     const id = window.setInterval(() => {
       void loadOnnxInference()
     }, intervalMs)
-    return () => window.clearInterval(id)
-  }, [loadOnnxInference, refreshMs])
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener('healops:force-refresh', onForceRefresh)
+    }
+  }, [loadOnnxInference, refreshMs, pollingPaused])
 
   const handleOnnxDecision = async (decisionId: string, action: 'approve' | 'reject') => {
     if (!session || !isAdmin || decidingId) return

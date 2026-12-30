@@ -1,6 +1,6 @@
 use base64::Engine;
-use rand::{RngCore, rngs::OsRng};
-use rsa::RsaPrivateKey;
+use getrandom::SysRng;
+use rsa::PrivateKey;
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -19,7 +19,7 @@ const SECRET_NAMES: [&str; 8] = [
 
 pub fn random_secret() -> Result<String, Box<dyn std::error::Error>> {
     let mut bytes = [0_u8; 48];
-    OsRng.fill_bytes(&mut bytes);
+    getrandom::fill(&mut bytes).map_err(|e| format!("OS random generator failed: {e}"))?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
 
@@ -53,7 +53,7 @@ pub fn generate_keypair(
     if private.exists() || public.exists() {
         return Err("refusing to overwrite existing JWT key files".into());
     }
-    let key = RsaPrivateKey::new(&mut OsRng, 3072)?;
+    let key = PrivateKey::new(&mut SysRng, 3072)?;
     let private_pem = key.to_pkcs8_pem(LineEnding::LF)?;
     let public_pem = key.to_public_key().to_public_key_pem(LineEnding::LF)?;
     create_new(&private, private_pem.as_bytes())?;

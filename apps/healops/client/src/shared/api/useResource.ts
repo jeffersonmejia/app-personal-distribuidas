@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type ResourceState<T> =
   | { status: 'loading'; data: null; error: null }
@@ -9,6 +9,7 @@ export function useResource<T>(load: () => Promise<T>, refreshKey?: unknown, int
   const [state, setState] = useState<ResourceState<T>>({ status: 'loading', data: null, error: null })
   const [generation, setGeneration] = useState(0)
   const reload = useCallback(() => setGeneration((value) => value + 1), [])
+  const refreshRef = useRef<(() => Promise<void>) | null>(null)
 
   useEffect(() => {
     let current = true
@@ -34,14 +35,25 @@ export function useResource<T>(load: () => Promise<T>, refreshKey?: unknown, int
         if (current) publish({ status: 'error', data: null, error: error instanceof Error ? error : new Error('Error desconocido') })
       }
     }
+    refreshRef.current = refresh
     void refresh()
-    const timer = intervalMs ? window.setInterval(() => void refresh(), intervalMs) : undefined
+    const onForceRefresh = () => { void refresh() }
+    window.addEventListener('healops:force-refresh', onForceRefresh)
     return () => {
       current = false
-      if (timer) window.clearInterval(timer)
+      refreshRef.current = null
+      window.removeEventListener('healops:force-refresh', onForceRefresh)
       if (revealTimer) window.clearTimeout(revealTimer)
     }
-  }, [load, refreshKey, generation, intervalMs])
+  }, [load, refreshKey, generation])
+
+  useEffect(() => {
+    if (!intervalMs || intervalMs <= 0) return
+    const timer = window.setInterval(() => {
+      void refreshRef.current?.()
+    }, intervalMs)
+    return () => window.clearInterval(timer)
+  }, [intervalMs])
 
   return { ...state, reload }
 }

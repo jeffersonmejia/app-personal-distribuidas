@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getIncidents, getOverview, request } from '../../shared/api/client'
+import { getApplication, getIncidents, getOverview, request } from '../../shared/api/client'
 import type { ObservationState } from '../../shared/api/contracts'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { useAuth } from '../auth/AuthContext'
@@ -9,11 +9,24 @@ import { useLiveEvents } from '../events/LiveEventsContext'
 import {
   APP_ACCENT_COLORS,
   DEFAULT_ACCENT_COLOR,
+  getColorblindMode,
+  getDifferentiateWithoutColor,
+  resolveAccentEntry,
+  setColorblindMode,
+  setDifferentiateWithoutColor,
   toggleColorSchemeWithCircle,
   type ColorScheme,
 } from '../../shared/theme/initializeTheme'
 import { attachLiquidSliders } from '../../shared/ui/liquidSlider'
+import { useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
+
+interface IslandTelemetrySnapshot {
+  p95Ms: number | null
+  http5xxRate: number | null
+  activeIncidentCount: number | null
+  metricsAgeSeconds: number | null
+}
 
 interface IslandAlert {
   id: string
@@ -39,10 +52,41 @@ function formatIslandStatus(status: ObservationState): { label: string; tone: 'g
   return { label: 'Sin señal', tone: 'gray' }
 }
 
-function formatIslandInterval(seconds: number): string {
-  if (seconds < 60) return `${seconds} s`
-  if (seconds % 60 === 0) return `${seconds / 60} min`
-  return `${seconds} s`
+type GaugeTone = 'ok' | 'warn' | 'crit'
+
+function computeTelemetryGauge(value: number | null, threshold: number, warnRatio = 0.7): { pct: number; tone: GaugeTone } {
+  if (value === null || !Number.isFinite(value) || threshold <= 0) {
+    return { pct: 0, tone: 'ok' }
+  }
+  const ratio = value / threshold
+  if (ratio >= 1) return { pct: 100, tone: 'crit' }
+  if (ratio >= warnRatio) return { pct: Math.min(96, Math.max(22, Math.round(ratio * 100))), tone: 'warn' }
+  if (value <= 0) return { pct: 10, tone: 'ok' }
+  return { pct: Math.min(92, Math.max(14, Math.round(ratio * 100))), tone: 'ok' }
+}
+
+function computeIncidentGauge(count: number | null): { pct: number; tone: GaugeTone } {
+  if (count === null) return { pct: 0, tone: 'ok' }
+  if (count <= 0) return { pct: 10, tone: 'ok' }
+  if (count === 1) return { pct: 48, tone: 'warn' }
+  return { pct: Math.min(100, Math.round((count / 3) * 100)), tone: 'crit' }
+}
+
+function formatWsStatus(connection: 'offline' | 'connecting' | 'connected' | 'reconnecting'): { label: string; tone: 'green' | 'amber' | 'gray' } {
+  if (connection === 'connected') return { label: 'En vivo', tone: 'green' }
+  if (connection === 'connecting') return { label: 'Conectando', tone: 'amber' }
+  if (connection === 'reconnecting') return { label: 'Reconectando', tone: 'amber' }
+  return { label: 'Sin conexión', tone: 'gray' }
+}
+
+function formatFreshness(lastPolledAt: number | null, nowMs: number): string {
+  if (lastPolledAt === null) return 'Sin datos'
+  const elapsed = Math.max(0, Math.floor((nowMs - lastPolledAt) / 1000))
+  if (elapsed < 5) return 'Ahora'
+  if (elapsed < 60) return `hace ${elapsed}s`
+  const mins = Math.floor(elapsed / 60)
+  if (mins < 60) return `hace ${mins}m`
+  return `hace ${Math.floor(mins / 60)}h`
 }
 
 const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: boolean }> = [
@@ -52,7 +96,7 @@ const destinations: Array<{ to: string; label: string; icon: SfIconName; end?: b
   { to: '/settings', label: 'Ajustes', icon: 'gear' },
 ]
 
-function ColorSchemeToggle() {
+function ColorSchemeToggle({ tabIndex = 0 }: { tabIndex?: number }) {
   const [scheme, setScheme] = useState<ColorScheme>(
     document.documentElement.dataset.colorScheme === 'dark' ? 'dark' : 'light',
   )
@@ -78,6 +122,7 @@ function ColorSchemeToggle() {
     <button
       className={`ios-theme-switch${isDark ? ' is-dark' : ''}`}
       type="button"
+      tabIndex={tabIndex}
       aria-label="Tema oscuro"
       aria-pressed={isDark}
       title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
@@ -87,164 +132,6 @@ function ColorSchemeToggle() {
         <SfIcon name={isDark ? 'moon' : 'sun'} size={13} />
       </span>
     </button>
-  )
-}
-
-function NavbarAppSwitcher({ isAdmin }: { isAdmin: boolean }) {
-  const navigate = useNavigate()
-  const { apps, activeApp, savingColor, selectApp, setActiveAppAccentColor } = useActiveApplication()
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('pointerdown', onPointerDown)
-    }
-  }, [open])
-
-  const handleSelect = (nextId: string, origin?: HTMLElement | null) => {
-    const chosen = apps.find((a) => a.id === nextId)
-    selectApp(nextId, origin)
-    setOpen(false)
-    if (chosen) {
-      window.dispatchEvent(new CustomEvent('healops:island', {
-        detail: {
-          id: `app-switch-${chosen.id}-${Date.now()}`,
-          tone: 'accent',
-          icon: 'server',
-          title: chosen.name,
-          detail: `Aplicación activa (${chosen.environment})`,
-        },
-      }))
-    }
-  }
-
-  const handleAccentPick = async (hex: string, origin?: HTMLElement | null) => {
-    const swatch = APP_ACCENT_COLORS.find((s) => s.hex === hex)
-    await setActiveAppAccentColor(hex, origin)
-    if (swatch) {
-      window.dispatchEvent(new CustomEvent('healops:island', {
-        detail: {
-          id: `accent-${hex}-${Date.now()}`,
-          tone: 'accent',
-          icon: 'sliders',
-          title: `Tema ${swatch.label}`,
-          detail: 'Color actualizado',
-        },
-      }))
-    }
-  }
-
-  return (
-    <div className="navbar-app-switcher aside-app-switcher" ref={wrapRef}>
-      <button
-        type="button"
-        className="ios-app-trigger aside-app-icon-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label="Seleccionar aplicación supervisada"
-        title={activeApp ? `Aplicación activa: ${activeApp.name}` : 'Seleccionar aplicación'}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <SfIcon name="server" size={15} className="aside-app-switcher-icon" />
-      </button>
-
-      {open && (
-        <div className="ios-app-menu aside-app-menu" role="menu" aria-label="Aplicaciones supervisadas">
-          <div className="ios-app-menu-list">
-            {apps.length === 0 ? (
-              <p className="ios-app-menu-empty">Sin aplicaciones configuradas</p>
-            ) : (
-              apps.map((app) => {
-                const isSelected = app.id === activeApp?.id
-                return (
-                  <button
-                    key={app.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={isSelected}
-                    className={`ios-app-menu-item${isSelected ? ' is-selected' : ''}`}
-                    onClick={(event) => handleSelect(app.id, event.currentTarget)}
-                  >
-                    <span className="ios-app-menu-check" aria-hidden="true">
-                      {isSelected && <SfIcon name="checkmark" size={14} />}
-                    </span>
-                    <span
-                      className="app-color-dot"
-                      style={{ background: app.accentColor || DEFAULT_ACCENT_COLOR }}
-                      aria-hidden="true"
-                    />
-                    <span className="ios-app-menu-copy">
-                      <strong>{app.name}</strong>
-                      <small>{app.environment}</small>
-                    </span>
-                  </button>
-                )
-              })
-            )}
-          </div>
-
-          {isAdmin && activeApp && (
-            <>
-              <div className="ios-app-menu-divider" role="separator" />
-              <div className="ios-app-color-section">
-                <span className="ios-app-color-label">Color de {activeApp.name}</span>
-                <div className="app-color-swatches" role="group" aria-label="Color de la aplicación">
-                  {APP_ACCENT_COLORS.map((swatch) => {
-                    const active = (activeApp.accentColor || DEFAULT_ACCENT_COLOR).toUpperCase() === swatch.hex
-                    return (
-                      <button
-                        key={swatch.hex}
-                        type="button"
-                        className={`app-color-swatch${active ? ' is-active' : ''}`}
-                        style={{ '--swatch-color': swatch.hex } as React.CSSProperties}
-                        title={swatch.label}
-                        aria-label={`Color ${swatch.label}`}
-                        aria-pressed={active}
-                        disabled={savingColor}
-                        onClick={(event) => void handleAccentPick(swatch.hex, event.currentTarget)}
-                      />
-                    )
-                  })}
-                </div>
-              </div>
-            </>
-          )}
-
-          {isAdmin && (
-            <>
-              <div className="ios-app-menu-divider" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="ios-app-menu-item ios-app-menu-add"
-                onClick={() => {
-                  setOpen(false)
-                  navigate('/settings?newApp=1')
-                }}
-              >
-                <span className="ios-app-menu-check" aria-hidden="true">
-                  <SfIcon name="plus" size={14} />
-                </span>
-                <strong>Agregar aplicación</strong>
-              </button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
   )
 }
 
@@ -310,14 +197,95 @@ export function AppShell() {
   }, [toggleSidebar, navigate])
   const { lastEvent, connection } = useLiveEvents()
   const [asideAvatarBroken, setAsideAvatarBroken] = useState(false)
-  const { refreshSeconds, refreshMs, savingRefresh, setActiveAppRefreshSeconds } = useActiveApplication()
+  const {
+    apps,
+    activeApp,
+    refreshSeconds,
+    refreshMs,
+    pollingPaused,
+    savingColor,
+    savingRefresh,
+    togglePollingPaused,
+    selectApp,
+    setActiveAppAccentColor,
+    setActiveAppRefreshSeconds,
+  } = useActiveApplication()
+  const { triggerSync } = useSyncPulse()
   const [appStatus, setAppStatus] = useState<ObservationState>('UNKNOWN')
+  const [lastPolledAt, setLastPolledAt] = useState<number | null>(null)
+  const [freshnessNow, setFreshnessNow] = useState<number>(() => Date.now())
+  const [islandTelemetry, setIslandTelemetry] = useState<IslandTelemetrySnapshot>({
+    p95Ms: null,
+    http5xxRate: null,
+    activeIncidentCount: null,
+    metricsAgeSeconds: null,
+  })
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0)
   const [incidentBadgeCount, setIncidentBadgeCount] = useState<number>(0)
   const [unreadIncidentDot, setUnreadIncidentDot] = useState<boolean>(false)
-  const [refreshOpen, setRefreshOpen] = useState(false)
+  const [controlCenterOpen, setControlCenterOpen] = useState(false)
+  const [a11yPanelOpen, setA11yPanelOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [reloadingNow, setReloadingNow] = useState(false)
+  const [a11yIndicators, setA11yIndicators] = useState(() => ({
+    colorblind: getColorblindMode(),
+    differentiateWithoutColor: getDifferentiateWithoutColor(),
+    audioActive: false,
+  }))
+  useEffect(() => {
+    const syncA11y = () => {
+      setA11yIndicators((prev) => ({
+        ...prev,
+        colorblind: getColorblindMode(),
+        differentiateWithoutColor: getDifferentiateWithoutColor(),
+      }))
+    }
+    window.addEventListener('healops:a11y-changed', syncA11y)
+    return () => window.removeEventListener('healops:a11y-changed', syncA11y)
+  }, [])
+  const visionA11yActive = a11yIndicators.colorblind || a11yIndicators.differentiateWithoutColor
+  const visionA11yTooltip = a11yIndicators.colorblind && a11yIndicators.differentiateWithoutColor
+    ? 'Accesibilidad visual: Paleta para daltonismo y Diferenciar sin color'
+    : a11yIndicators.colorblind
+      ? 'Accesibilidad visual: Paleta para daltonismo'
+      : 'Accesibilidad visual: Diferenciar sin color'
+  const [appThresholds, setAppThresholds] = useState<{ p95Ms: number; http5xxRate: number }>({
+    p95Ms: 500,
+    http5xxRate: 0.01,
+  })
   const islandRef = useRef<HTMLElement>(null)
+  const profileMenuRef = useRef<HTMLDivElement>(null)
   const isAdmin = session?.role === 'ADMIN'
   const islandStatus = formatIslandStatus(appStatus)
+  const wsStatus = formatWsStatus(connection)
+  const freshnessLabel = formatFreshness(lastPolledAt, freshnessNow)
+  const p95Gauge = computeTelemetryGauge(islandTelemetry.p95Ms, appThresholds.p95Ms, 0.7)
+  const errGauge = computeTelemetryGauge(islandTelemetry.http5xxRate, appThresholds.http5xxRate, 0.5)
+  const incGauge = computeIncidentGauge(islandTelemetry.activeIncidentCount)
+
+  useEffect(() => {
+    if (!controlCenterOpen) return
+    setFreshnessNow(Date.now())
+    const id = window.setInterval(() => setFreshnessNow(Date.now()), 1_000)
+    return () => window.clearInterval(id)
+  }, [controlCenterOpen])
+
+  useEffect(() => {
+    if (!session || !activeApp?.id) return
+    let active = true
+    getApplication(session.accessToken, activeApp.id)
+      .then((detail) => {
+        if (!active || !detail?.thresholds) return
+        setAppThresholds({
+          p95Ms: detail.thresholds.latencyP95MsThreshold || 500,
+          http5xxRate: detail.thresholds.http5xxRateThreshold || 0.01,
+        })
+      })
+      .catch(() => {
+        // Keep defaults if detail endpoint is unavailable.
+      })
+    return () => { active = false }
+  }, [session, activeApp?.id])
 
   useEffect(() => {
     if (!location.pathname.startsWith('/incidents')) return
@@ -343,48 +311,69 @@ export function AppShell() {
     return () => window.removeEventListener('healops:incidents-seen', onSeen)
   }, [])
 
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
+
+  const fetchStatus = useCallback(() => {
+    if (!session) return
+    let lastSeenMs = 0
+    try {
+      lastSeenMs = Number(window.localStorage.getItem('healops.incidents.lastSeenAtMs') ?? '0') || 0
+    } catch {
+      lastSeenMs = 0
+    }
+    Promise.all([
+      getOverview(session.accessToken).catch(() => null),
+      getIncidents(session.accessToken, 0).catch(() => null),
+      request<{ decisions: Array<{ status: string; createdAt?: string; updatedAt?: string }> }>('/api/v1/training/model/live', {
+        token: session.accessToken,
+      }).catch(() => null),
+    ]).then(([overview, incidentsRes, live]) => {
+      if (overview) {
+        const now = Date.now()
+        setLastPolledAt(now)
+        setFreshnessNow(now)
+        setAppStatus(overview.collectionStatus)
+        setIslandTelemetry({
+          p95Ms: overview.httpP95Milliseconds,
+          http5xxRate: overview.http5xxRate,
+          activeIncidentCount: overview.activeIncidentCount,
+          metricsAgeSeconds: overview.metricsAgeSeconds,
+        })
+      }
+      if (live) {
+        const pendingCount = live.decisions.filter((d) => d.status === 'pending_approval').length
+        setPendingApprovalsCount(pendingCount)
+      }
+      if (pathnameRef.current.startsWith('/incidents')) {
+        setIncidentBadgeCount(0)
+        setUnreadIncidentDot(false)
+        return
+      }
+      const unseenIncidents = incidentsRes?.items.filter((inc) => {
+        const ts = new Date(inc.lastObservedAt || inc.firstObservedAt).getTime()
+        return inc.status !== 'RESUELTO' && (!lastSeenMs || ts > lastSeenMs)
+      }).length ?? 0
+      const unseenDecisions = live?.decisions.filter((d) => {
+        const ts = new Date(d.updatedAt || d.createdAt || 0).getTime()
+        return d.status === 'pending_approval' || (lastSeenMs > 0 && ts > lastSeenMs)
+      }).length ?? 0
+      setIncidentBadgeCount(Math.max(unseenIncidents, unseenDecisions))
+    })
+  }, [session])
+
   useEffect(() => {
     if (!session) return
-    let active = true
-    const fetchStatus = () => {
-      let lastSeenMs = 0
-      try {
-        lastSeenMs = Number(window.localStorage.getItem('healops.incidents.lastSeenAtMs') ?? '0') || 0
-      } catch {
-        lastSeenMs = 0
-      }
-      Promise.all([
-        getOverview(session.accessToken).catch(() => null),
-        getIncidents(session.accessToken, 0).catch(() => null),
-        request<{ decisions: Array<{ status: string; createdAt?: string; updatedAt?: string }> }>('/api/v1/training/model/live', {
-          token: session.accessToken,
-        }).catch(() => null),
-      ]).then(([overview, incidentsRes, live]) => {
-        if (!active) return
-        if (overview) setAppStatus(overview.collectionStatus)
-        if (location.pathname.startsWith('/incidents')) {
-          setIncidentBadgeCount(0)
-          setUnreadIncidentDot(false)
-          return
-        }
-        const unseenIncidents = incidentsRes?.items.filter((inc) => {
-          const ts = new Date(inc.lastObservedAt || inc.firstObservedAt).getTime()
-          return inc.status !== 'RESUELTO' && (!lastSeenMs || ts > lastSeenMs)
-        }).length ?? 0
-        const unseenDecisions = live?.decisions.filter((d) => {
-          const ts = new Date(d.updatedAt || d.createdAt || 0).getTime()
-          return d.status === 'pending_approval' || (lastSeenMs > 0 && ts > lastSeenMs)
-        }).length ?? 0
-        setIncidentBadgeCount(Math.max(unseenIncidents, unseenDecisions))
-      })
-    }
     fetchStatus()
-    const id = window.setInterval(fetchStatus, Math.max(3000, Math.min(refreshMs, 10_000)))
+  }, [session, fetchStatus, lastEvent])
+
+  useEffect(() => {
+    if (!session || pollingPaused || refreshMs <= 0) return
+    const id = window.setInterval(fetchStatus, Math.max(3000, refreshMs))
     return () => {
-      active = false
       window.clearInterval(id)
     }
-  }, [session, refreshMs, lastEvent, location.pathname])
+  }, [session, pollingPaused, refreshMs, fetchStatus])
 
   useEffect(() => {
     const onStatusUpdated = (event: Event) => {
@@ -396,13 +385,24 @@ export function AppShell() {
   }, [])
 
   useEffect(() => {
-    if (!refreshOpen) return
+    if (!controlCenterOpen) setA11yPanelOpen(false)
+  }, [controlCenterOpen])
+
+  useEffect(() => {
+    if (!controlCenterOpen && !profileMenuOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setRefreshOpen(false)
+      if (event.key === 'Escape') {
+        setControlCenterOpen(false)
+        setProfileMenuOpen(false)
+      }
     }
     const onPointerDown = (event: PointerEvent) => {
-      if (islandRef.current && !islandRef.current.contains(event.target as Node)) {
-        setRefreshOpen(false)
+      const target = event.target as Node
+      if (controlCenterOpen && islandRef.current && !islandRef.current.contains(target)) {
+        setControlCenterOpen(false)
+      }
+      if (profileMenuOpen && profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setProfileMenuOpen(false)
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -411,7 +411,7 @@ export function AppShell() {
       document.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('pointerdown', onPointerDown)
     }
-  }, [refreshOpen])
+  }, [controlCenterOpen, profileMenuOpen])
   const [islandAlert, setIslandAlert] = useState<IslandAlert | null>(null)
   const [renderedIslandAlert, setRenderedIslandAlert] = useState<IslandAlert | null>(null)
   const islandTimerRef = useRef<number | null>(null)
@@ -429,7 +429,7 @@ export function AppShell() {
     }, 440)
   }
 
-  const showIslandAlert = (alert: IslandAlert, durationMs = 9000) => {
+  const showIslandAlert = (alert: IslandAlert, durationMs = 1500) => {
     if (islandExitRef.current !== null) {
       window.clearTimeout(islandExitRef.current)
       islandExitRef.current = null
@@ -445,7 +445,7 @@ export function AppShell() {
             islandExitRef.current = window.setTimeout(() => {
               setRenderedIslandAlert((shown) => (shown?.id === alert.id ? null : shown))
               islandExitRef.current = null
-            }, 440)
+            }, 340)
             return null
           }
           return current
@@ -471,8 +471,8 @@ export function AppShell() {
           tone: 'accent',
           icon: detail === 'dark' ? 'moon' : 'sun',
           title: detail === 'dark' ? 'Modo oscuro' : 'Modo claro',
-          detail: 'Apariencia actualizada',
-        }, 3200)
+          detail: '',
+        }, 1500)
       }
     }
     window.addEventListener('srap:theme-changed', onThemeChanged)
@@ -486,7 +486,7 @@ export function AppShell() {
         setIslandAlert(null)
         return
       }
-      showIslandAlert(detail)
+      showIslandAlert(detail, 1500)
     }
     window.addEventListener('healops:island', onIslandEvent)
     return () => window.removeEventListener('healops:island', onIslandEvent)
@@ -586,21 +586,63 @@ export function AppShell() {
     return attachLiquidSliders(frameRef.current)
   }, [])
 
+  const handleForceRefreshNow = () => {
+    setReloadingNow(true)
+    window.dispatchEvent(new CustomEvent('healops:force-refresh'))
+    fetchStatus()
+    triggerSync()
+    showIslandAlert({
+      id: `reload-${Date.now()}`,
+      tone: 'accent',
+      icon: 'refresh',
+      title: 'Recargado',
+      detail: '',
+    }, 1500)
+    window.setTimeout(() => setReloadingNow(false), 600)
+  }
+
   return (
     <div className="app-frame" ref={frameRef}>
       <div className="app-bg-image" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
       <header
         ref={islandRef}
-        className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}${refreshOpen ? ' is-refresh-open' : ''}`}
+        className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}${controlCenterOpen ? ' is-control-open' : ''}`}
       >
-        <ColorSchemeToggle />
-
         {session && (
-          <span className={`island-status-pill tone-${islandStatus.tone}`} aria-label={`Estado actual: ${islandStatus.label}`}>
-            <i className="traffic-dot" aria-hidden="true" />
-            <span>{islandStatus.label}</span>
-          </span>
+          <div className={`island-base-shell${islandAlert ? ' is-hidden' : ''}`} aria-hidden={Boolean(islandAlert)}>
+            <div className="island-base-inner">
+              <button
+                type="button"
+                className={`island-status-pill tone-${islandStatus.tone}${controlCenterOpen ? ' is-open' : ''}`}
+                aria-expanded={controlCenterOpen}
+                aria-controls="island-control-center"
+                aria-label={`Centro de Control (${islandStatus.label})`}
+                tabIndex={islandAlert ? -1 : 0}
+                onClick={() => {
+                  setControlCenterOpen((open) => !open)
+                  if (islandAlert && !islandAlert.sticky) clearIslandAlert()
+                }}
+              >
+                <i className="traffic-dot" aria-hidden="true" />
+                <span>{islandStatus.label}</span>
+              </button>
+
+              {(visionA11yActive || a11yIndicators.audioActive) && (
+                <span className="island-a11y-cluster" aria-label="Accesibilidad activa">
+                  {visionA11yActive && (
+                    <span
+                      className="island-a11y-icon"
+                      title={visionA11yTooltip}
+                      aria-label={visionA11yTooltip}
+                    >
+                      <SfIcon name="eye" size={13} />
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
+          </div>
         )}
 
         <div
@@ -621,68 +663,325 @@ export function AppShell() {
                 <span className={`island-pulse-badge island-badge-${renderedIslandAlert.tone}`} aria-hidden="true">
                   <SfIcon name={renderedIslandAlert.icon} size={13} />
                 </span>
-                <span className="island-activity-copy">
-                  <strong>{renderedIslandAlert.title}</strong>
-                  <small>{renderedIslandAlert.detail}</small>
-                </span>
-                <span className={`island-wave island-wave-${renderedIslandAlert.tone}`} aria-hidden="true">
-                  <i /><i /><i /><i />
-                </span>
+                <strong className="island-activity-label">{renderedIslandAlert.title}</strong>
               </button>
-              {!renderedIslandAlert.sticky && (
-                <button
-                  type="button"
-                  className="island-dismiss-btn"
-                  aria-label="Cerrar aviso"
-                  tabIndex={islandAlert ? 0 : -1}
-                  onClick={clearIslandAlert}
-                >
-                  ×
-                </button>
-              )}
             </div>
           )}
         </div>
 
         {session && (
-          <>
-            <button
-              type="button"
-              className={`island-clock-btn${refreshOpen ? ' is-open' : ''}`}
-              aria-expanded={refreshOpen}
-              aria-label={`Ajustar intervalo de actualización (${formatIslandInterval(refreshSeconds)})`}
-              title={`Actualizar cada ${formatIslandInterval(refreshSeconds)}`}
-              onClick={() => {
-                setRefreshOpen((open) => !open)
-                if (islandAlert && !islandAlert.sticky) clearIslandAlert()
-              }}
-            >
-              <SfIcon name="clock" size={14} />
-            </button>
+          <section
+            id="island-control-center"
+            className={`island-control-center${controlCenterOpen ? ' is-open' : ''}`}
+            aria-label="Centro de Control"
+            aria-hidden={!controlCenterOpen}
+          >
+            {a11yPanelOpen ? (
+              <div className="icc-subview" key="a11y-view">
+                <button
+                  type="button"
+                  className="icc-subview-back"
+                  tabIndex={controlCenterOpen ? 0 : -1}
+                  onClick={() => setA11yPanelOpen(false)}
+                >
+                  <SfIcon name="chevronLeft" size={13} />
+                  <span>Accesibilidad</span>
+                </button>
 
-            <div className={`island-refresh-shell${refreshOpen ? ' is-open' : ''}`} aria-hidden={!refreshOpen}>
-              <div className="island-refresh-options" role="group" aria-label="Intervalo de actualización">
-                {ISLAND_REFRESH_PRESETS.map((preset) => {
-                  const selected = refreshSeconds === preset.seconds
-                  return (
+                <div className="icc-a11y-subpanel" role="group" aria-label="Accesibilidad visual">
+                  <span className="icc-a11y-title">Visión</span>
+                  <div className="icc-a11y-row">
+                    <label htmlFor="icc-a11y-colorblind">Paleta para daltonismo</label>
                     <button
-                      key={preset.seconds}
+                      id="icc-a11y-colorblind"
                       type="button"
-                      className={`island-refresh-option${selected ? ' is-active' : ''}`}
-                      tabIndex={refreshOpen ? 0 : -1}
-                      disabled={!isAdmin || savingRefresh}
+                      role="switch"
+                      aria-checked={a11yIndicators.colorblind}
+                      className={`ios-toggle-switch${a11yIndicators.colorblind ? ' is-on' : ''}`}
                       onClick={() => {
-                        void setActiveAppRefreshSeconds(preset.seconds)
-                        setRefreshOpen(false)
+                        const next = !a11yIndicators.colorblind
+                        setColorblindMode(next)
+                        showIslandAlert({
+                          id: `cb-${Date.now()}`,
+                          tone: 'accent',
+                          icon: 'eye',
+                          title: next ? 'Daltonismo' : 'Color normal',
+                          detail: '',
+                        }, 1500)
                       }}
                     >
-                      {preset.label}
+                      <span className="ios-toggle-knob" aria-hidden="true" />
                     </button>
-                  )
-                })}
+                  </div>
+
+                  <div className="icc-a11y-row">
+                    <label htmlFor="icc-a11y-shapes">Diferenciar sin color</label>
+                    <button
+                      id="icc-a11y-shapes"
+                      type="button"
+                      role="switch"
+                      aria-checked={a11yIndicators.differentiateWithoutColor}
+                      className={`ios-toggle-switch${a11yIndicators.differentiateWithoutColor ? ' is-on' : ''}`}
+                      onClick={() => {
+                        const next = !a11yIndicators.differentiateWithoutColor
+                        setDifferentiateWithoutColor(next)
+                        showIslandAlert({
+                          id: `shapes-${Date.now()}`,
+                          tone: 'accent',
+                          icon: 'eye',
+                          title: next ? 'Formas' : 'Sin formas',
+                          detail: '',
+                        }, 1500)
+                      }}
+                    >
+                      <span className="ios-toggle-knob" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
               </div>
+            ) : (
+              <div className="icc-main-view" key="main-view">
+                <div className="icc-header">
+                  <div className="icc-app-picker">
+                    <span
+                      className="icc-app-dot"
+                      style={{ background: resolveAccentEntry(activeApp?.accentColor || DEFAULT_ACCENT_COLOR).darkHex }}
+                      aria-hidden="true"
+                    />
+                    {apps.length > 1 ? (
+                      <select
+                        className="icc-app-select"
+                        aria-label="Aplicación activa"
+                        tabIndex={controlCenterOpen ? 0 : -1}
+                        value={activeApp?.id ?? ''}
+                        onChange={(event) => selectApp(event.target.value, event.currentTarget)}
+                      >
+                        {apps.map((app) => (
+                          <option key={app.id} value={app.id}>
+                            {app.name} · {app.environment}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="icc-app-static">
+                        <strong>{activeApp?.name ?? 'HealOps'}</strong>
+                        {activeApp?.environment && <small>{activeApp.environment}</small>}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="icc-live-meta" title={`WebSocket: ${wsStatus.label}`}>
+                    <span className={`icc-ws-dot tone-${wsStatus.tone}`} aria-hidden="true" />
+                    <span>{freshnessLabel}</span>
+                  </div>
+                </div>
+
+                <div className="icc-telemetry-row">
+                  <div className="icc-metric-cell" title={`Umbral p95: ${appThresholds.p95Ms} ms`}>
+                    <span className="icc-metric-label">p95</span>
+                    <strong className="icc-metric-value">
+                      {islandTelemetry.p95Ms !== null ? `${Math.round(islandTelemetry.p95Ms)} ms` : '--'}
+                    </strong>
+                    <div className="icc-gauge-track" aria-hidden="true">
+                      <span className={`icc-gauge-fill tone-${p95Gauge.tone}`} style={{ width: `${p95Gauge.pct}%` }} />
+                    </div>
+                  </div>
+
+                  <div className="icc-metric-cell" title={`Umbral 5xx: ${(appThresholds.http5xxRate * 100).toFixed(1)}%`}>
+                    <span className="icc-metric-label">5xx</span>
+                    <strong
+                      className={`icc-metric-value${errGauge.tone !== 'ok' ? ` tone-${errGauge.tone}` : ''}`}
+                    >
+                      {islandTelemetry.http5xxRate !== null
+                        ? islandTelemetry.http5xxRate === 0
+                          ? '0%'
+                          : `${(islandTelemetry.http5xxRate * 100).toFixed(2)}%`
+                        : '--'}
+                    </strong>
+                    <div className="icc-gauge-track" aria-hidden="true">
+                      <span className={`icc-gauge-fill tone-${errGauge.tone}`} style={{ width: `${errGauge.pct}%` }} />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`icc-metric-cell icc-metric-btn${
+                      (islandTelemetry.activeIncidentCount ?? 0) > 0 ? ' has-alert' : ''
+                    }`}
+                    tabIndex={controlCenterOpen ? 0 : -1}
+                    onClick={() => {
+                      setControlCenterOpen(false)
+                      navigate('/incidents')
+                    }}
+                  >
+                    <span className="icc-metric-label">Incidentes</span>
+                    <strong className="icc-metric-value">
+                      {islandTelemetry.activeIncidentCount !== null ? islandTelemetry.activeIncidentCount : '--'}
+                    </strong>
+                    <div className="icc-gauge-track" aria-hidden="true">
+                      <span className={`icc-gauge-fill tone-${incGauge.tone}`} style={{ width: `${incGauge.pct}%` }} />
+                    </div>
+                  </button>
+                </div>
+
+                {pendingApprovalsCount > 0 && (
+                  <button
+                    type="button"
+                    className="icc-pending-alert"
+                    tabIndex={controlCenterOpen ? 0 : -1}
+                    onClick={() => {
+                      setControlCenterOpen(false)
+                      navigate('/incidents')
+                    }}
+                  >
+                    <span className="icc-pending-icon" aria-hidden="true">
+                      <SfIcon name="bolt" size={13} />
+                    </span>
+                    <span className="icc-pending-copy">
+                      {pendingApprovalsCount}{' '}
+                      {pendingApprovalsCount === 1
+                        ? 'aprobación pendiente del modelo'
+                        : 'aprobaciones pendientes del modelo'}
+                    </span>
+                    <SfIcon name="chevronLeft" size={12} className="icc-pending-chevron" />
+                  </button>
+                )}
+
+                <div className="icc-tiles" role="group" aria-label="Controles rápidos">
+                  <button
+                    type="button"
+                    className={`icc-tile${pollingPaused ? ' is-paused' : ''}`}
+                    aria-pressed={pollingPaused}
+                    tabIndex={controlCenterOpen ? 0 : -1}
+                    onClick={() => {
+                      const willPause = !pollingPaused
+                      togglePollingPaused()
+                      showIslandAlert({
+                        id: `poll-${Date.now()}`,
+                        tone: willPause ? 'amber' : 'green',
+                        icon: willPause ? 'pause' : 'play',
+                        title: willPause ? 'Pausado' : 'Reanudado',
+                        detail: '',
+                      }, 1500)
+                    }}
+                  >
+                    <span className="icc-tile-icon" aria-hidden="true">
+                      <SfIcon name={pollingPaused ? 'play' : 'pause'} size={16} />
+                    </span>
+                    <span className="icc-tile-label">{pollingPaused ? 'Reanudar' : 'Pausar'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`icc-tile${reloadingNow ? ' is-syncing' : ''}`}
+                    tabIndex={controlCenterOpen ? 0 : -1}
+                    onClick={handleForceRefreshNow}
+                  >
+                    <span className="icc-tile-icon" aria-hidden="true">
+                      <SfIcon name="refresh" size={16} />
+                    </span>
+                    <span className="icc-tile-label">Recargar</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="icc-tile"
+                    disabled={!isAdmin}
+                    tabIndex={controlCenterOpen ? 0 : -1}
+                    onClick={() => {
+                      setControlCenterOpen(false)
+                      showIslandAlert({
+                        id: `new-app-${Date.now()}`,
+                        tone: 'accent',
+                        icon: 'plus',
+                        title: 'Nueva app',
+                        detail: '',
+                      }, 1500)
+                      navigate('/settings?newApp=1')
+                    }}
+                  >
+                    <span className="icc-tile-icon" aria-hidden="true">
+                      <SfIcon name="plus" size={16} />
+                    </span>
+                    <span className="icc-tile-label">Nueva app</span>
+                  </button>
+                </div>
+
+                <div className="icc-interval-row" role="group" aria-label="Intervalo de actualización">
+                  {ISLAND_REFRESH_PRESETS.map((preset) => {
+                    const selected = refreshSeconds === preset.seconds
+                    return (
+                      <button
+                        key={preset.seconds}
+                        type="button"
+                        className={`icc-interval-pill${selected ? ' is-active' : ''}`}
+                        tabIndex={controlCenterOpen ? 0 : -1}
+                        disabled={!isAdmin || savingRefresh}
+                        onClick={() => {
+                          void setActiveAppRefreshSeconds(preset.seconds)
+                          showIslandAlert({
+                            id: `interval-${preset.seconds}-${Date.now()}`,
+                            tone: 'accent',
+                            icon: 'clock',
+                            title: preset.label,
+                            detail: '',
+                          }, 1500)
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="icc-appearance-footer" role="group" aria-label="Apariencia">
+              <div className="icc-appearance-left">
+                <ColorSchemeToggle tabIndex={controlCenterOpen ? 0 : -1} />
+                <button
+                  type="button"
+                  className={`icc-a11y-btn${a11yPanelOpen || visionA11yActive ? ' is-active' : ''}`}
+                  aria-label="Accesibilidad"
+                  title="Accesibilidad"
+                  aria-expanded={a11yPanelOpen}
+                  tabIndex={controlCenterOpen ? 0 : -1}
+                  onClick={() => setA11yPanelOpen((open) => !open)}
+                >
+                  <SfIcon name="accessibility" size={14} />
+                </button>
+              </div>
+              {isAdmin && activeApp && (
+                <div className="icc-accent-swatches" role="group" aria-label="Color de acento">
+                  {APP_ACCENT_COLORS.map((swatch) => {
+                    const selected = resolveAccentEntry(activeApp.accentColor || DEFAULT_ACCENT_COLOR).hex === swatch.hex
+                    return (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        className={`icc-accent-dot${selected ? ' is-selected' : ''}`}
+                        style={{ background: swatch.darkHex }}
+                        disabled={savingColor}
+                        tabIndex={controlCenterOpen ? 0 : -1}
+                        aria-label={`Color ${swatch.label}`}
+                        title={swatch.label}
+                        onClick={(event) => {
+                          void setActiveAppAccentColor(swatch.hex, event.currentTarget)
+                          showIslandAlert({
+                            id: `accent-${swatch.hex}-${Date.now()}`,
+                            tone: 'accent',
+                            icon: 'sliders',
+                            title: swatch.label,
+                            detail: '',
+                          }, 1500)
+                        }}
+                      />
+                    )
+                  })}
+                </div>
+              )}
             </div>
-          </>
+          </section>
         )}
       </header>
       <div className={`workspace${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
@@ -698,7 +997,6 @@ export function AppShell() {
               <h1 className="aside-brand-title">HealOps</h1>
             </div>
             <div className="aside-brand-actions">
-              {session && !sidebarCollapsed && <NavbarAppSwitcher isAdmin={session.role === 'ADMIN'} />}
               <button
                 type="button"
                 className="aside-collapse-btn"
@@ -754,12 +1052,15 @@ export function AppShell() {
           {session && (
             <>
               <div className="aside-profile-divider aside-bottom-divider" role="separator" />
-              <div className="aside-account-row">
-                <NavLink
-                  to="/profile"
+              <div className="aside-account-row" ref={profileMenuRef}>
+                <button
+                  type="button"
                   data-tooltip={displayName}
-                  className={({ isActive }) => `aside-profile-link${isActive ? ' nav-active' : ''}`}
+                  className={`aside-profile-link${location.pathname === '/profile' ? ' nav-active' : ''}${profileMenuOpen ? ' is-open' : ''}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={profileMenuOpen}
                   aria-label={`${fullName || displayName} (${session.role === 'ADMIN' ? 'Administrador' : 'Operador'})`}
+                  onClick={() => setProfileMenuOpen((open) => !open)}
                 >
                   <span className="aside-profile-avatar" aria-hidden="true">
                     {profile.avatarUrl && !asideAvatarBroken ? (
@@ -777,16 +1078,40 @@ export function AppShell() {
                     <strong className="aside-profile-name">{displayName}</strong>
                     <small className="aside-profile-role">{session.role === 'ADMIN' ? 'Administrador' : 'Operador'}</small>
                   </span>
-                </NavLink>
-                <button
-                  className="icon-button aside-logout-btn logout-btn"
-                  type="button"
-                  data-tooltip="Cerrar sesión"
-                  aria-label="Salir"
-                  onClick={() => void signOut()}
-                >
-                  <SfIcon name="logout" size={17} />
                 </button>
+
+                {profileMenuOpen && (
+                  <div className="aside-profile-popover" role="dialog" aria-label="Cuenta">
+                    <button
+                      type="button"
+                      className="aside-popover-profile-btn"
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/profile')
+                      }}
+                    >
+                      <span className="aside-popover-profile-copy">
+                        <strong>{fullName || displayName}</strong>
+                        <small>Ver perfil</small>
+                      </span>
+                      <SfIcon name="chevronLeft" size={13} className="aside-popover-chevron" />
+                    </button>
+
+                    <div className="aside-popover-divider" role="separator" />
+
+                    <button
+                      type="button"
+                      className="aside-popover-logout-btn"
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        void signOut()
+                      }}
+                    >
+                      <SfIcon name="logout" size={15} />
+                      <span>Cerrar sesión</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </>
           )}

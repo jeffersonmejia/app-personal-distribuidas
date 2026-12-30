@@ -27,6 +27,7 @@ export type SfIconName =
   | 'checkmark'
   | 'healopsMark'
   | 'play'
+  | 'pause'
   | 'refresh'
   | 'power'
   | 'chevronLeft'
@@ -36,6 +37,8 @@ export type SfIconName =
   | 'camera'
   | 'pin'
   | 'trash'
+  | 'search'
+  | 'accessibility'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -322,6 +325,32 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
       return (
         <svg {...shared} fill="currentColor">
           <path d="M9.5 3.5a1.5 1.5 0 0 0-1.42 1.03L7.75 5.5H4.5a.9.9 0 0 0 0 1.8h.78l.95 11.9A2.5 2.5 0 0 0 8.72 21.5h6.56a2.5 2.5 0 0 0 2.49-2.3l.95-11.9h.78a.9.9 0 1 0 0-1.8h-3.25l-.33-.97A1.5 1.5 0 0 0 14.5 3.5h-5Zm.7 5.75a.8.8 0 0 1 .8.75l.25 7a.8.8 0 1 1-1.6.06l-.25-7a.8.8 0 0 1 .8-.81Zm3.6 0a.8.8 0 0 1 .8.81l-.25 7a.8.8 0 1 1-1.6-.06l.25-7a.8.8 0 0 1 .8-.75Z" />
+        </svg>
+      )
+    // SF Symbol: pause.fill
+    case 'pause':
+      return (
+        <svg {...shared} fill="currentColor">
+          <rect x="6" y="4.5" width="4.4" height="15" rx="1.6" />
+          <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.6" />
+        </svg>
+      )
+    // SF Symbol: magnifyingglass
+    case 'search':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="10.75" cy="10.75" r="6.25" />
+          <path d="m19.5 19.5-4.1-4.1" />
+        </svg>
+      )
+    // SF Symbol: accessibility
+    case 'accessibility':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="9.25" />
+          <circle cx="12" cy="7.5" r="1.15" fill="currentColor" stroke="none" />
+          <path d="M7.5 10.6c1.5.5 3 .75 4.5.75s3-.25 4.5-.75" />
+          <path d="M12 11.4v3.1m0 0-2.1 3.7m2.1-3.7 2.1 3.7" />
         </svg>
       )
   }
