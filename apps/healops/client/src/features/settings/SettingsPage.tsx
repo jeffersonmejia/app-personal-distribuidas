@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router'
 import { RulesPage } from '../rules/RulesPage'
 import { TrainingPage } from '../training/TrainingPage'
 import { TrainingIntegrationsSection } from './TrainingIntegrationsSection'
-import { APP_ACCENT_COLORS, DEFAULT_ACCENT_COLOR } from '../../shared/theme/initializeTheme'
+import {
+  APP_ACCENT_COLORS,
+  DEFAULT_ACCENT_COLOR,
+  resolveAccentEntry,
+} from '../../shared/theme/initializeTheme'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { SettingsSkeleton } from '../../shared/ui/Skeleton'
@@ -186,6 +191,15 @@ interface ApplicationEditorProps {
   onDelete: () => Promise<void>
 }
 
+function slugifyName(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
 function ApplicationEditorForm({
   initialDraft,
   creatingApp,
@@ -199,6 +213,7 @@ function ApplicationEditorForm({
   onDelete,
 }: ApplicationEditorProps) {
   const [appDraft, setAppDraft] = useState<ApplicationFormDraft>(initialDraft)
+  const [slugTouched, setSlugTouched] = useState(!creatingApp || Boolean(initialDraft.slug.trim()))
   const [dirty, setDirty] = useState(false)
   const [validationNote, setValidationNote] = useState<string | null>(null)
   const [confirmingDeleteApp, setConfirmingDeleteApp] = useState(false)
@@ -207,7 +222,6 @@ function ApplicationEditorForm({
   const [editingServiceIndex, setEditingServiceIndex] = useState<number | null>(null)
   const [serviceForm, setServiceForm] = useState<ServiceRowDraft>(emptyServiceRow)
   const [serviceFormOpen, setServiceFormOpen] = useState(() => initialDraft.services.length === 0)
-  const [serviceEditorTab, setServiceEditorTab] = useState<'connection' | 'thresholds'>('connection')
   const [serviceFormError, setServiceFormError] = useState<string | null>(null)
   const [customIntervalMode, setCustomIntervalMode] = useState(
     () => !['3', '60', '300', '900'].includes(initialDraft.scrapeIntervalSeconds),
@@ -229,7 +243,6 @@ function ApplicationEditorForm({
   const openNewServiceForm = () => {
     setEditingServiceIndex(null)
     setServiceForm(emptyServiceRow())
-    setServiceEditorTab('connection')
     setServiceFormError(null)
     setServiceFormOpen(true)
   }
@@ -239,7 +252,6 @@ function ApplicationEditorForm({
     if (!target) return
     setEditingServiceIndex(index)
     setServiceForm({ ...target })
-    setServiceEditorTab('connection')
     setServiceFormError(null)
     setServiceFormOpen(true)
   }
@@ -323,11 +335,11 @@ function ApplicationEditorForm({
   }
 
   return (
-    <form className="evaluator-form" onSubmit={handleSubmit} noValidate>
-      {dirty && isAdmin && (
+    <form className="evaluator-form settings-sheet-form" onSubmit={handleSubmit} noValidate>
+      <div className="settings-sheet-scroll">
+      {dirty && isAdmin && !creatingApp && (
         <div className="settings-status-banner is-warning" role="status">
-          <strong>Cambios pendientes:</strong> revisa las secciones que editaste y pulsa{' '}
-          <em>{creatingApp ? 'Crear aplicación' : 'Guardar cambios'}</em> para aplicarlos en el servidor.
+          <strong>Cambios pendientes:</strong> pulsa <em>Guardar cambios</em> para aplicarlos.
         </div>
       )}
 
@@ -348,20 +360,6 @@ function ApplicationEditorForm({
         <div className="settings-section-panel">
           <div className="form-grid">
             <div className="form-field">
-              <label htmlFor="app-slug">Slug</label>
-              <input
-                id="app-slug"
-                type="text"
-                required
-                disabled={!isAdmin}
-                placeholder="mi-aplicacion"
-                value={appDraft.slug}
-                onChange={(event) => updateDraft((current) => ({ ...current, slug: event.target.value }))}
-              />
-              <small className="field-hint">Minúsculas y guiones (ej. <code>billing-suite</code>).</small>
-            </div>
-
-            <div className="form-field">
               <label htmlFor="app-name">Nombre</label>
               <input
                 id="app-name"
@@ -370,9 +368,31 @@ function ApplicationEditorForm({
                 disabled={!isAdmin}
                 placeholder="Billing Suite"
                 value={appDraft.name}
-                onChange={(event) => updateDraft((current) => ({ ...current, name: event.target.value }))}
+                onChange={(event) => {
+                  const nextName = event.target.value
+                  updateDraft((current) => ({
+                    ...current,
+                    name: nextName,
+                    slug: creatingApp && !slugTouched ? slugifyName(nextName) : current.slug,
+                  }))
+                }}
               />
-              <small className="field-hint">Nombre visible en HealOps.</small>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="app-slug">Slug</label>
+              <input
+                id="app-slug"
+                type="text"
+                required
+                disabled={!isAdmin}
+                placeholder="billing-suite"
+                value={appDraft.slug}
+                onChange={(event) => {
+                  setSlugTouched(true)
+                  updateDraft((current) => ({ ...current, slug: event.target.value }))
+                }}
+              />
             </div>
 
             <div className="form-field">
@@ -392,7 +412,6 @@ function ApplicationEditorForm({
                 ]}
                 onChange={(next) => updateDraft((current) => ({ ...current, environment: next }))}
               />
-              <small className="field-hint">Ambiente de despliegue.</small>
             </div>
 
             <div className="form-field">
@@ -402,261 +421,230 @@ function ApplicationEditorForm({
                 type="url"
                 required
                 disabled={!isAdmin}
+                placeholder="http://127.0.0.1:9090"
                 value={appDraft.prometheusBaseUrl}
                 onChange={(event) => updateDraft((current) => ({ ...current, prometheusBaseUrl: event.target.value }))}
               />
-              <small className="field-hint">Origen de métricas.</small>
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="app-scrape-interval">Frecuencia de consulta</label>
-              <IosSelect
-                id="app-scrape-interval"
-                ariaLabel="Frecuencia de consulta"
-                icon="clock"
-                fullWidth
-                disabled={!isAdmin}
-                value={customIntervalMode ? '__custom__' : appDraft.scrapeIntervalSeconds}
-                options={[
-                  { value: '3', label: 'Cada 3 s' },
-                  { value: '60', label: 'Cada 1 min' },
-                  { value: '300', label: 'Cada 5 min' },
-                  { value: '900', label: 'Cada 15 min' },
-                  { value: '__custom__', label: 'Personalizado' },
-                ]}
-                onChange={(val) => {
-                  if (val === '__custom__') {
-                    setCustomIntervalMode(true)
-                  } else {
-                    setCustomIntervalMode(false)
-                    updateDraft((current) => ({ ...current, scrapeIntervalSeconds: val }))
-                  }
-                }}
-              />
-              <small className="field-hint">Sincronizado con el selector global de refresco.</small>
-            </div>
-
-            {customIntervalMode && (
-              <div className="form-field">
-                <label htmlFor="app-scrape-interval-custom">Intervalo personalizado (s)</label>
-                <input
-                  id="app-scrape-interval-custom"
-                  type="number"
-                  min="1"
-                  max="3600"
-                  required
-                  disabled={!isAdmin}
-                  value={appDraft.scrapeIntervalSeconds}
-                  onChange={(event) => updateDraft((current) => ({ ...current, scrapeIntervalSeconds: event.target.value }))}
-                />
-                <small className="field-hint">Permitido: 1 s a 3600 s (máx. 1 h).</small>
-              </div>
-            )}
-
-            <div className="form-field">
-              <label htmlFor="app-description">Descripción</label>
-              <input
-                id="app-description"
-                type="text"
-                disabled={!isAdmin}
-                placeholder="Propósito breve (opcional)"
-                value={appDraft.description}
-                onChange={(event) => updateDraft((current) => ({ ...current, description: event.target.value }))}
-              />
-              <small className="field-hint">Opcional.</small>
-            </div>
-
-            <div className="form-field">
-              <label>Color de la aplicación</label>
-              <div className="app-color-swatches" role="group" aria-label="Color de la aplicación">
-                {APP_ACCENT_COLORS.map((swatch) => {
-                  const active = (appDraft.accentColor || DEFAULT_ACCENT_COLOR).toUpperCase() === swatch.hex
-                  return (
-                    <button
-                      key={swatch.hex}
-                      type="button"
-                      className={`app-color-swatch${active ? ' is-active' : ''}`}
-                      style={{ '--swatch-color': swatch.hex } as CSSProperties}
-                      title={swatch.label}
-                      aria-label={`Color ${swatch.label}`}
-                      aria-pressed={active}
-                      disabled={!isAdmin}
-                      onClick={() => updateDraft((current) => ({ ...current, accentColor: swatch.hex }))}
-                    />
-                  )
-                })}
-              </div>
-              <small className="field-hint">Tema global de esta app.</small>
             </div>
           </div>
 
-          <label className="checkbox-field" htmlFor="app-enabled">
-            <input
-              id="app-enabled"
-              type="checkbox"
-              disabled={!isAdmin}
-              checked={appDraft.enabled}
-              onChange={(event) => updateDraft((current) => ({ ...current, enabled: event.target.checked }))}
-            />
-            <span>Supervisión habilitada</span>
-          </label>
+          <details className="settings-advanced-accordion">
+            <summary>
+              <span>Opciones avanzadas</span>
+              <SfIcon name="chevronLeft" size={13} className="settings-accordion-chevron" />
+            </summary>
+            <div className="settings-advanced-body">
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="app-description">Descripción</label>
+                  <input
+                    id="app-description"
+                    type="text"
+                    disabled={!isAdmin}
+                    placeholder="Propósito breve (opcional)"
+                    value={appDraft.description}
+                    onChange={(event) => updateDraft((current) => ({ ...current, description: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="app-scrape-interval">Frecuencia de consulta</label>
+                  <IosSelect
+                    id="app-scrape-interval"
+                    ariaLabel="Frecuencia de consulta"
+                    icon="clock"
+                    fullWidth
+                    disabled={!isAdmin}
+                    value={customIntervalMode ? '__custom__' : appDraft.scrapeIntervalSeconds}
+                    options={[
+                      { value: '3', label: 'Cada 3 s' },
+                      { value: '60', label: 'Cada 1 min' },
+                      { value: '300', label: 'Cada 5 min' },
+                      { value: '900', label: 'Cada 15 min' },
+                      { value: '__custom__', label: 'Personalizado' },
+                    ]}
+                    onChange={(val) => {
+                      if (val === '__custom__') {
+                        setCustomIntervalMode(true)
+                      } else {
+                        setCustomIntervalMode(false)
+                        updateDraft((current) => ({ ...current, scrapeIntervalSeconds: val }))
+                      }
+                    }}
+                  />
+                </div>
+
+                {customIntervalMode && (
+                  <div className="form-field">
+                    <label htmlFor="app-scrape-interval-custom">Intervalo personalizado (s)</label>
+                    <input
+                      id="app-scrape-interval-custom"
+                      type="number"
+                      min="1"
+                      max="3600"
+                      required
+                      disabled={!isAdmin}
+                      value={appDraft.scrapeIntervalSeconds}
+                      onChange={(event) => updateDraft((current) => ({ ...current, scrapeIntervalSeconds: event.target.value }))}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="form-field">
+                <label>Color de la aplicación</label>
+                <div className="app-color-swatches app-color-swatches-row" role="group" aria-label="Color de la aplicación">
+                  {APP_ACCENT_COLORS.map((swatch) => {
+                    const active = resolveAccentEntry(appDraft.accentColor || DEFAULT_ACCENT_COLOR).hex === swatch.hex
+                    return (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        className={`app-color-swatch${active ? ' is-active' : ''}`}
+                        style={{ '--swatch-color': swatch.hex } as CSSProperties}
+                        title={swatch.label}
+                        aria-label={`Color ${swatch.label}`}
+                        aria-pressed={active}
+                        disabled={!isAdmin}
+                        onClick={() => updateDraft((current) => ({ ...current, accentColor: swatch.hex }))}
+                      />
+                    )
+                  })}
+                </div>
+              </div>
+
+              <label className="checkbox-field" htmlFor="app-enabled">
+                <input
+                  id="app-enabled"
+                  type="checkbox"
+                  disabled={!isAdmin}
+                  checked={appDraft.enabled}
+                  onChange={(event) => updateDraft((current) => ({ ...current, enabled: event.target.checked }))}
+                />
+                <span>Supervisión habilitada</span>
+              </label>
+            </div>
+          </details>
         </div>
       )}
 
       {activeSection === 'thresholds' && (
         <div className="settings-section-panel">
-          <div className="settings-liquid-grid">
-            <article className="fire-diagnosis-card">
-              <div className="fire-chart-head">
-                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={14} /></span>
-                <div>
-                  <h5>Rendimiento y errores</h5>
-                  <span className="fire-chart-sub">Límites deterministas de respuesta HTTP</span>
-                </div>
+          <div className="settings-thresholds-stack">
+            <div className="settings-threshold-row">
+              <div className="settings-threshold-copy">
+                <label htmlFor="thresh-p95">Latencia p95 (ms)</label>
+                <span>Degradado &gt; {appDraft.thresholds.latencyP95MsThreshold || '0'} ms</span>
               </div>
-              <div className="form-grid settings-card-grid">
-                <div className="form-field">
-                  <label htmlFor="thresh-p95">Latencia p95 (ms)</label>
-                  <input
-                    id="thresh-p95"
-                    type="number"
-                    step="1"
-                    min="1"
-                    required
-                    disabled={!isAdmin}
-                    value={appDraft.thresholds.latencyP95MsThreshold}
-                    onChange={(event) => updateDraft((current) => ({
-                      ...current,
-                      thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
-                    }))}
-                  />
-                  <small className="field-hint">Degradado &gt; <strong>{appDraft.thresholds.latencyP95MsThreshold || '0'} ms</strong>.</small>
-                </div>
+              <input
+                id="thresh-p95"
+                type="number"
+                step="1"
+                min="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.latencyP95MsThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
+                }))}
+              />
+            </div>
 
-                <div className="form-field">
-                  <label htmlFor="thresh-5xx">HTTP 5xx (0-1)</label>
-                  <input
-                    id="thresh-5xx"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    max="1"
-                    required
-                    disabled={!isAdmin}
-                    value={appDraft.thresholds.http5xxRateThreshold}
-                    onChange={(event) => updateDraft((current) => ({
-                      ...current,
-                      thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
-                    }))}
-                  />
-                  <small className="field-hint">Alerta &gt; <strong>{formatRatioPercent(appDraft.thresholds.http5xxRateThreshold)}</strong>.</small>
-                </div>
+            <div className="settings-threshold-row">
+              <div className="settings-threshold-copy">
+                <label htmlFor="thresh-5xx">HTTP 5xx (0-1)</label>
+                <span>Alerta &gt; {formatRatioPercent(appDraft.thresholds.http5xxRateThreshold)}</span>
               </div>
-            </article>
+              <input
+                id="thresh-5xx"
+                type="number"
+                step="0.001"
+                min="0"
+                max="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.http5xxRateThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
+                }))}
+              />
+            </div>
 
-            <article className="fire-diagnosis-card">
-              <div className="fire-chart-head">
-                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="cpu" size={14} /></span>
-                <div>
-                  <h5>Recursos de cómputo</h5>
-                  <span className="fire-chart-sub">Umbrales de saturación en CPU y memoria</span>
-                </div>
+            <div className="settings-threshold-row">
+              <div className="settings-threshold-copy">
+                <label htmlFor="thresh-cpu">CPU (0-1)</label>
+                <span>Saturación &gt; {formatRatioPercent(appDraft.thresholds.cpuUsageThreshold)}</span>
               </div>
-              <div className="form-grid settings-card-grid">
-                <div className="form-field">
-                  <label htmlFor="thresh-cpu">CPU (0-1)</label>
-                  <input
-                    id="thresh-cpu"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="1"
-                    required
-                    disabled={!isAdmin}
-                    value={appDraft.thresholds.cpuUsageThreshold}
-                    onChange={(event) => updateDraft((current) => ({
-                      ...current,
-                      thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
-                    }))}
-                  />
-                  <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.cpuUsageThreshold)}</strong>.</small>
-                </div>
+              <input
+                id="thresh-cpu"
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.cpuUsageThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
+                }))}
+              />
+            </div>
 
-                <div className="form-field">
-                  <label htmlFor="thresh-memory">Memoria (0-1)</label>
-                  <input
-                    id="thresh-memory"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="1"
-                    required
-                    disabled={!isAdmin}
-                    value={appDraft.thresholds.memoryUsageThreshold}
-                    onChange={(event) => updateDraft((current) => ({
-                      ...current,
-                      thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
-                    }))}
-                  />
-                  <small className="field-hint">Saturación &gt; <strong>{formatRatioPercent(appDraft.thresholds.memoryUsageThreshold)}</strong>.</small>
-                </div>
+            <div className="settings-threshold-row">
+              <div className="settings-threshold-copy">
+                <label htmlFor="thresh-memory">Memoria (0-1)</label>
+                <span>Saturación &gt; {formatRatioPercent(appDraft.thresholds.memoryUsageThreshold)}</span>
               </div>
-            </article>
+              <input
+                id="thresh-memory"
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.memoryUsageThreshold}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
+                }))}
+              />
+            </div>
 
-            <article className="fire-diagnosis-card">
-              <div className="fire-chart-head">
-                <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
-                <div>
-                  <h5>Telemetría y obsolescencia</h5>
-                  <span className="fire-chart-sub">Vigencia máxima de muestras recibidas</span>
-                </div>
-              </div>
-              <div className="form-field">
+            <div className="settings-threshold-row">
+              <div className="settings-threshold-copy">
                 <label htmlFor="thresh-stale">Obsolescencia (s)</label>
-                <input
-                  id="thresh-stale"
-                  type="number"
-                  step="1"
-                  min="1"
-                  max="300"
-                  required
-                  disabled={!isAdmin}
-                  value={appDraft.thresholds.staleAfterSeconds}
-                  onChange={(event) => updateDraft((current) => ({
-                    ...current,
-                    thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
-                  }))}
-                />
-                <small className="field-hint">Sin muestras nuevas durante más de <strong>{appDraft.thresholds.staleAfterSeconds || '0'} s</strong> se marca telemetría obsoleta.</small>
+                <span>Sin muestras &gt; {appDraft.thresholds.staleAfterSeconds || '0'} s</span>
               </div>
-            </article>
+              <input
+                id="thresh-stale"
+                type="number"
+                step="1"
+                min="1"
+                max="300"
+                required
+                disabled={!isAdmin}
+                value={appDraft.thresholds.staleAfterSeconds}
+                onChange={(event) => updateDraft((current) => ({
+                  ...current,
+                  thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
+                }))}
+              />
+            </div>
           </div>
         </div>
       )}
 
       {activeSection === 'services' && (
         <div className="settings-section-panel">
-          <div className="matched-rule-header">
-            <p className="settings-helper">
-              Endpoints de salud, métricas y dependencias entre servicios de esta aplicación.
-            </p>
-            {isAdmin && (
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={appDraft.services.length >= 20}
-                onClick={openNewServiceForm}
-              >
-                + Agregar servicio
-              </button>
-            )}
-          </div>
+          {appDraft.services.length === 0 && !isAdmin && (
+            <EmptyState>Sin servicios registrados.</EmptyState>
+          )}
 
-          {appDraft.services.length === 0 ? (
-            <EmptyState>
-              Aún no hay servicios agregados. Agrega al menos uno para poder guardar la aplicación.
-            </EmptyState>
-          ) : (
+          {appDraft.services.length > 0 && (
             <>
               <div className="crud-table-wrap">
                 <table className="crud-table" aria-label="Servicios de la aplicación">
@@ -735,228 +723,218 @@ function ApplicationEditorForm({
                   </div>
                 </div>
               )}
+
+              {isAdmin && !serviceFormOpen && (
+                <div className="inline-actions">
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={appDraft.services.length >= 20}
+                    onClick={openNewServiceForm}
+                  >
+                    + Agregar otro servicio
+                  </button>
+                </div>
+              )}
             </>
           )}
 
-          {isAdmin && serviceFormOpen && (
+          {isAdmin && (serviceFormOpen || appDraft.services.length === 0) && (
             <div className="settings-subcard fire-diagnosis-card">
               <div className="matched-rule-header">
-                <div>
-                  <h4>{editingServiceIndex === null ? 'Nuevo servicio' : `Configuración de ${serviceForm.displayName || serviceForm.serviceKey}`}</h4>
-                  <p className="fire-diagnosis-source">Gestiona conexión, rutas de telemetría y umbrales deterministas desde aquí.</p>
-                </div>
-                <button
-                  type="button"
-                  className="button button-quiet"
-                  onClick={() => {
-                    setServiceFormOpen(false)
-                    setEditingServiceIndex(null)
-                    setServiceFormError(null)
-                  }}
-                >
-                  Cerrar
-                </button>
-              </div>
-
-              <div className="fire-advice-subnav">
-                <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Subsecciones del servicio">
+                <h4>{editingServiceIndex === null ? 'Nuevo servicio' : `Editar ${serviceForm.displayName || serviceForm.serviceKey}`}</h4>
+                {appDraft.services.length > 0 && (
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={serviceEditorTab === 'connection'}
-                    className={`ios-segment${serviceEditorTab === 'connection' ? ' is-active' : ''}`}
-                    onClick={() => setServiceEditorTab('connection')}
+                    className="button button-quiet"
+                    onClick={() => {
+                      setServiceFormOpen(false)
+                      setEditingServiceIndex(null)
+                      setServiceFormError(null)
+                    }}
                   >
-                    <SfIcon name="server" size={13} />
-                    <span>Conexión y rutas</span>
+                    Cerrar
                   </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={serviceEditorTab === 'thresholds'}
-                    className={`ios-segment${serviceEditorTab === 'thresholds' ? ' is-active' : ''}`}
-                    onClick={() => setServiceEditorTab('thresholds')}
-                  >
-                    <SfIcon name="sliders" size={13} />
-                    <span>Umbrales</span>
-                  </button>
+                )}
+              </div>
+
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="svc-key">Clave de servicio</label>
+                  <input
+                    id="svc-key"
+                    type="text"
+                    placeholder="microservices-auth"
+                    value={serviceForm.serviceKey}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, serviceKey: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-name">Nombre visible</label>
+                  <input
+                    id="svc-name"
+                    type="text"
+                    placeholder="Auth"
+                    value={serviceForm.displayName}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, displayName: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-kind">Tipo</label>
+                  <IosSelect
+                    id="svc-kind"
+                    ariaLabel="Tipo de servicio"
+                    icon="server"
+                    fullWidth
+                    value={serviceForm.kind}
+                    options={[
+                      { value: 'SERVICE' as const, label: 'Microservicio' },
+                      { value: 'APPLICATION' as const, label: 'Aplicación' },
+                      { value: 'DATABASE' as const, label: 'Base de datos' },
+                    ]}
+                    onChange={(value) => setServiceForm((current) => ({ ...current, kind: value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-url">URL base</label>
+                  <input
+                    id="svc-url"
+                    type="url"
+                    placeholder="http://127.0.0.1:18084"
+                    value={serviceForm.baseUrl}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, baseUrl: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-health">Ruta de salud</label>
+                  <input
+                    id="svc-health"
+                    type="text"
+                    value={serviceForm.healthPath}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, healthPath: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-metrics">Ruta de métricas</label>
+                  <input
+                    id="svc-metrics"
+                    type="text"
+                    value={serviceForm.metricsPath}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, metricsPath: event.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="svc-deps">Depende de</label>
+                  <input
+                    id="svc-deps"
+                    type="text"
+                    placeholder="microservices-products"
+                    value={serviceForm.dependsOnText}
+                    onChange={(event) => setServiceForm((current) => ({ ...current, dependsOnText: event.target.value }))}
+                  />
                 </div>
               </div>
 
-              {serviceEditorTab === 'connection' && (
-                <div className="form-grid section-fade-in">
-                  <div className="form-field">
-                    <label htmlFor="svc-key">Clave de servicio</label>
-                    <input
-                      id="svc-key"
-                      type="text"
-                      placeholder="microservices-auth"
-                      value={serviceForm.serviceKey}
-                      onChange={(event) => setServiceForm((current) => ({ ...current, serviceKey: event.target.value }))}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label htmlFor="svc-name">Nombre visible</label>
-                    <input
-                      id="svc-name"
-                      type="text"
-                      placeholder="Auth"
-                      value={serviceForm.displayName}
-                      onChange={(event) => setServiceForm((current) => ({ ...current, displayName: event.target.value }))}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label htmlFor="svc-kind">Tipo</label>
-                    <IosSelect
-                      id="svc-kind"
-                      ariaLabel="Tipo de servicio"
-                      icon="server"
-                      fullWidth
-                      value={serviceForm.kind}
-                      options={[
-                        { value: 'SERVICE' as const, label: 'Microservicio' },
-                        { value: 'APPLICATION' as const, label: 'Aplicación' },
-                        { value: 'DATABASE' as const, label: 'Base de datos' },
-                      ]}
-                      onChange={(value) => setServiceForm((current) => ({ ...current, kind: value }))}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label htmlFor="svc-url">URL base</label>
-                    <input
-                      id="svc-url"
-                      type="url"
-                      placeholder="http://127.0.0.1:18084"
-                      value={serviceForm.baseUrl}
-                      onChange={(event) => setServiceForm((current) => ({ ...current, baseUrl: event.target.value }))}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label htmlFor="svc-health">Ruta de salud</label>
-                    <input
-                      id="svc-health"
-                      type="text"
-                      value={serviceForm.healthPath}
-                      onChange={(event) => setServiceForm((current) => ({ ...current, healthPath: event.target.value }))}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label htmlFor="svc-metrics">Ruta de métricas</label>
-                    <input
-                      id="svc-metrics"
-                      type="text"
-                      value={serviceForm.metricsPath}
-                      onChange={(event) => setServiceForm((current) => ({ ...current, metricsPath: event.target.value }))}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label htmlFor="svc-deps">Depende de (claves por coma)</label>
-                    <input
-                      id="svc-deps"
-                      type="text"
-                      placeholder="microservices-products"
-                      value={serviceForm.dependsOnText}
-                      onChange={(event) => setServiceForm((current) => ({ ...current, dependsOnText: event.target.value }))}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {serviceEditorTab === 'thresholds' && (
-                <div className="settings-liquid-grid settings-liquid-grid-2 section-fade-in">
-                  <div className="fire-resource-cell settings-threshold-box">
-                    <span>Rendimiento y errores</span>
-                    <div className="form-grid settings-card-grid">
-                      <div className="form-field">
+              <details className="settings-advanced-accordion">
+                <summary>
+                  <span>Umbrales del servicio (opcional)</span>
+                  <SfIcon name="chevronLeft" size={13} className="settings-accordion-chevron" />
+                </summary>
+                <div className="settings-advanced-body">
+                  <div className="settings-thresholds-stack">
+                    <div className="settings-threshold-row">
+                      <div className="settings-threshold-copy">
                         <label htmlFor="svc-thresh-p95">Latencia p95 (ms)</label>
-                        <input
-                          id="svc-thresh-p95"
-                          type="number"
-                          step="1"
-                          min="1"
-                          value={appDraft.thresholds.latencyP95MsThreshold}
-                          onChange={(event) => updateDraft((current) => ({
-                            ...current,
-                            thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
-                          }))}
-                        />
                       </div>
-                      <div className="form-field">
-                        <label htmlFor="svc-thresh-5xx">HTTP 5xx (0-1)</label>
-                        <input
-                          id="svc-thresh-5xx"
-                          type="number"
-                          step="0.001"
-                          min="0"
-                          max="1"
-                          value={appDraft.thresholds.http5xxRateThreshold}
-                          onChange={(event) => updateDraft((current) => ({
-                            ...current,
-                            thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
-                          }))}
-                        />
-                      </div>
+                      <input
+                        id="svc-thresh-p95"
+                        type="number"
+                        step="1"
+                        min="1"
+                        value={appDraft.thresholds.latencyP95MsThreshold}
+                        onChange={(event) => updateDraft((current) => ({
+                          ...current,
+                          thresholds: { ...current.thresholds, latencyP95MsThreshold: event.target.value },
+                        }))}
+                      />
                     </div>
-                  </div>
-
-                  <div className="fire-resource-cell settings-threshold-box">
-                    <span>Recursos y telemetría</span>
-                    <div className="form-grid settings-card-grid">
-                      <div className="form-field">
+                    <div className="settings-threshold-row">
+                      <div className="settings-threshold-copy">
+                        <label htmlFor="svc-thresh-5xx">HTTP 5xx (0-1)</label>
+                      </div>
+                      <input
+                        id="svc-thresh-5xx"
+                        type="number"
+                        step="0.001"
+                        min="0"
+                        max="1"
+                        value={appDraft.thresholds.http5xxRateThreshold}
+                        onChange={(event) => updateDraft((current) => ({
+                          ...current,
+                          thresholds: { ...current.thresholds, http5xxRateThreshold: event.target.value },
+                        }))}
+                      />
+                    </div>
+                    <div className="settings-threshold-row">
+                      <div className="settings-threshold-copy">
                         <label htmlFor="svc-thresh-cpu">CPU (0-1)</label>
-                        <input
-                          id="svc-thresh-cpu"
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          max="1"
-                          value={appDraft.thresholds.cpuUsageThreshold}
-                          onChange={(event) => updateDraft((current) => ({
-                            ...current,
-                            thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
-                          }))}
-                        />
                       </div>
-                      <div className="form-field">
+                      <input
+                        id="svc-thresh-cpu"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="1"
+                        value={appDraft.thresholds.cpuUsageThreshold}
+                        onChange={(event) => updateDraft((current) => ({
+                          ...current,
+                          thresholds: { ...current.thresholds, cpuUsageThreshold: event.target.value },
+                        }))}
+                      />
+                    </div>
+                    <div className="settings-threshold-row">
+                      <div className="settings-threshold-copy">
                         <label htmlFor="svc-thresh-mem">Memoria (0-1)</label>
-                        <input
-                          id="svc-thresh-mem"
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          max="1"
-                          value={appDraft.thresholds.memoryUsageThreshold}
-                          onChange={(event) => updateDraft((current) => ({
-                            ...current,
-                            thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
-                          }))}
-                        />
                       </div>
-                      <div className="form-field">
+                      <input
+                        id="svc-thresh-mem"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="1"
+                        value={appDraft.thresholds.memoryUsageThreshold}
+                        onChange={(event) => updateDraft((current) => ({
+                          ...current,
+                          thresholds: { ...current.thresholds, memoryUsageThreshold: event.target.value },
+                        }))}
+                      />
+                    </div>
+                    <div className="settings-threshold-row">
+                      <div className="settings-threshold-copy">
                         <label htmlFor="svc-thresh-stale">Obsolescencia (s)</label>
-                        <input
-                          id="svc-thresh-stale"
-                          type="number"
-                          step="1"
-                          min="1"
-                          max="300"
-                          value={appDraft.thresholds.staleAfterSeconds}
-                          onChange={(event) => updateDraft((current) => ({
-                            ...current,
-                            thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
-                          }))}
-                        />
                       </div>
+                      <input
+                        id="svc-thresh-stale"
+                        type="number"
+                        step="1"
+                        min="1"
+                        max="300"
+                        value={appDraft.thresholds.staleAfterSeconds}
+                        onChange={(event) => updateDraft((current) => ({
+                          ...current,
+                          thresholds: { ...current.thresholds, staleAfterSeconds: event.target.value },
+                        }))}
+                      />
                     </div>
                   </div>
                 </div>
-              )}
+              </details>
 
               {serviceFormError && <p className="field-error" role="alert">{serviceFormError}</p>}
 
@@ -964,22 +942,25 @@ function ApplicationEditorForm({
                 <button type="button" className="button button-primary" onClick={commitServiceForm}>
                   {editingServiceIndex === null ? 'Añadir a la lista' : 'Aplicar cambios al servicio'}
                 </button>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() => {
-                    setServiceFormOpen(false)
-                    setEditingServiceIndex(null)
-                    setServiceFormError(null)
-                  }}
-                >
-                  Cancelar
-                </button>
+                {appDraft.services.length > 0 && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => {
+                      setServiceFormOpen(false)
+                      setEditingServiceIndex(null)
+                      setServiceFormError(null)
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                )}
               </div>
             </div>
           )}
         </div>
       )}
+      </div>
 
       <div className="settings-form-footer">
         <div className="inline-actions">
@@ -1150,13 +1131,6 @@ export function SettingsPage() {
     () => (appsResource.status === 'ready' ? appsResource.data.items : []),
     [appsResource],
   )
-
-  const totals = useMemo(() => ({
-    apps: appItems.length,
-    activeApps: appItems.filter((item) => item.enabled).length,
-    services: appItems.reduce((sum, item) => sum + item.serviceCount, 0),
-    secrets: appItems.reduce((sum, item) => sum + item.secretCount, 0),
-  }), [appItems])
 
   const filteredApps = useMemo(() => {
     const query = appQuery.trim().toLowerCase()
@@ -1337,194 +1311,88 @@ export function SettingsPage() {
   const pagedSecrets = secretsList.slice(secretsStart, secretsStart + SECRETS_PER_PAGE)
 
   const creatingApp = viewMode === 'create'
+  const sheetOpen = viewMode !== 'list'
   const effectiveEditorSection: EditorSection = creatingApp && activeSection === 'secrets'
     ? 'general'
     : activeSection
 
+  useEffect(() => {
+    if (!sheetOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') openList()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [sheetOpen])
+
+  const SETTINGS_TABS: Array<{ id: 'apps' | 'training' | 'rules' | 'drive' | 'api'; label: string }> = [
+    { id: 'apps', label: 'Aplicaciones' },
+    { id: 'training', label: 'Modelo' },
+    { id: 'rules', label: 'Reglas' },
+    { id: 'drive', label: 'Conexiones' },
+    { id: 'api', label: 'API' },
+  ]
+
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>
-            {viewMode === 'list'
-              ? (settingsTab === 'api' ? 'Documentación de la API' : 'Aplicaciones')
-              : creatingApp
-                ? 'Nueva aplicación'
-                : (loadedDetail?.name ?? 'Aplicación')}
-          </h2>
-          <p>
-            {viewMode === 'list'
-              ? (settingsTab === 'api'
-                  ? 'Contratos, métricas esperadas y plantillas listas para conectar cualquier servicio.'
-                  : 'Supervisa tus aplicaciones, servicios y secretos cifrados.')
-              : creatingApp
-                ? 'Completa los datos generales, umbrales y al menos un servicio.'
-                : loadedDetail
-                  ? `${loadedDetail.slug} (${loadedDetail.environment})`
-                  : 'Configuración por secciones.'}
-          </p>
-        </div>
-        <div className="inline-actions">
-          {viewMode === 'list' && settingsTab === 'apps' && isAdmin && (
-            <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
-              + Nueva aplicación
-            </button>
-          )}
-          {viewMode !== 'list' && (
-            <button type="button" className="button button-secondary back-pill-btn" onClick={openList}>
-              <SfIcon name="chevronLeft" size={15} />
-              <span>Volver</span>
-            </button>
-          )}
-        </div>
+    <div className="page-stack settings-single-col">
+      <h2 className="sr-only">Ajustes</h2>
+      <div className="settings-top-bar">
+        <nav className="settings-segmented-nav" role="tablist" aria-label="Subsecciones de ajustes">
+          {SETTINGS_TABS.map((tab) => {
+            const active = settingsTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`settings-segmented-item${active ? ' is-active' : ''}`}
+                onClick={() => {
+                  setViewMode('list')
+                  setSettingsTab(tab.id)
+                }}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
+        </nav>
+        {settingsTab === 'apps' && isAdmin && (
+          <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
+            + Nueva aplicación
+          </button>
+        )}
       </div>
 
       {initialSkeleton ? (
         <SettingsSkeleton label="Cargando aplicaciones…" />
       ) : (
-        <div className="meta-settings-grid section-fade-in">
-          <aside className="meta-settings-rail" aria-label="Navegación de ajustes">
-            <nav className="meta-menu-card" aria-label="Subsecciones de ajustes">
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'apps' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'apps' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('apps')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="server" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Aplicaciones</strong>
-                  <small>Servicios, umbrales y secretos</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'training' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'training' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('training')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="cpu" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Modelo</strong>
-                  <small>Entrenamiento ONNX y métricas</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'rules' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'rules' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('rules')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="sliders" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Reglas</strong>
-                  <small>Motor determinista y pruebas</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'drive' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'drive' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('drive')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="waveform" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>Drive</strong>
-                  <small>Sincronización con Colab</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-
-              <button
-                type="button"
-                aria-current={viewMode === 'list' && settingsTab === 'api' ? 'page' : undefined}
-                className={`meta-menu-row${viewMode === 'list' && settingsTab === 'api' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setViewMode('list')
-                  setSettingsTab('api')
-                }}
-              >
-                <span className="meta-row-icon" aria-hidden="true"><SfIcon name="bolt" size={16} /></span>
-                <span className="meta-row-copy">
-                  <strong>API</strong>
-                  <small>Contratos y endpoints</small>
-                </span>
-                <SfIcon name="chevronLeft" size={14} className="meta-row-chevron" />
-              </button>
-            </nav>
-          </aside>
-
-          <div className="meta-settings-content">
+        <div className="settings-stage section-fade-in">
           {!isAdmin && settingsTab === 'apps' && (
             <p className="data-limit" role="note">
               Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
             </p>
           )}
 
-          {viewMode === 'list' && settingsTab === 'api' && (
+          {settingsTab === 'api' && (
             <ApiIntegrationGuide onStartCreateApp={startCreateApp} isAdmin={isAdmin} />
           )}
 
-          {viewMode === 'list' && settingsTab === 'training' && (
+          {settingsTab === 'training' && (
             <div className="settings-training-stack">
               <TrainingPage />
             </div>
           )}
 
-          {viewMode === 'list' && settingsTab === 'rules' && (
+          {settingsTab === 'rules' && (
             <RulesPage embedded />
           )}
 
-          {viewMode === 'list' && settingsTab === 'drive' && (
+          {settingsTab === 'drive' && (
             <TrainingIntegrationsSection isAdmin={isAdmin} />
           )}
 
-          {viewMode === 'list' && settingsTab === 'apps' && (
-            <>
-              <section className="health-section" aria-label="Resumen de aplicaciones">
-                <div className="metric-grid">
-                  <article className="metric-card health-card health-tone-accent">
-                    <div className="health-card-top">
-                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="server" size={15} /></span>
-                      <p>Aplicaciones activas</p>
-                    </div>
-                    <strong className="health-value"><span>{totals.activeApps} / {totals.apps}</span></strong>
-                  </article>
-                  <article className="metric-card health-card health-tone-accent">
-                    <div className="health-card-top">
-                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="sliders" size={15} /></span>
-                      <p>Servicios registrados</p>
-                    </div>
-                    <strong className="health-value"><span>{totals.services}</span></strong>
-                  </article>
-                  <article className="metric-card health-card health-tone-accent">
-                    <div className="health-card-top">
-                      <span className="health-icon-badge" aria-hidden="true"><SfIcon name="lock" size={15} /></span>
-                      <p>Secretos cifrados</p>
-                    </div>
-                    <strong className="health-value"><span>{totals.secrets}</span></strong>
-                  </article>
-                </div>
-              </section>
-
+          {settingsTab === 'apps' && (
           <section className="page-stack">
             {listFeedback && (
               <p
@@ -1535,14 +1403,14 @@ export function SettingsPage() {
               </p>
             )}
 
-            <div className="crud-toolbar">
+            <div className="crud-toolbar settings-glass-toolbar">
               <span className="crud-search-wrap">
-                <SfIcon name="sliders" size={14} className="navbar-app-icon" />
+                <SfIcon name="search" size={14} className="navbar-app-icon" />
                 <input
                   className="glass-input"
                   type="search"
                   aria-label="Buscar aplicación"
-                  placeholder="Buscar por nombre, slug o entorno…"
+                  placeholder="Buscar por nombre, slug o entorno"
                   value={appQuery}
                   onChange={(event) => {
                     setAppQuery(event.target.value)
@@ -1566,19 +1434,21 @@ export function SettingsPage() {
                   setAppsPage(1)
                 }}
               />
-              <IosSelect
-                ariaLabel="Filas por página"
-                value={String(appsPageSize)}
-                options={[
-                  { value: '5', label: '5 por página' },
-                  { value: '10', label: '10 por página' },
-                  { value: '20', label: '20 por página' },
-                ]}
-                onChange={(next) => {
-                  setAppsPageSize(Number(next))
-                  setAppsPage(1)
-                }}
-              />
+              {filteredApps.length > appsPageSize && (
+                <IosSelect
+                  ariaLabel="Filas por página"
+                  value={String(appsPageSize)}
+                  options={[
+                    { value: '5', label: '5 por página' },
+                    { value: '10', label: '10 por página' },
+                    { value: '20', label: '20 por página' },
+                  ]}
+                  onChange={(next) => {
+                    setAppsPageSize(Number(next))
+                    setAppsPage(1)
+                  }}
+                />
+              )}
             </div>
 
             <ResourceMessage state={appsResource} onRetry={appsResource.reload}>
@@ -1590,16 +1460,16 @@ export function SettingsPage() {
                 <EmptyState>No se encontraron aplicaciones que coincidan con tu búsqueda.</EmptyState>
               ) : (
                 <>
-                  <div className="crud-table-wrap">
-                    <table className="crud-table" aria-label="Aplicaciones configuradas">
+                  <div className="settings-clean-table-wrap">
+                    <table className="crud-table settings-clean-table" aria-label="Aplicaciones configuradas">
                       <thead>
                         <tr>
-                          <th><span className="th-icon-label"><SfIcon name="server" size={13} /> Aplicación</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="sliders" size={13} /> Entorno</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="shieldCheck" size={13} /> Estado</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="waveform" size={13} /> Servicios</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="lock" size={13} /> Secretos</span></th>
-                          <th><span className="th-icon-label"><SfIcon name="clock" size={13} /> Actualizada</span></th>
+                          <th>Aplicación</th>
+                          <th>Entorno</th>
+                          <th>Estado</th>
+                          <th>Servicios</th>
+                          <th>Secretos</th>
+                          <th>Actualizada</th>
                           <th>Acciones</th>
                         </tr>
                       </thead>
@@ -1705,78 +1575,114 @@ export function SettingsPage() {
                     </table>
                   </div>
 
-                  <div className="pagination">
-                    <span>
-                      Mostrando {appsStart + 1}–{Math.min(appsStart + appsPageSize, filteredApps.length)} de {filteredApps.length} aplicaciones · Página {safeAppsPage} de {totalAppPages}
-                    </span>
-                    <div>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={safeAppsPage <= 1}
-                        onClick={() => setAppsPage((page) => Math.max(1, page - 1))}
-                      >
-                        Anterior
-                      </button>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={safeAppsPage >= totalAppPages}
-                        onClick={() => setAppsPage((page) => Math.min(totalAppPages, page + 1))}
-                      >
-                        Siguiente
-                      </button>
+                  {filteredApps.length > appsPageSize && (
+                    <div className="pagination">
+                      <span>
+                        Mostrando {appsStart + 1}–{Math.min(appsStart + appsPageSize, filteredApps.length)} de {filteredApps.length} aplicaciones · Página {safeAppsPage} de {totalAppPages}
+                      </span>
+                      <div>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safeAppsPage <= 1}
+                          onClick={() => setAppsPage((page) => Math.max(1, page - 1))}
+                        >
+                          Anterior
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={safeAppsPage >= totalAppPages}
+                          onClick={() => setAppsPage((page) => Math.min(totalAppPages, page + 1))}
+                        >
+                          Siguiente
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </>
               )}
             </ResourceMessage>
           </section>
-        </>
-      )}
+          )}
 
-      {viewMode !== 'list' && (
-        <section className="detail-card">
-          <div className="ios-segmented-control" role="tablist" aria-label="Secciones de configuración">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveEditorSection === 'general'}
-              className={`ios-segment ${effectiveEditorSection === 'general' ? 'is-active' : ''}`}
-              onClick={() => setActiveSection('general')}
-            >
-              Datos generales
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveEditorSection === 'thresholds'}
-              className={`ios-segment ${effectiveEditorSection === 'thresholds' ? 'is-active' : ''}`}
-              onClick={() => setActiveSection('thresholds')}
-            >
-              Umbrales
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveEditorSection === 'services'}
-              className={`ios-segment ${effectiveEditorSection === 'services' ? 'is-active' : ''}`}
-              onClick={() => setActiveSection('services')}
-            >
-              Servicios {!creatingApp && loadedDetail ? `(${loadedDetail.services.length})` : ''}
-            </button>
-            {!creatingApp && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveEditorSection === 'secrets'}
-                className={`ios-segment ${effectiveEditorSection === 'secrets' ? 'is-active' : ''}`}
-                onClick={() => setActiveSection('secrets')}
-              >
-                Secretos {loadedDetail ? `(${loadedDetail.secrets.length})` : ''}
-              </button>
-            )}
-          </div>
+      {sheetOpen && createPortal(
+        <div
+          className="settings-sheet-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) openList()
+          }}
+        >
+          <aside
+            className="settings-sheet-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Configurar aplicación')}
+          >
+            <div className="settings-sheet-top">
+              <div className="settings-sheet-header">
+                <div>
+                  <h3>{creatingApp ? 'Nueva aplicación' : (loadedDetail?.name ?? 'Aplicación')}</h3>
+                  {!creatingApp && loadedDetail && (
+                    <p>{loadedDetail.slug} · {loadedDetail.environment}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="settings-sheet-close-btn"
+                  onClick={openList}
+                  aria-label="Cerrar panel"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="settings-sheet-tabs">
+                <div className="ios-segmented-control" role="tablist" aria-label="Secciones de configuración">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveEditorSection === 'general'}
+                    className={`ios-segment ${effectiveEditorSection === 'general' ? 'is-active' : ''}`}
+                    onClick={() => setActiveSection('general')}
+                  >
+                    Datos generales
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveEditorSection === 'thresholds'}
+                    className={`ios-segment ${effectiveEditorSection === 'thresholds' ? 'is-active' : ''}`}
+                    onClick={() => setActiveSection('thresholds')}
+                  >
+                    Umbrales
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveEditorSection === 'services'}
+                    className={`ios-segment ${effectiveEditorSection === 'services' ? 'is-active' : ''}`}
+                    onClick={() => setActiveSection('services')}
+                  >
+                    Servicios {!creatingApp && loadedDetail ? `(${loadedDetail.services.length})` : ''}
+                  </button>
+                  {!creatingApp && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveEditorSection === 'secrets'}
+                      className={`ios-segment ${effectiveEditorSection === 'secrets' ? 'is-active' : ''}`}
+                      onClick={() => setActiveSection('secrets')}
+                    >
+                      Secretos {loadedDetail ? `(${loadedDetail.secrets.length})` : ''}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <section className={`settings-sheet-body${effectiveEditorSection !== 'secrets' ? ' is-form-host' : ''}`}>
 
           {!creatingApp && detailResource.status === 'loading' && (
             <p className="notice" role="status">Cargando detalle de la aplicación…</p>
@@ -1985,9 +1891,11 @@ export function SettingsPage() {
               )}
             </div>
           )}
-        </section>
+            </section>
+          </aside>
+        </div>,
+        document.body,
       )}
-          </div>
         </div>
       )}
     </div>

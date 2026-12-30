@@ -302,30 +302,13 @@ export function RulesSkeleton({ label = 'Cargando motor de reglas…' }: { label
 
 export function SettingsSkeleton({ label = 'Cargando ajustes…' }: { label?: string }) {
   return (
-    <div className="meta-settings-grid" role="status" aria-busy="true">
+    <div className="settings-stage" role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
-      <div className="meta-settings-rail" aria-hidden="true">
-        <div className="meta-menu-card" style={{ padding: '0.6rem', gap: '0.45rem' }}>
-          <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
-          <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
-          <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
-          <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
-          <SkeletonBlock width="100%" height="3.1rem" radius="0.95rem" />
-        </div>
-      </div>
-      <div className="meta-settings-content" aria-hidden="true">
-        <OverviewSectionSkeleton cards={3} charts={0} label={label} />
-        <SkeletonBlock width="100%" height="2.75rem" radius="9999px" />
-        <div className="metric-grid">
-          <div className="metric-card health-card-skeleton" style={{ minHeight: '8.5rem' }}>
-            <SkeletonBlock width="52%" height="1.05rem" radius="9999px" />
-            <SkeletonBlock width="78%" height="0.82rem" radius="9999px" />
-          </div>
-          <div className="metric-card health-card-skeleton" style={{ minHeight: '8.5rem' }}>
-            <SkeletonBlock width="52%" height="1.05rem" radius="9999px" />
-            <SkeletonBlock width="78%" height="0.82rem" radius="9999px" />
-          </div>
-        </div>
+      <SkeletonBlock width="100%" height="2.75rem" radius="9999px" />
+      <div className="settings-clean-table-wrap" aria-hidden="true" style={{ padding: '1rem', display: 'grid', gap: '0.75rem' }}>
+        <SkeletonBlock width="100%" height="1.5rem" radius="0.5rem" />
+        <SkeletonBlock width="100%" height="3.2rem" radius="0.75rem" />
+        <SkeletonBlock width="100%" height="3.2rem" radius="0.75rem" />
       </div>
     </div>
   )

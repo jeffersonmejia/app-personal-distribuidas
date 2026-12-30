@@ -504,6 +504,49 @@ pub fn start_platform(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
+pub fn start_full_app(root: &Path, timeout: u64) -> Result<(), Box<dyn std::error::Error>> {
+    // Ensure NATS, file server, PostgreSQL, and Prometheus containers are up
+    let _ = compose(
+        root,
+        &[
+            "--env-file",
+            ".env",
+            "--file",
+            "compose.yaml",
+            "up",
+            "-d",
+            "--wait",
+        ],
+    );
+    let _ = util::command("docker", ["start", "healops-prometheus"], root);
+    start_platform(root, timeout)?;
+    let client_url = "http://127.0.0.1:5173/";
+    if !util::is_ready(client_url) {
+        let pnpm_bin = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
+        let args = vec!["--dir".into(), "apps/healops/client".into(), "dev".into()];
+        util::spawn_detached(pnpm_bin, &args, root)?;
+        let deadline = Instant::now() + Duration::from_secs(45);
+        while Instant::now() < deadline {
+            thread::sleep(Duration::from_secs(1));
+            if util::is_ready(client_url) {
+                break;
+            }
+        }
+    }
+    println!("app lista: http://127.0.0.1:5173/ (backend http://127.0.0.1:8080)");
+    Ok(())
+}
+
+pub fn stop_platform(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = util::command("docker", ["stop", "healops-prometheus"], root);
+    compose(
+        root,
+        &["--env-file", ".env", "--file", "compose.yaml", "down"],
+    )?;
+    println!("contenedores Docker detenidos.");
+    Ok(())
+}
+
 pub fn start_healops(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     apply_env(root, false)?;
     if std::env::var_os("COMPOSE_PROJECT_NAME").is_none() {
@@ -627,14 +670,7 @@ pub fn build_microservices(root: &Path, distro: &str) -> Result<(), Box<dyn std:
         let linux_path = util::checked_output(
             util::command(
                 "wsl.exe",
-                [
-                    "-d",
-                    distro,
-                    "--",
-                    "wslpath",
-                    "-a",
-                    &windows_service,
-                ],
+                ["-d", distro, "--", "wslpath", "-a", &windows_service],
                 root,
             )?,
             "wslpath",
@@ -846,13 +882,17 @@ pub fn deploy_microservices(
                 "-e".into(),
                 format!("LAB_AUTH_QUARKUS_SERVER_PORT={internal_port}"),
                 "-e".into(),
-                format!("LAB_ORDERS_PRODUCTS_BASE_URL=http://127.0.0.1:{}", crate::rootless::internal_port(18082)),
+                format!(
+                    "LAB_ORDERS_PRODUCTS_BASE_URL=http://127.0.0.1:{}",
+                    crate::rootless::internal_port(18082)
+                ),
                 "-e".into(),
                 format!("LAB_PRODUCTS_SERVER_PORT={internal_port}"),
                 "-e".into(),
                 format!("LAB_ORDERS_SERVER_PORT={internal_port}"),
                 "-e".into(),
-                "LAB_PRODUCTS_JWT_PUBLIC_KEY_FILE=/run/secrets/microservices-auth-public-key.pem".into(),
+                "LAB_PRODUCTS_JWT_PUBLIC_KEY_FILE=/run/secrets/microservices-auth-public-key.pem"
+                    .into(),
                 "--health-cmd".into(),
                 format!("curl -fsS http://127.0.0.1:{internal_port}/actuator/health/readiness"),
             ];
@@ -897,8 +937,24 @@ pub fn deploy_microservices(
             let deadline = Instant::now() + Duration::from_secs(120);
             let container_name = format!("{base}{suffix}");
             let ready = || {
-                util::command("wsl.exe", ["-d", &args.wsl_distribution, "--exec", "docker", "inspect", "--format", "{{.State.Health.Status}}", &container_name], root)
-                    .is_ok_and(|result| result.status.success() && String::from_utf8_lossy(&result.stdout).trim() == "healthy")
+                util::command(
+                    "wsl.exe",
+                    [
+                        "-d",
+                        &args.wsl_distribution,
+                        "--exec",
+                        "docker",
+                        "inspect",
+                        "--format",
+                        "{{.State.Health.Status}}",
+                        &container_name,
+                    ],
+                    root,
+                )
+                .is_ok_and(|result| {
+                    result.status.success()
+                        && String::from_utf8_lossy(&result.stdout).trim() == "healthy"
+                })
             };
             while Instant::now() < deadline {
                 if ready() {

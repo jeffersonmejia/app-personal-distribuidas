@@ -32,6 +32,17 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 
 ---
 
+> [!TIP]
+> **Start the full app in one command** (databases, NATS, microservices, HealOps backend, and web UI at `http://127.0.0.1:5173/`):
+> ```powershell
+> dev-tools          # Interactive menu (press Enter for option 1: start full app)
+> dev-tools up       # Direct one-liner to start the full app
+> dev-tools down     # Stop local Docker containers
+> ```
+> Build the CLI once from the repository root with `cargo build --manifest-path tools/Cargo.toml --release` (or run `.\tools\target\release\dev-tools.exe` directly).
+
+---
+
 <a id="table-of-contents"></a>
 ## <img src="https://api.iconify.design/lucide/list.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Table of contents
 

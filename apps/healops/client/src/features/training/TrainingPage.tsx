@@ -961,9 +961,7 @@ export function TrainingPage() {
                   disabled
                 >
                   <SfIcon name="refresh" size={14} className="is-spinning" />
-                  {lastTrainedLabel && (
-                    <span className="training-schedule-island-label">{lastTrainedLabel}</span>
-                  )}
+                  <span className="training-schedule-island-label">--</span>
                 </button>
               ) : colabStatus.ready ? (
                 <button
@@ -981,9 +979,11 @@ export function TrainingPage() {
                     size={14}
                     className={data.activeRun?.status === 'running' || colabBusy ? 'is-spinning' : undefined}
                   />
-                  {lastTrainedLabel && (
+                  {data.activeRun?.status === 'running' || colabBusy ? (
+                    <span className="training-schedule-island-label">--</span>
+                  ) : lastTrainedLabel ? (
                     <span className="training-schedule-island-label">{lastTrainedLabel}</span>
-                  )}
+                  ) : null}
                 </button>
               ) : (
                 <button
@@ -1275,12 +1275,12 @@ export function TrainingPage() {
 
         {(() => {
           const pts = usageData?.points ?? []
-          const width = 760
-          const height = 190
-          const padL = 44
-          const padR = 16
-          const padT = 16
-          const padB = 28
+          const width = 1000
+          const height = 185
+          const padL = 32
+          const padR = 8
+          const padT = 14
+          const padB = 26
           const plotW = width - padL - padR
           const plotH = height - padT - padB
           const maxY = Math.max(10, ...pts.map((p) => p.evaluations))
