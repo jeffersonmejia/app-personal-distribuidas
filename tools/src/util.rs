@@ -3,10 +3,15 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+fn is_repository_root(path: &Path) -> bool {
+    path.join(".git").exists()
+        && (path.join("compose.yaml").is_file() || path.join("README.md").is_file())
+}
+
 pub fn repository_root(explicit: Option<PathBuf>) -> io::Result<PathBuf> {
     if let Some(path) = explicit {
         let path = path.canonicalize()?;
-        if !path.join("AGENTS.md").is_file() || !path.join(".git").exists() {
+        if !is_repository_root(&path) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "--repo must point to this repository root",
@@ -16,7 +21,7 @@ pub fn repository_root(explicit: Option<PathBuf>) -> io::Result<PathBuf> {
     }
     let cwd = std::env::current_dir()?;
     for path in cwd.ancestors() {
-        if path.join("AGENTS.md").is_file() && path.join(".git").exists() {
+        if is_repository_root(path) {
             return Ok(path.to_path_buf());
         }
     }
