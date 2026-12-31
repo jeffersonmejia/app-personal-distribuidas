@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::features::{
-    auth::domain::{AioPsRole, AuthenticatedUser},
+    auth::domain::AuthenticatedUser,
     observability::{
         application::ports::TelemetrySnapshotSource,
         domain::telemetry_signals::DependencyFailureRatio,
@@ -203,7 +203,7 @@ async fn create_rule(
     body: Result<Json<CreateRuleRequest>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let correlation_id = correlation_id(&headers);
-    if user.role != AioPsRole::Admin {
+    if !user.role.is_admin_or_dev() {
         return Err(ApiError {
             status: StatusCode::FORBIDDEN,
             code: "FORBIDDEN",
@@ -276,7 +276,7 @@ async fn delete_rule(
     Path(rule_id): Path<String>,
 ) -> Result<Response, ApiError> {
     let correlation_id = correlation_id(&headers);
-    if user.role != AioPsRole::Admin {
+    if !user.role.is_admin_or_dev() {
         return Err(ApiError {
             status: StatusCode::FORBIDDEN,
             code: "FORBIDDEN",
@@ -509,6 +509,7 @@ mod tests {
             id: Uuid::new_v4(),
             username: "operador".to_owned(),
             role: AioPsRole::Operador,
+            module_permissions: None,
         }
     }
 

@@ -13,7 +13,7 @@ use crate::features::{
         },
         identity::domain::{CorrelationId, IncidentId, TargetId},
     },
-    auth::domain::{AioPsRole, AuthenticatedUser},
+    auth::domain::AuthenticatedUser,
 };
 
 pub struct RecoveryApprovalScope {
@@ -75,7 +75,7 @@ impl RecoveryApprovalService {
 }
 
 fn require_admin(principal: &AuthenticatedUser) -> Result<(), RecoveryApprovalError> {
-    if principal.id.is_nil() || principal.role != AioPsRole::Admin {
+    if principal.id.is_nil() || !principal.role.is_admin_or_dev() {
         return Err(RecoveryApprovalError::Unauthorized);
     }
     Ok(())

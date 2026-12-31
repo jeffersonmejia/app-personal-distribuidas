@@ -23,7 +23,7 @@ use crate::features::{
             validate_upsert_request,
         },
     },
-    auth::domain::{AioPsRole, AuthenticatedUser},
+    auth::domain::AuthenticatedUser,
 };
 
 const CORRELATION_HEADER: &str = "x-correlation-id";
@@ -304,7 +304,7 @@ async fn delete_secret(
 }
 
 fn require_admin(user: &AuthenticatedUser, correlation_id: Uuid) -> Result<(), ApiError> {
-    if user.role != AioPsRole::Admin {
+    if !user.role.is_admin_or_dev() {
         return Err(ApiError::forbidden(correlation_id));
     }
     Ok(())
@@ -594,6 +594,7 @@ mod tests {
             id: Uuid::new_v4(),
             username: "tester".to_owned(),
             role,
+            module_permissions: None,
         }
     }
 

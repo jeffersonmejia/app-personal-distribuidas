@@ -5,12 +5,7 @@ import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 type TutorialStep = 1 | 2 | 3 | 4
 type StackKey = 'springboot' | 'quarkus' | 'node' | 'python' | 'rust'
 
-const STEPS: Array<{ step: TutorialStep; label: string }> = [
-  { step: 1, label: '1. Servicio' },
-  { step: 2, label: '2. Endpoints y código' },
-  { step: 3, label: '3. Prometheus' },
-  { step: 4, label: '4. Registrar' },
-]
+const STEP_NUMBERS: TutorialStep[] = [1, 2, 3, 4]
 
 function buildStackSnippet(stack: StackKey, serviceKey: string, port: string): { file: string; code: string } {
   const safeKey = serviceKey.trim() || 'pagos-api'
@@ -120,10 +115,16 @@ function CopyIconButton({ text, ariaLabel = 'Copiar' }: { text: string; ariaLabe
 
 export function ApiIntegrationGuide({ onStartCreateApp, isAdmin }: { onStartCreateApp: () => void; isAdmin: boolean }) {
   const [step, setStep] = useState<TutorialStep>(1)
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward')
   const [stack, setStack] = useState<StackKey>('springboot')
   const [serviceKey, setServiceKey] = useState('pagos-api')
   const [port, setPort] = useState('8081')
   const [promUrl, setPromUrl] = useState('http://127.0.0.1:9090')
+
+  const goToStep = (next: TutorialStep) => {
+    setDirection(next >= step ? 'forward' : 'back')
+    setStep(next)
+  }
 
   const safeKey = serviceKey.trim() || 'pagos-api'
   const safePort = port.trim() || '8081'
@@ -190,210 +191,218 @@ export function ApiIntegrationGuide({ onStartCreateApp, isAdmin }: { onStartCrea
     },
   ]
 
+  const stepMeta: Record<TutorialStep, { icon: SfIconName; title: string; subtitle: string }> = {
+    1: {
+      icon: 'cpu',
+      title: 'Define tu servicio',
+      subtitle: 'Indica la tecnología y el puerto para preparar tu integración.',
+    },
+    2: {
+      icon: 'waveform',
+      title: 'Expón tus endpoints',
+      subtitle: 'HealOps solo requiere salud y métricas Prometheus en tu servicio.',
+    },
+    3: {
+      icon: 'bolt',
+      title: 'Conecta Prometheus',
+      subtitle: 'Agrega este bloque a tu configuración y recarga el recolector.',
+    },
+    4: {
+      icon: 'checkmarkCircle',
+      title: 'Listo para registrar',
+      subtitle: 'Registra tu aplicación ahora o envía este contrato por API.',
+    },
+  }
+  const activeMeta = stepMeta[step]
+
   return (
-    <div className="tutorial-minimal-wrap">
-      <div className="overview-toolbar">
-        <div className="ios-segmented-control" role="tablist" aria-label="Pasos de integración">
-          {STEPS.map((item) => (
+    <div className="api-setup-stage">
+      <section className="api-setup-card" aria-label="Asistente de integración API">
+        <div className="api-setup-topbar">
+          {step > 1 ? (
             <button
-              key={item.step}
               type="button"
-              role="tab"
-              aria-selected={step === item.step}
-              className={`ios-segment${step === item.step ? ' is-active' : ''}`}
-              onClick={() => setStep(item.step)}
+              className="api-setup-back"
+              onClick={() => goToStep((step - 1) as TutorialStep)}
             >
-              {item.label}
+              <SfIcon name="chevronLeft" size={14} />
+              <span>Atrás</span>
             </button>
-          ))}
+          ) : (
+            <span className="api-setup-topbar-spacer" aria-hidden="true" />
+          )}
         </div>
-      </div>
 
-      <section className="detail-card tutorial-minimal-card section-fade-in" key={step}>
-        {step === 1 && (
-          <>
-            <header className="tutorial-minimal-head">
-              <h3>Define tu servicio</h3>
-              <p>Ingresa lo básico para generar tus rutas y bloques listos para copiar.</p>
-            </header>
-
-            <div className="tutorial-minimal-grid">
-              <div className="form-field">
-                <label htmlFor="tut-stack">Tecnología</label>
-                <IosSelect
-                  id="tut-stack"
-                  ariaLabel="Tecnología"
-                  icon="cpu"
-                  fullWidth
-                  value={stack}
-                  options={[
-                    { value: 'springboot' as const, label: 'Java / Spring Boot' },
-                    { value: 'quarkus' as const, label: 'Java / Quarkus' },
-                    { value: 'node' as const, label: 'Node.js / Express' },
-                    { value: 'python' as const, label: 'Python / FastAPI' },
-                    { value: 'rust' as const, label: 'Rust / Axum' },
-                  ]}
-                  onChange={setStack}
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="tut-key">Nombre del servicio</label>
-                <input
-                  id="tut-key"
-                  type="text"
-                  value={serviceKey}
-                  onChange={(e) => setServiceKey(e.target.value)}
-                  placeholder="pagos-api"
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="tut-port">Puerto</label>
-                <input
-                  id="tut-port"
-                  type="text"
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
-                  placeholder="8081"
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="tut-prom">URL de Prometheus</label>
-                <input
-                  id="tut-prom"
-                  type="url"
-                  value={promUrl}
-                  onChange={(e) => setPromUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:9090"
-                />
-              </div>
+        <div
+          key={step}
+          className={`api-setup-slide ${direction === 'forward' ? 'is-forward' : 'is-back'}`}
+        >
+          <header className="api-setup-hero">
+            <span className="api-setup-orb" aria-hidden="true">
+              <SfIcon name={activeMeta.icon} size={22} />
+            </span>
+            <div className="api-setup-hero-text">
+              <h3>{activeMeta.title}</h3>
+              <p>{activeMeta.subtitle}</p>
             </div>
+          </header>
 
-            <footer className="tutorial-nav-row">
-              <span />
-              <button type="button" className="button button-primary profile-save-btn" onClick={() => setStep(2)}>
-                Continuar
-              </button>
-            </footer>
-          </>
-        )}
+          <div className="api-setup-content">
+            {step === 1 && (
+              <div className="tutorial-minimal-grid">
+                <div className="form-field">
+                  <label htmlFor="tut-stack">Tecnología</label>
+                  <IosSelect
+                    id="tut-stack"
+                    ariaLabel="Tecnología"
+                    icon="cpu"
+                    fullWidth
+                    value={stack}
+                    options={[
+                      { value: 'springboot' as const, label: 'Java / Spring Boot' },
+                      { value: 'quarkus' as const, label: 'Java / Quarkus' },
+                      { value: 'node' as const, label: 'Node.js / Express' },
+                      { value: 'python' as const, label: 'Python / FastAPI' },
+                      { value: 'rust' as const, label: 'Rust / Axum' },
+                    ]}
+                    onChange={setStack}
+                  />
+                </div>
 
-        {step === 2 && (
-          <>
-            <header className="tutorial-minimal-head">
-              <h3>Expón estas 2 rutas en tu servicio</h3>
-              <p>HealOps solo necesita estas dos APIs HTTP en tu microservicio.</p>
-            </header>
+                <div className="form-field">
+                  <label htmlFor="tut-key">Nombre del servicio</label>
+                  <input
+                    id="tut-key"
+                    type="text"
+                    value={serviceKey}
+                    onChange={(e) => setServiceKey(e.target.value)}
+                    placeholder="pagos-api"
+                  />
+                </div>
 
-            <div className="tutorial-endpoint-cards">
-              {requiredEndpoints.map((ep) => (
-                <article key={ep.path} className="metric-card health-card health-tone-accent tutorial-theme-card">
+                <div className="form-field">
+                  <label htmlFor="tut-port">Puerto</label>
+                  <input
+                    id="tut-port"
+                    type="text"
+                    value={port}
+                    onChange={(e) => setPort(e.target.value)}
+                    placeholder="8081"
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="tut-prom">URL de Prometheus</label>
+                  <input
+                    id="tut-prom"
+                    type="url"
+                    value={promUrl}
+                    onChange={(e) => setPromUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:9090"
+                  />
+                </div>
+              </div>
+            )}
+
+            {step === 2 && (
+              <>
+                <div className="tutorial-endpoint-cards">
+                  {requiredEndpoints.map((ep) => (
+                    <article key={ep.path} className="metric-card health-card health-tone-accent tutorial-theme-card">
+                      <div className="health-card-top">
+                        <span className="health-icon-badge" aria-hidden="true">
+                          <SfIcon name={ep.icon} size={15} />
+                        </span>
+                        <p>{ep.title}</p>
+                        <span className="status-traffic-pill service-node-pill">
+                          <span>{ep.method}</span>
+                        </span>
+                      </div>
+                      <div className="tutorial-theme-card-path">
+                        <code>{ep.path}</code>
+                        <CopyIconButton text={`http://127.0.0.1:${safePort}${ep.path}`} ariaLabel={`Copiar ${ep.path}`} />
+                      </div>
+                      <p className="tutorial-theme-card-desc">{ep.detail}</p>
+                    </article>
+                  ))}
+                </div>
+
+                <div className="tutorial-code-box">
+                  <div className="tutorial-code-head">
+                    <span className="tutorial-code-file">{stackSnippet.file}</span>
+                    <CopyIconButton text={stackSnippet.code} ariaLabel={`Copiar ${stackSnippet.file}`} />
+                  </div>
+                  <pre className="api-code-block tutorial-code-pre"><code>{stackSnippet.code}</code></pre>
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <div className="tutorial-code-box">
+                  <div className="tutorial-code-head">
+                    <span className="tutorial-code-file">prometheus.yml</span>
+                    <CopyIconButton text={prometheusSnippet} ariaLabel="Copiar configuración de Prometheus" />
+                  </div>
+                  <pre className="api-code-block tutorial-code-pre"><code>{prometheusSnippet}</code></pre>
+                </div>
+
+                <div className="metric-card health-card health-tone-accent tutorial-theme-card">
                   <div className="health-card-top">
                     <span className="health-icon-badge" aria-hidden="true">
-                      <SfIcon name={ep.icon} size={15} />
+                      <SfIcon name="checkmarkCircle" size={15} />
                     </span>
-                    <p>{ep.title}</p>
-                    <span className="status-traffic-pill service-node-pill">
-                      <span>{ep.method}</span>
-                    </span>
+                    <p>Comprueba tus métricas</p>
                   </div>
                   <div className="tutorial-theme-card-path">
-                    <code>{ep.path}</code>
-                    <CopyIconButton text={`http://127.0.0.1:${safePort}${ep.path}`} ariaLabel={`Copiar ${ep.path}`} />
+                    <code>{verifyUrl}</code>
+                    <CopyIconButton text={verifyUrl} ariaLabel="Copiar URL de verificación" />
                   </div>
-                  <p className="tutorial-theme-card-desc">{ep.detail}</p>
-                </article>
-              ))}
-            </div>
+                </div>
+              </>
+            )}
 
-            <div className="tutorial-code-box">
-              <div className="tutorial-code-head">
-                <span className="tutorial-code-file">{stackSnippet.file}</span>
-                <CopyIconButton text={stackSnippet.code} ariaLabel={`Copiar ${stackSnippet.file}`} />
+            {step === 4 && (
+              <div className="tutorial-code-box">
+                <div className="tutorial-code-head">
+                  <span className="tutorial-code-file">POST /api/v1/applications</span>
+                  <CopyIconButton text={registerPayload} ariaLabel="Copiar JSON de registro" />
+                </div>
+                <pre className="api-code-block tutorial-code-pre"><code>{registerPayload}</code></pre>
               </div>
-              <pre className="api-code-block tutorial-code-pre"><code>{stackSnippet.code}</code></pre>
-            </div>
+            )}
+          </div>
+        </div>
 
-            <footer className="tutorial-nav-row">
-              <button type="button" className="button button-secondary" onClick={() => setStep(1)}>
-                Anterior
-              </button>
-              <button type="button" className="button button-primary profile-save-btn" onClick={() => setStep(3)}>
-                Continuar
-              </button>
-            </footer>
-          </>
-        )}
+        <footer className="api-setup-footer">
+          {step < 4 ? (
+            <button
+              type="button"
+              className="button button-primary api-setup-cta"
+              onClick={() => goToStep((step + 1) as TutorialStep)}
+            >
+              Continuar
+            </button>
+          ) : isAdmin ? (
+            <button
+              type="button"
+              className="button button-primary api-setup-cta"
+              onClick={onStartCreateApp}
+            >
+              Finalizar registro
+            </button>
+          ) : null}
 
-        {step === 3 && (
-          <>
-            <header className="tutorial-minimal-head">
-              <h3>Conecta Prometheus</h3>
-              <p>Agrega este bloque en <code>prometheus.yml</code> y recarga Prometheus.</p>
-            </header>
-
-            <div className="tutorial-code-box">
-              <div className="tutorial-code-head">
-                <span className="tutorial-code-file">prometheus.yml</span>
-                <CopyIconButton text={prometheusSnippet} ariaLabel="Copiar configuración de Prometheus" />
-              </div>
-              <pre className="api-code-block tutorial-code-pre"><code>{prometheusSnippet}</code></pre>
-            </div>
-
-            <div className="metric-card health-card health-tone-accent tutorial-theme-card">
-              <div className="health-card-top">
-                <span className="health-icon-badge" aria-hidden="true">
-                  <SfIcon name="checkmarkCircle" size={15} />
-                </span>
-                <p>Comprueba tus métricas</p>
-              </div>
-              <div className="tutorial-theme-card-path">
-                <code>{verifyUrl}</code>
-                <CopyIconButton text={verifyUrl} ariaLabel="Copiar URL de verificación" />
-              </div>
-            </div>
-
-            <footer className="tutorial-nav-row">
-              <button type="button" className="button button-secondary" onClick={() => setStep(2)}>
-                Anterior
-              </button>
-              <button type="button" className="button button-primary profile-save-btn" onClick={() => setStep(4)}>
-                Continuar
-              </button>
-            </footer>
-          </>
-        )}
-
-        {step === 4 && (
-          <>
-            <header className="tutorial-minimal-head">
-              <h3>Registra tu aplicación</h3>
-              <p>Créala desde el botón inferior; también puedes enviar este JSON a <code>POST /api/v1/applications</code>.</p>
-            </header>
-
-            <div className="tutorial-code-box">
-              <div className="tutorial-code-head">
-                <span className="tutorial-code-file">POST /api/v1/applications</span>
-                <CopyIconButton text={registerPayload} ariaLabel="Copiar JSON de registro" />
-              </div>
-              <pre className="api-code-block tutorial-code-pre"><code>{registerPayload}</code></pre>
-            </div>
-
-            <footer className="tutorial-nav-row">
-              <button type="button" className="button button-secondary" onClick={() => setStep(3)}>
-                Anterior
-              </button>
-              {isAdmin && (
-                <button type="button" className="button button-primary profile-save-btn" onClick={onStartCreateApp}>
-                  <SfIcon name="plus" size={14} />
-                  <span>Registrar aplicación</span>
-                </button>
-              )}
-            </footer>
-          </>
-        )}
+          <div className="api-setup-dots" aria-label={`Paso ${step} de ${STEP_NUMBERS.length}`}>
+            {STEP_NUMBERS.map((n) => (
+              <span
+                key={n}
+                className={`api-setup-dot${n === step ? ' is-current' : ''}`}
+                aria-hidden="true"
+              />
+            ))}
+          </div>
+        </footer>
       </section>
     </div>
   )

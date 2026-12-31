@@ -188,9 +188,12 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             clock: Arc::new(SystemClock),
         },
     ));
-    let verifier = Hs256TokenVerifier::from_env()
-        .map_err(|_| "AIOps JWT verification key is unavailable or invalid")?;
-    let auth_state = AuthHttpState::new(auth_api, Arc::new(verifier));
+    let verifier = Arc::new(
+        Hs256TokenVerifier::from_env()
+            .map_err(|_| "AIOps JWT verification key is unavailable or invalid")?,
+    );
+    let auth_state = AuthHttpState::new(auth_api, verifier.clone());
+    let audit_middleware_state = super::audit::AuditMiddlewareState::new(pool.clone(), verifier);
 
     let incident_reader = Arc::new(PostgresIncidentReader::new(pool.clone()));
     let prometheus_endpoint = PrometheusEndpoint::from_env()
@@ -319,6 +322,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
                 ),
             )
+            .merge(super::feedback::router(pool.clone(), auth_state.clone()))
+            .merge(super::audit::router(pool.clone(), auth_state.clone()))
+            .merge(super::logs::router(auth_state.clone()))
             .merge(super::fire_tests::protected_router().route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
             ))
@@ -343,6 +349,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 events,
                 auth_repository.clone(),
             )))
+            .layer(middleware::from_fn_with_state(
+                audit_middleware_state,
+                super::audit::audit_middleware,
+            ))
             .layer(middleware::from_fn_with_state(
                 Arc::new(origins.into_iter().collect::<HashSet<_>>()),
                 cors,
@@ -705,7 +715,9 @@ async fn cors(
         );
         headers.insert(
             axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
-            HeaderValue::from_static("authorization, content-type, x-csrf-token, x-correlation-id"),
+            HeaderValue::from_static(
+                "authorization, content-type, x-csrf-token, x-correlation-id, x-healops-location",
+            ),
         );
         headers.insert(
             axum::http::header::ACCESS_CONTROL_EXPOSE_HEADERS,

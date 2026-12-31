@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
-use deadpool_postgres::Pool;
+use deadpool_postgres::{Pool, Transaction};
 use uuid::Uuid;
 
 use crate::features::auth::{
@@ -9,7 +11,7 @@ use crate::features::auth::{
     },
     domain::{
         AioPsRole, AuthError, AuthenticatedUser, ManagedAioPsUser, NewAdministrator,
-        RefreshRotation,
+        RefreshRotation, RoleModulePermissions,
     },
 };
 
@@ -43,6 +45,7 @@ impl PostgresAuthRepository {
 fn role_from_db(value: &str) -> Result<AioPsRole, AuthError> {
     match value {
         "ADMIN" => Ok(AioPsRole::Admin),
+        "DESARROLLADOR" => Ok(AioPsRole::Desarrollador),
         "OPERADOR" => Ok(AioPsRole::Operador),
         _ => Err(AuthError::Storage),
     }
@@ -51,6 +54,7 @@ fn role_from_db(value: &str) -> Result<AioPsRole, AuthError> {
 fn role_to_db(role: AioPsRole) -> &'static str {
     match role {
         AioPsRole::Admin => "ADMIN",
+        AioPsRole::Desarrollador => "DESARROLLADOR",
         AioPsRole::Operador => "OPERADOR",
     }
 }
@@ -64,6 +68,22 @@ fn millis(value: u64) -> Result<f64, AuthError> {
 
 fn audit_sql() -> &'static str {
     "INSERT INTO aiops.audit_events (id,event_type,actor_type,actor_id,subject_id,correlation_id,occurred_at) VALUES ($1,$2,$3,$4,$5,$6,to_timestamp($7))"
+}
+
+async fn role_permissions_in_tx(
+    tx: &Transaction<'_>,
+    role: AioPsRole,
+) -> Result<Vec<String>, AuthError> {
+    let row = tx
+        .query_opt(
+            "SELECT module_permissions FROM aiops.role_module_permissions WHERE role = $1",
+            &[&role_to_db(role)],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+    Ok(row
+        .map(|r| r.get::<_, Vec<String>>(0))
+        .unwrap_or_else(|| role.default_module_permissions()))
 }
 
 #[async_trait]
@@ -118,7 +138,16 @@ impl UserAuthenticator for PostgresAuthRepository {
         raw_password: &str,
     ) -> Result<Option<AuthenticatedUser>, AuthError> {
         let client = self.client().await?;
-        let row = client.query_opt("SELECT id,username,role,password_hash FROM aiops.aiops_users WHERE normalized_username=$1 AND active=TRUE", &[&username.to_lowercase()]).await.map_err(|_| AuthError::Storage)?;
+        let row = client
+            .query_opt(
+                "SELECT u.id, u.username, u.role, u.password_hash, rmp.module_permissions
+                 FROM aiops.aiops_users u
+                 LEFT JOIN aiops.role_module_permissions rmp ON rmp.role = u.role
+                 WHERE u.normalized_username = $1 AND u.active = TRUE",
+                &[&username.to_lowercase()],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
         let Some(row) = row else {
             return Ok(None);
         };
@@ -126,10 +155,15 @@ impl UserAuthenticator for PostgresAuthRepository {
         if !super::adapters::verify_password(raw_password, &password_hash).unwrap_or(false) {
             return Ok(None);
         }
+        let role = role_from_db(row.get::<_, &str>(2))?;
+        let module_permissions = row
+            .get::<_, Option<Vec<String>>>(4)
+            .unwrap_or_else(|| role.default_module_permissions());
         Ok(Some(AuthenticatedUser {
             id: row.get(0),
             username: row.get(1),
-            role: role_from_db(row.get::<_, &str>(2))?,
+            role,
+            module_permissions: Some(module_permissions),
         }))
     }
 }
@@ -199,7 +233,11 @@ impl RefreshTokenRepository for PostgresAuthRepository {
         let user_id: Uuid = hint.get(0);
         let user = tx
             .query_opt(
-                "SELECT id,username,role,active FROM aiops.aiops_users WHERE id=$1 FOR UPDATE",
+                "SELECT u.id, u.username, u.role, u.active, rmp.module_permissions
+                 FROM aiops.aiops_users u
+                 LEFT JOIN aiops.role_module_permissions rmp ON rmp.role = u.role
+                 WHERE u.id = $1
+                 FOR UPDATE OF u",
                 &[&user_id],
             )
             .await
@@ -258,10 +296,15 @@ impl RefreshTokenRepository for PostgresAuthRepository {
         .await
         .map_err(|_| AuthError::Storage)?;
         let user = user.expect("validated active user");
+        let role = role_from_db(user.get::<_, &str>(2))?;
+        let module_permissions = user
+            .get::<_, Option<Vec<String>>>(4)
+            .unwrap_or_else(|| role.default_module_permissions());
         let authenticated = AuthenticatedUser {
             id: user_id,
             username: user.get(1),
-            role: role_from_db(user.get::<_, &str>(2))?,
+            role,
+            module_permissions: Some(module_permissions),
         };
         tx.commit().await.map_err(|_| AuthError::Storage)?;
         Ok(RefreshRotation::Rotated(authenticated))
@@ -399,6 +442,49 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         Ok(row.is_some_and(|row| row.get(0)))
     }
 
+    async fn list_users(&self) -> Result<Vec<ManagedAioPsUser>, AuthError> {
+        let client = self.client().await?;
+        let rows = client
+            .query(
+                "SELECT u.id,
+                        u.username,
+                        NULLIF(TRIM(CONCAT(COALESCE(u.first_names, ''), ' ', COALESCE(u.last_names, ''))), '') AS display_name,
+                        u.role,
+                        u.active,
+                        (extract(epoch FROM u.created_at)*1000)::bigint AS created_at_ms,
+                        rmp.module_permissions
+                 FROM aiops.aiops_users u
+                 LEFT JOIN aiops.role_module_permissions rmp ON rmp.role = u.role
+                 ORDER BY u.active DESC,
+                          CASE u.role
+                            WHEN 'DESARROLLADOR' THEN 0
+                            WHEN 'ADMIN' THEN 1
+                            ELSE 2
+                          END,
+                          u.created_at ASC",
+                &[],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+        let mut users = Vec::with_capacity(rows.len());
+        for row in rows {
+            let role = role_from_db(row.get(3))?;
+            let module_permissions = row
+                .get::<_, Option<Vec<String>>>(6)
+                .unwrap_or_else(|| role.default_module_permissions());
+            users.push(ManagedAioPsUser {
+                id: row.get(0),
+                username: row.get(1),
+                display_name: row.get(2),
+                role,
+                active: row.get(4),
+                created_at_unix_ms: row.get::<_, i64>(5).max(0) as u64,
+                module_permissions: Some(module_permissions),
+            });
+        }
+        Ok(users)
+    }
+
     async fn create_user(&self, user: NewAioPsUser) -> Result<ManagedAioPsUser, AuthError> {
         let NewAioPsUser {
             user_id,
@@ -442,13 +528,16 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         )
         .await
         .map_err(|_| AuthError::Storage)?;
+        let role_permissions = role_permissions_in_tx(&tx, role).await?;
         tx.commit().await.map_err(|_| AuthError::Storage)?;
         Ok(ManagedAioPsUser {
             id: user_id,
             username,
+            display_name: None,
             role,
             active: true,
             created_at_unix_ms: now_unix_ms,
+            module_permissions: Some(role_permissions),
         })
     }
 
@@ -468,12 +557,42 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         .await
         .map_err(|_| AuthError::Storage)?
         .ok_or(AuthError::Storage)?;
-        let row = tx.query_opt("SELECT id,username,role,active, (extract(epoch FROM created_at)*1000)::bigint FROM aiops.aiops_users WHERE id=$1 FOR UPDATE", &[&user_id]).await.map_err(|_| AuthError::Storage)?.ok_or(AuthError::UserNotFound)?;
-        let role = role_from_db(row.get(2))?;
-        if row.get::<_, bool>(3) && role == AioPsRole::Admin {
+        let row = tx
+            .query_opt(
+                "SELECT id,
+                        username,
+                        NULLIF(TRIM(CONCAT(COALESCE(first_names, ''), ' ', COALESCE(last_names, ''))), '') AS display_name,
+                        role,
+                        active,
+                        (extract(epoch FROM created_at)*1000)::bigint,
+                        module_permissions
+                 FROM aiops.aiops_users
+                 WHERE id=$1
+                 FOR UPDATE",
+                &[&user_id],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?
+            .ok_or(AuthError::UserNotFound)?;
+        let role = role_from_db(row.get(3))?;
+        let is_active: bool = row.get(4);
+        if is_active && role.is_developer() {
+            let dev_count: i64 = tx
+                .query_one(
+                    "SELECT count(*) FROM aiops.aiops_users WHERE active=TRUE AND role='DESARROLLADOR'",
+                    &[],
+                )
+                .await
+                .map_err(|_| AuthError::Storage)?
+                .get(0);
+            if dev_count <= 1 {
+                return Err(AuthError::LastActiveDeveloper);
+            }
+        }
+        if is_active && role.is_admin_or_dev() {
             let count: i64 = tx
                 .query_one(
-                    "SELECT count(*) FROM aiops.aiops_users WHERE active=TRUE AND role='ADMIN'",
+                    "SELECT count(*) FROM aiops.aiops_users WHERE active=TRUE AND role IN ('ADMIN', 'DESARROLLADOR')",
                     &[],
                 )
                 .await
@@ -505,13 +624,524 @@ impl AioPsUserAdministration for PostgresAuthRepository {
         )
         .await
         .map_err(|_| AuthError::Storage)?;
+        let role_permissions = role_permissions_in_tx(&tx, role).await?;
         tx.commit().await.map_err(|_| AuthError::Storage)?;
         Ok(ManagedAioPsUser {
             id: user_id,
             username: row.get(1),
+            display_name: row.get(2),
             role,
             active: false,
-            created_at_unix_ms: row.get::<_, i64>(4).max(0) as u64,
+            created_at_unix_ms: row.get::<_, i64>(5).max(0) as u64,
+            module_permissions: Some(role_permissions),
+        })
+    }
+
+    async fn update_user_role(
+        &self,
+        user_id: Uuid,
+        new_role: AioPsRole,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
+        tx.query_opt(
+            "SELECT id FROM aiops.user_admin_mutation_guard WHERE id=1 FOR UPDATE",
+            &[],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?
+        .ok_or(AuthError::Storage)?;
+        let row = tx
+            .query_opt(
+                "SELECT id,
+                        username,
+                        NULLIF(TRIM(CONCAT(COALESCE(first_names, ''), ' ', COALESCE(last_names, ''))), '') AS display_name,
+                        role,
+                        active,
+                        (extract(epoch FROM created_at)*1000)::bigint,
+                        module_permissions
+                 FROM aiops.aiops_users
+                 WHERE id=$1
+                 FOR UPDATE",
+                &[&user_id],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?
+            .ok_or(AuthError::UserNotFound)?;
+        let current_role = role_from_db(row.get(3))?;
+        let is_active: bool = row.get(4);
+        if is_active && current_role.is_developer() && !new_role.is_developer() {
+            let dev_count: i64 = tx
+                .query_one(
+                    "SELECT count(*) FROM aiops.aiops_users WHERE active=TRUE AND role='DESARROLLADOR'",
+                    &[],
+                )
+                .await
+                .map_err(|_| AuthError::Storage)?
+                .get(0);
+            if dev_count <= 1 {
+                return Err(AuthError::LastActiveDeveloper);
+            }
+        }
+        if is_active && current_role.is_admin_or_dev() && !new_role.is_admin_or_dev() {
+            let admin_count: i64 = tx
+                .query_one(
+                    "SELECT count(*) FROM aiops.aiops_users WHERE active=TRUE AND role IN ('ADMIN', 'DESARROLLADOR')",
+                    &[],
+                )
+                .await
+                .map_err(|_| AuthError::Storage)?
+                .get(0);
+            if admin_count <= 1 {
+                return Err(AuthError::LastActiveAdministrator);
+            }
+        }
+        let now = millis(now_unix_ms)?;
+        tx.execute(
+            "UPDATE aiops.aiops_users SET role=$2 WHERE id=$1",
+            &[&user_id, &role_to_db(new_role)],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+        tx.execute(
+            audit_sql(),
+            &[
+                &Uuid::new_v4(),
+                &"AIOPS_USER_ROLE_UPDATED",
+                &"USER",
+                &Some(actor_id),
+                &user_id,
+                &correlation_id,
+                &now,
+            ],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+        let role_permissions = role_permissions_in_tx(&tx, new_role).await?;
+        tx.commit().await.map_err(|_| AuthError::Storage)?;
+        Ok(ManagedAioPsUser {
+            id: user_id,
+            username: row.get(1),
+            display_name: row.get(2),
+            role: new_role,
+            active: is_active,
+            created_at_unix_ms: row.get::<_, i64>(5).max(0) as u64,
+            module_permissions: Some(role_permissions),
+        })
+    }
+
+    async fn set_user_active(
+        &self,
+        user_id: Uuid,
+        active: bool,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        if !active && user_id == actor_id {
+            return Err(AuthError::CannotDeactivateSelf);
+        }
+        let mut client = self.client().await?;
+        let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
+        tx.query_opt(
+            "SELECT id FROM aiops.user_admin_mutation_guard WHERE id=1 FOR UPDATE",
+            &[],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?
+        .ok_or(AuthError::Storage)?;
+        let row = tx
+            .query_opt(
+                "SELECT id,
+                        username,
+                        NULLIF(TRIM(CONCAT(COALESCE(first_names, ''), ' ', COALESCE(last_names, ''))), '') AS display_name,
+                        role,
+                        active,
+                        (extract(epoch FROM created_at)*1000)::bigint,
+                        module_permissions
+                 FROM aiops.aiops_users
+                 WHERE id=$1
+                 FOR UPDATE",
+                &[&user_id],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?
+            .ok_or(AuthError::UserNotFound)?;
+        let role = role_from_db(row.get(3))?;
+        let current_active: bool = row.get(4);
+        if !active && current_active {
+            if role.is_developer() {
+                let dev_count: i64 = tx
+                    .query_one(
+                        "SELECT count(*) FROM aiops.aiops_users WHERE active=TRUE AND role='DESARROLLADOR'",
+                        &[],
+                    )
+                    .await
+                    .map_err(|_| AuthError::Storage)?
+                    .get(0);
+                if dev_count <= 1 {
+                    return Err(AuthError::LastActiveDeveloper);
+                }
+            }
+            if role.is_admin_or_dev() {
+                let count: i64 = tx
+                    .query_one(
+                        "SELECT count(*) FROM aiops.aiops_users WHERE active=TRUE AND role IN ('ADMIN', 'DESARROLLADOR')",
+                        &[],
+                    )
+                    .await
+                    .map_err(|_| AuthError::Storage)?
+                    .get(0);
+                if count <= 1 {
+                    return Err(AuthError::LastActiveAdministrator);
+                }
+            }
+        }
+        let now = millis(now_unix_ms)?;
+        tx.execute(
+            "UPDATE aiops.aiops_users SET active=$2 WHERE id=$1",
+            &[&user_id, &active],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+        if !active {
+            tx.execute(
+                "UPDATE aiops.refresh_tokens SET revoked_at=to_timestamp($2) WHERE user_id=$1 AND revoked_at IS NULL",
+                &[&user_id, &now],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+        }
+        let event_type = if active {
+            "AIOPS_USER_ACTIVATED"
+        } else {
+            "AIOPS_USER_DEACTIVATED"
+        };
+        tx.execute(
+            audit_sql(),
+            &[
+                &Uuid::new_v4(),
+                &event_type,
+                &"USER",
+                &Some(actor_id),
+                &user_id,
+                &correlation_id,
+                &now,
+            ],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+        let role_permissions = role_permissions_in_tx(&tx, role).await?;
+        tx.commit().await.map_err(|_| AuthError::Storage)?;
+        Ok(ManagedAioPsUser {
+            id: user_id,
+            username: row.get(1),
+            display_name: row.get(2),
+            role,
+            active,
+            created_at_unix_ms: row.get::<_, i64>(5).max(0) as u64,
+            module_permissions: Some(role_permissions),
+        })
+    }
+
+    async fn get_user_module_permissions(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Option<Vec<String>>, AuthError> {
+        let client = self.client().await?;
+        let row = client
+            .query_opt(
+                "SELECT u.role, rmp.module_permissions
+                 FROM aiops.aiops_users u
+                 LEFT JOIN aiops.role_module_permissions rmp ON rmp.role = u.role
+                 WHERE u.id = $1",
+                &[&user_id],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let role = role_from_db(row.get::<_, &str>(0))?;
+        let perms = row
+            .get::<_, Option<Vec<String>>>(1)
+            .unwrap_or_else(|| role.default_module_permissions());
+        Ok(Some(perms))
+    }
+
+    async fn update_user_permissions(
+        &self,
+        user_id: Uuid,
+        module_permissions: Option<Vec<String>>,
+        actor_id: Uuid,
+        actor_username: &str,
+        actor_role: AioPsRole,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
+        tx.query_opt(
+            "SELECT id FROM aiops.user_admin_mutation_guard WHERE id=1 FOR UPDATE",
+            &[],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?
+        .ok_or(AuthError::Storage)?;
+        let row = tx
+            .query_opt(
+                "SELECT id,
+                        username,
+                        NULLIF(TRIM(CONCAT(COALESCE(first_names, ''), ' ', COALESCE(last_names, ''))), '') AS display_name,
+                        role,
+                        active,
+                        (extract(epoch FROM created_at)*1000)::bigint
+                 FROM aiops.aiops_users
+                 WHERE id=$1
+                 FOR UPDATE",
+                &[&user_id],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?
+            .ok_or(AuthError::UserNotFound)?;
+        let username: String = row.get(1);
+        let display_name: Option<String> = row.get(2);
+        let role = role_from_db(row.get(3))?;
+        let is_active: bool = row.get(4);
+        let created_at_unix_ms = row.get::<_, i64>(5).max(0) as u64;
+        let now = millis(now_unix_ms)?;
+
+        tx.execute(
+            "UPDATE aiops.aiops_users SET module_permissions=$2 WHERE id=$1",
+            &[&user_id, &module_permissions],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+
+        tx.execute(
+            audit_sql(),
+            &[
+                &Uuid::new_v4(),
+                &"AIOPS_USER_PERMISSIONS_UPDATED",
+                &"USER",
+                &Some(actor_id),
+                &user_id,
+                &correlation_id,
+                &now,
+            ],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+
+        let resource = format!("user:{username}");
+        let details = match &module_permissions {
+            Some(modules) => format!(
+                "Permisos personalizados ({}/9): {}",
+                modules.len(),
+                if modules.is_empty() {
+                    "ninguno".to_owned()
+                } else {
+                    modules.join(", ")
+                }
+            ),
+            None => "Permisos restablecidos a los predeterminados del rol".to_owned(),
+        };
+        tx.execute(
+            "INSERT INTO aiops.audit_logs (
+                id, actor_id, actor_username, actor_role, action, resource, details
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            &[
+                &Uuid::new_v4(),
+                &Some(actor_id),
+                &actor_username,
+                &role_to_db(actor_role),
+                &"permissions_updated",
+                &resource,
+                &Some(details),
+            ],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+
+        tx.commit().await.map_err(|_| AuthError::Storage)?;
+        Ok(ManagedAioPsUser {
+            id: user_id,
+            username,
+            display_name,
+            role,
+            active: is_active,
+            created_at_unix_ms,
+            module_permissions,
+        })
+    }
+
+    async fn list_role_permissions(&self) -> Result<Vec<RoleModulePermissions>, AuthError> {
+        let client = self.client().await?;
+        let perm_rows = client
+            .query(
+                "SELECT role,
+                        module_permissions,
+                        (extract(epoch FROM updated_at)*1000)::bigint AS updated_at_ms
+                 FROM aiops.role_module_permissions",
+                &[],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+
+        let mut perms_by_role: HashMap<String, (Vec<String>, u64)> = HashMap::new();
+        for row in perm_rows {
+            let role_key: String = row.get(0);
+            let modules: Vec<String> = row.get(1);
+            let updated_at_ms = row.get::<_, i64>(2).max(0) as u64;
+            perms_by_role.insert(role_key, (modules, updated_at_ms));
+        }
+
+        let count_rows = client
+            .query(
+                "SELECT role, count(*)::bigint FROM aiops.aiops_users GROUP BY role",
+                &[],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?;
+        let mut counts_by_role: HashMap<String, u64> = HashMap::new();
+        for row in count_rows {
+            let role_key: String = row.get(0);
+            let count = row.get::<_, i64>(1).max(0) as u64;
+            counts_by_role.insert(role_key, count);
+        }
+
+        let ordered_roles = [
+            AioPsRole::Desarrollador,
+            AioPsRole::Admin,
+            AioPsRole::Operador,
+        ];
+        let mut result = Vec::with_capacity(ordered_roles.len());
+        for role in ordered_roles {
+            let key = role_to_db(role);
+            let defaults = role.default_module_permissions();
+            let (module_permissions, updated_at_unix_ms) = match perms_by_role.remove(key) {
+                Some((modules, updated_at)) => (modules, Some(updated_at)),
+                None => (defaults.clone(), None),
+            };
+            let is_customized = module_permissions != defaults;
+            let user_count = counts_by_role.get(key).copied().unwrap_or(0);
+            result.push(RoleModulePermissions {
+                role,
+                module_permissions,
+                user_count,
+                is_customized,
+                updated_at_unix_ms,
+            });
+        }
+        Ok(result)
+    }
+
+    async fn update_role_permissions(
+        &self,
+        role: AioPsRole,
+        module_permissions: Vec<String>,
+        is_reset: bool,
+        actor_id: Uuid,
+        actor_username: &str,
+        actor_role: AioPsRole,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<RoleModulePermissions, AuthError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await.map_err(|_| AuthError::Storage)?;
+        tx.query_opt(
+            "SELECT id FROM aiops.user_admin_mutation_guard WHERE id=1 FOR UPDATE",
+            &[],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?
+        .ok_or(AuthError::Storage)?;
+
+        let role_key = role_to_db(role);
+        let now = millis(now_unix_ms)?;
+
+        tx.execute(
+            "INSERT INTO aiops.role_module_permissions (role, module_permissions, updated_at)
+             VALUES ($1, $2, to_timestamp($3))
+             ON CONFLICT (role) DO UPDATE
+             SET module_permissions = EXCLUDED.module_permissions,
+                 updated_at = EXCLUDED.updated_at",
+            &[&role_key, &module_permissions, &now],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+
+        tx.execute(
+            audit_sql(),
+            &[
+                &Uuid::new_v4(),
+                &"AIOPS_ROLE_PERMISSIONS_UPDATED",
+                &"USER",
+                &Some(actor_id),
+                &actor_id,
+                &correlation_id,
+                &now,
+            ],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+
+        let resource = format!("role:{role_key}");
+        let details = if is_reset {
+            format!(
+                "Permisos del rol {role_key} restablecidos a predeterminados ({}/9): {}",
+                module_permissions.len(),
+                module_permissions.join(", ")
+            )
+        } else {
+            format!(
+                "Permisos del rol {role_key} actualizados ({}/9): {}",
+                module_permissions.len(),
+                if module_permissions.is_empty() {
+                    "ninguno".to_owned()
+                } else {
+                    module_permissions.join(", ")
+                }
+            )
+        };
+        tx.execute(
+            "INSERT INTO aiops.audit_logs (
+                id, actor_id, actor_username, actor_role, action, resource, details
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            &[
+                &Uuid::new_v4(),
+                &Some(actor_id),
+                &actor_username,
+                &role_to_db(actor_role),
+                &"role_permissions_updated",
+                &resource,
+                &Some(details),
+            ],
+        )
+        .await
+        .map_err(|_| AuthError::Storage)?;
+
+        let user_count: i64 = tx
+            .query_one(
+                "SELECT count(*)::bigint FROM aiops.aiops_users WHERE role = $1",
+                &[&role_key],
+            )
+            .await
+            .map_err(|_| AuthError::Storage)?
+            .get(0);
+
+        tx.commit().await.map_err(|_| AuthError::Storage)?;
+
+        let is_customized = module_permissions != role.default_module_permissions();
+        Ok(RoleModulePermissions {
+            role,
+            module_permissions,
+            user_count: user_count.max(0) as u64,
+            is_customized,
+            updated_at_unix_ms: Some(now_unix_ms),
         })
     }
 }

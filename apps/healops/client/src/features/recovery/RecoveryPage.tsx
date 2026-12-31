@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { useResource } from '../../shared/api/useResource'
 import { ApiError } from '../../shared/api/client'
 import { ResourceMessage } from '../../shared/ui/ResourceMessage'
@@ -91,5 +91,5 @@ export function RecoveryPage() {
   const skeleton = <LoadingSkeleton layout={!params.get('view') || params.get('view') === 'analysis' ? 'recovery' : 'panel'} />
   const load = useCallback(() => getRecovery(session!.accessToken), [session])
   const resource = useResource(load, undefined, 5_000)
-  return <div className="page-stack operations-page recovery-page"><header className="page-heading"><h2>Autorrecuperación</h2><div className="recovery-page-actions"><span className="recovery-mode"><SystemIcon name="lock" size={16} />{resource.data?.mode === 'manual' ? 'Manual' : resource.data ? 'Desactivada' : 'Conectando'}</span><button className="button" type="button" disabled={resource.status === 'loading'} onClick={resource.reload}><SystemIcon name="refresh" size={18} />Actualizar</button></div></header><ResourceMessage state={resource} onRetry={resource.reload} skeleton={skeleton}>{data => <RecoveryContent data={data} token={session!.accessToken} csrf={csrfToken} administrator={session?.role === 'ADMIN'} reload={resource.reload} />}</ResourceMessage></div>
+  return <div className="page-stack operations-page recovery-page"><header className="page-heading"><h2>Autorrecuperación</h2><div className="recovery-page-actions"><span className="recovery-mode"><SystemIcon name="lock" size={16} />{resource.data?.mode === 'manual' ? 'Manual' : resource.data ? 'Desactivada' : 'Conectando'}</span><button className="button" type="button" disabled={resource.status === 'loading'} onClick={resource.reload}><SystemIcon name="refresh" size={18} />Actualizar</button></div></header><ResourceMessage state={resource} onRetry={resource.reload} skeleton={skeleton}>{data => <RecoveryContent data={data} token={session!.accessToken} csrf={csrfToken} administrator={isAdminOrDev(session?.role)} reload={resource.reload} />}</ResourceMessage></div>
 }

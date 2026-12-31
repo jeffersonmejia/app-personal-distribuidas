@@ -5,19 +5,23 @@ export type ColorScheme = 'light' | 'dark'
 export const DEFAULT_ACCENT_COLOR = '#007AFF'
 
 export const APP_ACCENT_COLORS = [
-  { hex: '#007AFF', label: 'Azul iOS' },
-  { hex: '#5856D6', label: 'Índigo' },
-  { hex: '#AF52DE', label: 'Púrpura' },
-  { hex: '#FF2D55', label: 'Rosa' },
-  { hex: '#FF3B30', label: 'Rojo' },
-  { hex: '#FF9500', label: 'Naranja' },
-  { hex: '#28CD41', label: 'Verde' },
-  { hex: '#00C7BE', label: 'Menta' },
-  { hex: '#30B0C7', label: 'Turquesa' },
-  { hex: '#32ADE6', label: 'Cian' },
-  { hex: '#EAB308', label: 'Dorado' },
-  { hex: '#636366', label: 'Grafito' },
+  { hex: '#007AFF', darkHex: '#2997FF', label: 'Azul' },
+  { hex: '#5856D6', darkHex: '#7D7BE3', label: 'Índigo' },
+  { hex: '#9B4DCA', darkHex: '#BA7BE0', label: 'Púrpura' },
+  { hex: '#E62E6B', darkHex: '#F06595', label: 'Rosa' },
+  { hex: '#0277A8', darkHex: '#38B6DE', label: 'Cian' },
+  { hex: '#5A5E66', darkHex: '#8E929B', label: 'Grafito' },
 ] as const
+
+const LEGACY_ACCENT_MAP: Record<string, string> = {
+  '#AF52DE': '#9B4DCA',
+  '#FF2D55': '#E62E6B',
+  '#0A8EC2': '#0277A8',
+  '#32ADE6': '#0277A8',
+  '#30B0C7': '#0277A8',
+  '#00C7BE': '#0277A8',
+  '#636366': '#5A5E66',
+}
 
 // Precomputed once at module load so theme/color switches never block the main thread.
 const baseTheme = themeFromSourceColor(argbFromHex(DEFAULT_ACCENT_COLOR))
@@ -27,7 +31,16 @@ let activeTransition: Animation | null = null
 
 function normalizeHex(hex: string): string {
   const trimmed = hex.trim().toUpperCase()
-  return /^#[0-9A-F]{6}$/.test(trimmed) ? trimmed : DEFAULT_ACCENT_COLOR
+  const mapped = LEGACY_ACCENT_MAP[trimmed] ?? trimmed
+  const matched = APP_ACCENT_COLORS.find(
+    (entry) => entry.hex === mapped || entry.darkHex === mapped,
+  )
+  return matched ? matched.hex : DEFAULT_ACCENT_COLOR
+}
+
+export function resolveAccentEntry(hex: string) {
+  const normalized = normalizeHex(hex)
+  return APP_ACCENT_COLORS.find((entry) => entry.hex === normalized) ?? APP_ACCENT_COLORS[0]
 }
 
 function hexToRgbChannels(hex: string): string {
@@ -59,18 +72,33 @@ export function getActiveAccentColor(): string {
   return currentAccentHex
 }
 
+function relativeLuminance(hex: string): number {
+  const clean = hex.slice(1)
+  const channels = [0, 2, 4].map((offset) => {
+    const s = parseInt(clean.slice(offset, offset + 2), 16) / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
 export function applyAccentColor(hex: string): void {
-  const normalized = normalizeHex(hex)
-  currentAccentHex = normalized
+  const entry = resolveAccentEntry(hex)
+  currentAccentHex = entry.hex
   const root = document.documentElement
   const scheme: ColorScheme = root.dataset.colorScheme === 'dark' ? 'dark' : 'light'
-  const displayHex = scheme === 'dark' && normalized === '#007AFF' ? '#0A84FF' : normalized
+  const displayHex = scheme === 'dark' ? entry.darkHex : entry.hex
+  const onPrimary = relativeLuminance(displayHex) > 0.30 ? '#09111A' : '#FFFFFF'
 
+  root.style.setProperty('--app-accent-light', entry.hex)
+  root.style.setProperty('--app-accent-light-rgb', hexToRgbChannels(entry.hex))
+  root.style.setProperty('--app-accent-dark', entry.darkHex)
+  root.style.setProperty('--app-accent-dark-rgb', hexToRgbChannels(entry.darkHex))
   root.style.setProperty('--app-accent', displayHex)
   root.style.setProperty('--app-accent-rgb', hexToRgbChannels(displayHex))
-  root.style.setProperty('--app-bg-hue', `${hexToHueDeltaDeg(normalized)}deg`)
+  root.style.setProperty('--app-accent-on-primary', onPrimary)
+  root.style.setProperty('--app-bg-hue', `${hexToHueDeltaDeg(entry.hex)}deg`)
   root.style.setProperty('--md-sys-color-primary', displayHex)
-  root.style.setProperty('--md-sys-color-on-primary', '#FFFFFF')
+  root.style.setProperty('--md-sys-color-on-primary', onPrimary)
 
   const themeMeta = document.querySelector('meta[name="theme-color"]')
   if (themeMeta) themeMeta.setAttribute('content', displayHex)
@@ -84,6 +112,7 @@ export function applyAccentColor(hex: string): void {
 
 export function applyColorScheme(scheme: ColorScheme): void {
   const root = document.documentElement
+  root.classList.add('theme-switching')
   root.dataset.colorScheme = scheme
   applyTheme(baseTheme, { target: root, dark: scheme === 'dark' })
 
@@ -99,6 +128,16 @@ export function applyColorScheme(scheme: ColorScheme): void {
   }
 
   applyAccentColor(currentAccentHex)
+
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching')
+      })
+    })
+  } else {
+    root.classList.remove('theme-switching')
+  }
 }
 
 export function runCircularThemeTransition(
@@ -141,6 +180,49 @@ export function applyAccentColorWithCircle(
   )
 }
 
+const COLORBLIND_STORAGE_KEY = 'healops.a11y.colorblind'
+const DIFFERENTIATE_STORAGE_KEY = 'healops.a11y.differentiateWithoutColor'
+
+export function getColorblindMode(): boolean {
+  try {
+    return localStorage.getItem(COLORBLIND_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setColorblindMode(enabled: boolean): void {
+  const root = document.documentElement
+  if (enabled) root.dataset.colorblind = 'true'
+  else delete root.dataset.colorblind
+  try {
+    localStorage.setItem(COLORBLIND_STORAGE_KEY, enabled ? '1' : '0')
+  } catch {
+    // Ignore storage errors.
+  }
+  window.dispatchEvent(new CustomEvent('healops:a11y-changed'))
+}
+
+export function getDifferentiateWithoutColor(): boolean {
+  try {
+    return localStorage.getItem(DIFFERENTIATE_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setDifferentiateWithoutColor(enabled: boolean): void {
+  const root = document.documentElement
+  if (enabled) root.dataset.differentiateWithoutColor = 'true'
+  else delete root.dataset.differentiateWithoutColor
+  try {
+    localStorage.setItem(DIFFERENTIATE_STORAGE_KEY, enabled ? '1' : '0')
+  } catch {
+    // Ignore storage errors.
+  }
+  window.dispatchEvent(new CustomEvent('healops:a11y-changed'))
+}
+
 export function initializeTheme(): void {
   let preference: string | null = null
   try {
@@ -149,4 +231,6 @@ export function initializeTheme(): void {
     // The default theme still works when browser storage is unavailable.
   }
   applyColorScheme(preference === 'dark' ? 'dark' : 'light')
+  setColorblindMode(getColorblindMode())
+  setDifferentiateWithoutColor(getDifferentiateWithoutColor())
 }

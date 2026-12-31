@@ -26,6 +26,14 @@ export function describeError(error: unknown): ErrorDescriptor {
 
   if (error instanceof ApiError) {
     const s = error.status
+    if (s === 408 || error.code === 'REQUEST_TIMEOUT') {
+      return {
+        family: 'offline',
+        title: 'La solicitud tardó demasiado',
+        detail: 'El servidor no respondió dentro del tiempo esperado. Verifica tu conexión e inténtalo nuevamente.',
+        referenceId,
+      }
+    }
     if (s === 401 || s === 403) {
       return {
         family: '4xx',

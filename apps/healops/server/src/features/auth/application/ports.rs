@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::features::auth::domain::{
     AuthError, AuthenticatedUser, IssuedAccessToken, ManagedAioPsUser, NewAdministrator,
-    RefreshRotation,
+    RefreshRotation, RoleModulePermissions,
 };
 
 pub trait BootstrapSecretVerifier: Send + Sync {
@@ -117,9 +117,11 @@ pub trait RefreshTokenValueGenerator: Send + Sync {
 pub trait AioPsUserAdministration: Send + Sync {
     async fn is_user_active(&self, user_id: Uuid) -> Result<bool, AuthError>;
 
+    async fn list_users(&self) -> Result<Vec<ManagedAioPsUser>, AuthError>;
+
     async fn create_user(&self, user: NewAioPsUser) -> Result<ManagedAioPsUser, AuthError>;
 
-    /// This operation must lock concurrent mutations and preserve the last active ADMIN atomically.
+    /// This operation must lock concurrent mutations and preserve the last active ADMIN/DESARROLLADOR atomically.
     async fn deactivate_user(
         &self,
         user_id: Uuid,
@@ -127,6 +129,56 @@ pub trait AioPsUserAdministration: Send + Sync {
         correlation_id: Uuid,
         now_unix_ms: u64,
     ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn update_user_role(
+        &self,
+        user_id: Uuid,
+        role: crate::features::auth::domain::AioPsRole,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn set_user_active(
+        &self,
+        user_id: Uuid,
+        active: bool,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn get_user_module_permissions(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Option<Vec<String>>, AuthError>;
+
+    #[allow(clippy::too_many_arguments)]
+    async fn update_user_permissions(
+        &self,
+        user_id: Uuid,
+        module_permissions: Option<Vec<String>>,
+        actor_id: Uuid,
+        actor_username: &str,
+        actor_role: crate::features::auth::domain::AioPsRole,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn list_role_permissions(&self) -> Result<Vec<RoleModulePermissions>, AuthError>;
+
+    #[allow(clippy::too_many_arguments)]
+    async fn update_role_permissions(
+        &self,
+        role: crate::features::auth::domain::AioPsRole,
+        module_permissions: Vec<String>,
+        is_reset: bool,
+        actor_id: Uuid,
+        actor_username: &str,
+        actor_role: crate::features::auth::domain::AioPsRole,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<RoleModulePermissions, AuthError>;
 }
 
 pub struct NewAioPsUser {

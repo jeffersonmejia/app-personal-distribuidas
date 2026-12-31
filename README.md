@@ -32,6 +32,17 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 
 ---
 
+> [!TIP]
+> **Start the full app in one command** (databases, NATS, microservices, HealOps backend, and web UI at `http://127.0.0.1:5173/`):
+> ```powershell
+> dev-tools          # Interactive menu (press Enter for option 1: start full app)
+> dev-tools up       # Direct one-liner to start the full app
+> dev-tools down     # Stop local Docker containers
+> ```
+> Build the CLI once from the repository root with `cargo build --manifest-path tools/Cargo.toml --release` (or run `.\tools\target\release\dev-tools.exe` directly).
+
+---
+
 <a id="table-of-contents"></a>
 ## <img src="https://api.iconify.design/lucide/list.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Table of contents
 
@@ -186,6 +197,9 @@ dev-tools platform start
 ```
 
 Run `dev-tools --help` for all commands. Examples: `dev-tools microservices start products`, `dev-tools observability prometheus --executable <path>`, and `dev-tools quality contracts`.
+
+> [!NOTE]
+> **Local persistence & reproducibility:** `dev-tools down` stops local containers without removing named Docker volumes (`aiops_pgdata`, `app-personal-distribuidas_laboratory_pgdata`, `nats_jetstream_data`, `healops_files_data`, `healops_prometheus_data`, and `healops_loki_data`). Trained ONNX models, manifests, and seed datasets are persisted under `<repo>/.local/training-artifacts` (`AIOPS_TRAINING_STATE_DIR`); if the PostgreSQL training sample table is empty on startup, the backend automatically rehydrates it from `initial_synthetic_seed.csv` and reloads existing `.onnx` models without retraining.
 
 ### Part 3. <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the HealOps web client
 

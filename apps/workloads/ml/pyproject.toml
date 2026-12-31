@@ -9,7 +9,7 @@ dependencies = [
   "skl2onnx>=1.17,<2",
   "onnxruntime>=1.19,<2",
   "pandas>=2.2,<3",
-  "pyarrow>=18,<25",
+  "pyarrow>=26.0.1,<27",
   "huggingface-hub>=0.31,<2",
 ]
 

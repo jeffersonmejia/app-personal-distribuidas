@@ -143,6 +143,7 @@ impl AccessTokenIssuer for Hs256AccessTokenIssuer {
             .ok_or(AuthError::Token)?;
         let role = match user.role {
             AioPsRole::Admin => "ADMIN",
+            AioPsRole::Desarrollador => "DESARROLLADOR",
             AioPsRole::Operador => "OPERADOR",
         };
         let subject = user.username.to_ascii_lowercase();
@@ -233,6 +234,7 @@ mod tests {
             id: Uuid::new_v4(),
             username: "admin".into(),
             role: AioPsRole::Admin,
+            module_permissions: None,
         };
         let token = issuer.issue(&user, 1_700_000_000_000, 900).unwrap();
         let mut validation = jsonwebtoken::Validation::new(Algorithm::HS256);
