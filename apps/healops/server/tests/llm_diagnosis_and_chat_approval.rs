@@ -249,6 +249,7 @@ async fn llm_diagnosis_proposes_allowlisted_action_and_notifies_chat_with_approv
         id: Uuid::new_v4(),
         username: "sre-admin".to_owned(),
         role: AioPsRole::Admin,
+        module_permissions: None,
     };
     let local_policy = LocalPolicy::from_allowlist(
         1,
@@ -343,6 +344,7 @@ async fn rejects_llm_proposed_action_outside_recovery_policy_allowlist() {
         id: Uuid::new_v4(),
         username: "sre-admin".to_owned(),
         role: AioPsRole::Admin,
+        module_permissions: None,
     };
     let local_policy = LocalPolicy::from_allowlist(
         1,

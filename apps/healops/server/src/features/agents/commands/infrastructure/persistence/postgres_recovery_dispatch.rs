@@ -292,7 +292,7 @@ impl RecoveryDispatchStore for PostgresRecoveryDispatchStore {
             return Err(DispatchStoreError::InvalidContext);
         }
         let actor = tx.query_opt(
-            "SELECT id, role FROM aiops.aiops_users WHERE id = $1 AND active AND role IN ('ADMIN','OPERADOR') FOR SHARE",
+            "SELECT id, role FROM aiops.aiops_users WHERE id = $1 AND active AND role IN ('ADMIN','DESARROLLADOR','OPERADOR') FOR SHARE",
             &[&request.actor_id],
         ).await.map_err(unavailable)?;
         let Some(actor) = actor else {
@@ -346,7 +346,7 @@ impl RecoveryDispatchStore for PostgresRecoveryDispatchStore {
                 "SELECT a.approver_id, a.target_id, a.incident_id, a.action, a.issued_at_ms, a.expires_at_ms
                  FROM aiops.recovery_approvals a JOIN aiops.aiops_users u ON u.id = a.approver_id
                  WHERE a.id = $1 AND a.revoked_at_ms IS NULL AND a.consumed_command_id IS NULL
-                   AND a.issued_at_ms <= $2 AND a.expires_at_ms > $2 AND u.active AND u.role = 'ADMIN'
+                   AND a.issued_at_ms <= $2 AND a.expires_at_ms > $2 AND u.active AND u.role IN ('ADMIN', 'DESARROLLADOR')
                  FOR UPDATE OF a FOR SHARE OF u", &[&id, &now],
             ).await.map_err(unavailable)?.ok_or(DispatchStoreError::ApprovalRequired)?;
             let approval_action: i16 = row.try_get("action").map_err(unavailable)?;

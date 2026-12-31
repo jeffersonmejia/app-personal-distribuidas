@@ -14,15 +14,21 @@
   "dependencies": {
     "@material/material-color-utilities": "0.4.0",
     "@xyflow/react": "^13.0.2",
+    "d3-geo": "^3.1.2",
+    "modern-screenshot": "^4.7.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router": "^8.5.2"
+    "react-router": "^8.5.2",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
+    "@types/d3-geo": "^3.1.1",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "6.3.0",
     "jsdom": "^31.0.1",
     "oxlint": "^1.90.0",

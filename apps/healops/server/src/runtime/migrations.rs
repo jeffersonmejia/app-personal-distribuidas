@@ -88,6 +88,46 @@ const MIGRATIONS: &[Migration] = &[
         script: "V15__user_profile_fields.sql",
         sql: include_str!("../../migrations/V15__user_profile_fields.sql"),
     },
+    Migration {
+        version: 16,
+        script: "V16__app_feedback.sql",
+        sql: include_str!("../../migrations/V16__app_feedback.sql"),
+    },
+    Migration {
+        version: 17,
+        script: "V17__app_feedback_category.sql",
+        sql: include_str!("../../migrations/V17__app_feedback_category.sql"),
+    },
+    Migration {
+        version: 18,
+        script: "V18__application_warmup_history.sql",
+        sql: include_str!("../../migrations/V18__application_warmup_history.sql"),
+    },
+    Migration {
+        version: 19,
+        script: "V19__developer_role_and_audit_log.sql",
+        sql: include_str!("../../migrations/V19__developer_role_and_audit_log.sql"),
+    },
+    Migration {
+        version: 20,
+        script: "V20__metric_history_rollups.sql",
+        sql: include_str!("../../migrations/V20__metric_history_rollups.sql"),
+    },
+    Migration {
+        version: 21,
+        script: "V21__user_module_permissions.sql",
+        sql: include_str!("../../migrations/V21__user_module_permissions.sql"),
+    },
+    Migration {
+        version: 22,
+        script: "V22__role_module_permissions.sql",
+        sql: include_str!("../../migrations/V22__role_module_permissions.sql"),
+    },
+    Migration {
+        version: 23,
+        script: "V23__operator_default_without_settings.sql",
+        sql: include_str!("../../migrations/V23__operator_default_without_settings.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

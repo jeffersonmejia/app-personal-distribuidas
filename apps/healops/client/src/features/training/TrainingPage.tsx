@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { request } from '../../shared/api/client'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { TrainingSkeleton } from '../../shared/ui/Skeleton'
+import { dispatchIslandActivity } from '../shell/islandActivity'
 
 interface ConfusionMatrixData {
   labels: string[]
@@ -75,7 +76,7 @@ interface LiveInferencePayload {
   }>
 }
 
-type UsageWindow = '15m' | '1h' | '6h' | '24h' | '7d'
+type UsageWindow = '15m' | '1h' | '24h' | '7d' | '30d'
 
 interface ModelUsagePoint {
   timestamp: string
@@ -93,22 +94,32 @@ interface ModelUsageResponse {
 const USAGE_WINDOWS: Array<{ id: UsageWindow; label: string }> = [
   { id: '15m', label: '15m' },
   { id: '1h', label: '1h' },
-  { id: '6h', label: '6h' },
   { id: '24h', label: '24h' },
   { id: '7d', label: '7d' },
+  { id: '30d', label: '30d' },
 ]
 
-function fmtUsageTick(iso: string, window: UsageWindow): string {
+function fmtUsageTick(iso: string, window: UsageWindow, detailed = false): string {
   const dt = new Date(iso)
   if (Number.isNaN(dt.getTime())) return ''
-  if (window === '7d') {
-    return dt.toLocaleDateString('es-EC', { day: '2-digit', month: 'short' })
+  if (detailed) {
+    if (window === '15m' || window === '1h') {
+      return dt.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })
+    }
+    if (window === '30d') {
+      return dt.toLocaleDateString('es-EC', { day: '2-digit', month: 'short' })
+    }
+    return dt.toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
   }
-  const h = dt.getHours()
-  const hour12 = h % 12 === 0 ? 12 : h % 12
-  const mins = String(dt.getMinutes()).padStart(2, '0')
-  const period = h < 12 ? 'AM' : 'PM'
-  return `${hour12}:${mins} ${period}`
+  if (window === '15m' || window === '1h') {
+    return dt.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })
+  }
+  if (window === '24h') {
+    return `${String(dt.getHours()).padStart(2, '0')}:00`
+  }
+  const dd = String(dt.getDate()).padStart(2, '0')
+  const mm = String(dt.getMonth() + 1).padStart(2, '0')
+  return `${dd}/${mm}`
 }
 
 function sanitizeRunSummary(raw: string | null | undefined, isFailed: boolean): string | null {
@@ -271,7 +282,7 @@ function resolveConfusionMatrix(
 
 export function TrainingPage() {
   const { session, csrfToken } = useAuth()
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
   const [data, setData] = useState<TrainingStateResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -496,18 +507,46 @@ export function TrainingPage() {
       { key: 'colab', name: 'Colab CLI', installed: Boolean(colabStatus?.colabInstalled), pct: 66 },
       { key: 'gcloud', name: 'Google Cloud CLI', installed: Boolean(colabStatus?.gcloudInstalled), pct: 100 },
     ]
+    const activityId = `colab-setup-${Date.now()}`
     try {
       setInstallProgress(8)
       setInstallDetail('Verificando entorno Ubuntu WSL…')
       setInstallLogs(['Ubuntu WSL verificado'])
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'server',
+        title: 'Preparando Ubuntu WSL',
+        detail: 'Verificando entorno…',
+        progress: 8,
+        tone: 'accent',
+        state: 'running',
+      })
       let latest = colabStatus
       for (const item of steps) {
         if (item.installed) {
           setInstallLogs((prev) => [...prev, `${item.name} ya está instalado`])
           setInstallProgress(item.pct)
+          dispatchIslandActivity({
+            id: activityId,
+            icon: 'server',
+            title: 'Preparando Ubuntu WSL',
+            detail: `${item.name} listo`,
+            progress: item.pct,
+            tone: 'accent',
+            state: 'running',
+          })
           continue
         }
         setInstallDetail(`Instalando ${item.name} en Ubuntu WSL…`)
+        dispatchIslandActivity({
+          id: activityId,
+          icon: 'server',
+          title: `Instalando ${item.name}`,
+          detail: 'Ubuntu WSL',
+          progress: Math.max(12, item.pct - 20),
+          tone: 'accent',
+          state: 'running',
+        })
         latest = await request<ColabWslStatus>(`/api/v1/training/colab-cli/setup?component=${item.key}`, {
           method: 'POST',
           token: session.accessToken,
@@ -516,11 +555,37 @@ export function TrainingPage() {
         setColabStatus(latest)
         setInstallProgress(item.pct)
         setInstallLogs((prev) => [...prev, `${item.name} instalado correctamente`])
+        dispatchIslandActivity({
+          id: activityId,
+          icon: 'server',
+          title: 'Preparando Ubuntu WSL',
+          detail: `${item.name} instalado`,
+          progress: item.pct,
+          tone: 'accent',
+          state: 'running',
+        })
       }
       setInstallDetail('Dependencias listas')
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'checkmarkCircle',
+        title: 'Dependencias listas',
+        detail: 'Entorno Colab WSL configurado',
+        progress: 100,
+        tone: 'green',
+        state: 'success',
+      })
     } catch (err) {
       setError(getApiErrorMessage(err, 'resource'))
       setInstallDetail('Instalación detenida por un error')
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'exclamation',
+        title: 'Error en instalación WSL',
+        detail: 'Revisa los registros del asistente',
+        tone: 'red',
+        state: 'error',
+      })
     } finally {
       setColabBusy(false)
     }
@@ -601,24 +666,42 @@ export function TrainingPage() {
     if (!session || !isAdmin || colabBusy) return
     setColabBusy(true)
     setError('')
+    const activityId = `colab-run-${Date.now()}`
+    dispatchIslandActivity({
+      id: activityId,
+      icon: 'cpu',
+      title: 'Iniciando entrenamiento',
+      detail: 'Conectando con Google Colab',
+      progress: null,
+      tone: 'accent',
+      state: 'running',
+    })
     try {
       await request('/api/v1/training/colab-cli/run', {
         method: 'POST',
         token: session.accessToken,
         csrf: csrfToken,
       })
-      window.dispatchEvent(new CustomEvent('healops:island', {
-        detail: {
-          id: `colab-run-${Date.now()}`,
-          tone: 'accent',
-          icon: 'cpu',
-          title: 'Entrenamiento iniciado',
-          detail: 'Balanceando, estratificando y entrenando en Colab',
-        },
-      }))
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'checkmarkCircle',
+        title: 'Entrenamiento iniciado',
+        detail: 'Ejecutando en Google Colab',
+        progress: 100,
+        tone: 'green',
+        state: 'success',
+      })
       setWizardOpen(false)
       void loadState(true)
     } catch (err) {
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'exclamation',
+        title: 'Error al iniciar Colab',
+        detail: 'Verifica tu sesión de Google',
+        tone: 'red',
+        state: 'error',
+      })
       setError(getApiErrorMessage(err, 'resource'))
     } finally {
       setColabBusy(false)
@@ -1254,14 +1337,14 @@ export function TrainingPage() {
               </span>
             )}
           </div>
-          <div className="training-cm-toggle" role="tablist" aria-label="Rango de tiempo de uso del modelo">
+          <div className="ios-segmented-control training-usage-range" role="tablist" aria-label="Rango de tiempo de uso del modelo">
             {USAGE_WINDOWS.map((w) => (
               <button
                 key={w.id}
                 type="button"
                 role="tab"
                 aria-selected={usageWindow === w.id}
-                className={`training-cm-toggle-btn${usageWindow === w.id ? ' is-active' : ''}`}
+                className={`ios-segment${usageWindow === w.id ? ' is-active' : ''}`}
                 onClick={() => {
                   setHoveredUsageIdx(null)
                   setUsageWindow(w.id)
@@ -1387,7 +1470,7 @@ export function TrainingPage() {
                   style={{ left: `${Math.min(84, Math.max(16, (hovered.x / width) * 100))}%` }}
                 >
                   <strong>{hovered.point.evaluations.toLocaleString('es-EC')} inferencias</strong>
-                  <span>{fmtUsageTick(hovered.point.timestamp, usageWindow)}</span>
+                  <span>{fmtUsageTick(hovered.point.timestamp, usageWindow, true)}</span>
                 </div>
               )}
             </div>

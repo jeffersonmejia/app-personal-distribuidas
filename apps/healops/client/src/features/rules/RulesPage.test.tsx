@@ -7,7 +7,7 @@ import type {
   RuleEvaluationResult,
   SupervisedApplicationList,
 } from '../../shared/api/contracts'
-import { RulesPage } from './RulesPage'
+import { RulesPage, RuleSimulatorPanel } from './RulesPage'
 
 const auth = vi.hoisted(() => ({
   session: {
@@ -30,7 +30,10 @@ vi.mock('../../shared/api/client', async (importOriginal) => {
     evaluateRules: vi.fn(),
   }
 })
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }))
+vi.mock('../auth/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/AuthContext')>()
+  return { ...actual, useAuth: () => auth }
+})
 
 afterEach(() => {
   cleanup()
@@ -154,13 +157,9 @@ describe('RulesPage deterministic rule assessment and evaluator', () => {
     }
     vi.mocked(evaluateRules).mockResolvedValueOnce(evalResponse)
 
-    render(<RulesPage />)
+    render(<RuleSimulatorPanel />)
 
-    await screen.findByText('12.0%')
-    fireEvent.click(screen.getByRole('button', { name: /Pruebas y caos/ }))
-    fireEvent.click(screen.getByRole('tab', { name: /Simulador/ }))
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Evaluar reglas' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Evaluar' }))
 
     await waitFor(() => expect(evaluateRules).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Tasa HTTP 5xx (14.0%) supera el umbral permitido.')).toBeTruthy()

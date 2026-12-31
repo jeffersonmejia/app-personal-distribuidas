@@ -22,6 +22,7 @@ import type {
   SupervisedApplicationDetail,
 } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
+import { FilterPopover } from '../../shared/ui/FilterPopover'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import {
   EmptyState,
@@ -33,9 +34,9 @@ import {
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, RulesSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
-import { FireTestPanel, LineSeriesChart } from './FireTestPanel'
+import { LineSeriesChart } from './FireTestPanel'
 
 const SECTION_SKELETON_MS = 220
 
@@ -718,8 +719,6 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | RuleCategory>('ALL')
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null)
   const [createSheetOpen, setCreateSheetOpen] = useState(false)
-  const [testsSheetOpen, setTestsSheetOpen] = useState(false)
-  const [testsTab, setTestsTab] = useState<'fire' | 'simulator'>('fire')
   const [initialSkeleton, setInitialSkeleton] = useState(true)
   const [appDetail, setAppDetail] = useState<SupervisedApplicationDetail | null>(null)
   const [savingThreshold, setSavingThreshold] = useState(false)
@@ -739,7 +738,7 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
   const [createFeedback, setCreateFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const timerRef = useRef<number | null>(null)
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
 
   const activeConditionMetric = CONDITION_METRICS.find((m) => m.key === condMetricKey) ?? CONDITION_METRICS[0]
   const resolvedConditionValue = condPresetValue === '__custom__' ? condCustomValue : condPresetValue
@@ -808,22 +807,9 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
     const data = await getRuleAssessment(session!.accessToken)
     return data
   }, [session])
-  const loadApplications = useCallback(() => listApplications(session!.accessToken), [session])
 
   const catalog = useResource(loadCatalog)
   const assessment = useResource(loadAssessment, lastEvent, refreshMs)
-  const applications = useResource(loadApplications)
-
-  const [form, setForm] = useState<EvaluatorFormState>(initialFormState)
-  const [presetCategory, setPresetCategory] = useState<PresetCategoryKey>(PRESETS[0].category)
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(PRESETS[0].id)
-  const [evaluating, setEvaluating] = useState(false)
-  const [evalError, setEvalError] = useState('')
-  const [evaluationResult, setEvaluationResult] = useState<RuleEvaluationResult | null>(null)
-  const [simResultTab, setSimResultTab] = useState<'charts' | 'values' | 'advice'>('charts')
-
-  const categoryPresets = PRESETS.filter((item) => item.category === presetCategory)
-  const activePreset = PRESETS.find((item) => item.id === selectedPresetId) ?? categoryPresets[0] ?? PRESETS[0]
 
   useEffect(() => {
     const t = window.setTimeout(() => setInitialSkeleton(false), SECTION_SKELETON_MS)
@@ -834,17 +820,16 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
   }, [])
 
   useEffect(() => {
-    if (!selectedRuleId && !createSheetOpen && !testsSheetOpen) return
+    if (!selectedRuleId && !createSheetOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setSelectedRuleId(null)
         setCreateSheetOpen(false)
-        setTestsSheetOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedRuleId, createSheetOpen, testsSheetOpen])
+  }, [selectedRuleId, createSheetOpen])
 
   const unifiedRules = useMemo<UnifiedRuleRow[]>(() => {
     const matchedList = assessment.status === 'ready' ? assessment.data.matchedRules : []
@@ -898,31 +883,6 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
     ? unifiedRules.find((item) => item.id === selectedRuleId) ?? null
     : null
 
-  const applyPreset = (preset: PresetScenario) => {
-    setPresetCategory(preset.category)
-    setSelectedPresetId(preset.id)
-    setForm((current) => ({
-      ...current,
-      ...preset.values,
-    }))
-    setEvalError('')
-  }
-
-  const handlePresetCategoryChange = (nextCategory: PresetCategoryKey) => {
-    setPresetCategory(nextCategory)
-    const first = PRESETS.find((item) => item.category === nextCategory)
-    if (first) {
-      applyPreset(first)
-    }
-  }
-
-  const handlePresetSelect = (presetId: string) => {
-    const chosen = PRESETS.find((item) => item.id === presetId)
-    if (chosen) {
-      applyPreset(chosen)
-    }
-  }
-
   const handleCreateRule = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!session || !isAdmin || creatingRule) return
@@ -964,49 +924,6 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
     }
   }
 
-  const handleEvaluate = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!session) return
-
-    const serviceId = form.serviceId.trim()
-    if (!serviceId) {
-      setEvalError('Indica el identificador del servicio a evaluar.')
-      return
-    }
-
-    setEvaluating(true)
-    setEvalError('')
-    try {
-      const csrf = csrfToken ?? await loadCsrfToken()
-      const upstream = form.upstreamDownServices
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean)
-
-      const payload: RuleEvaluationRequest = {
-        ...(form.applicationId ? { applicationId: form.applicationId } : {}),
-        serviceId,
-        serviceUp: form.serviceUp === 'null' ? null : form.serviceUp === 'true',
-        requestsPerSecond: parseNullableNumber(form.requestsPerSecond),
-        http5xxRate: parseNullableNumber(form.http5xxRate),
-        httpP95Milliseconds: parseNullableNumber(form.httpP95Milliseconds),
-        cpuUsageRatio: parseNullableNumber(form.cpuUsageRatio),
-        memoryUsageRatio: parseNullableNumber(form.memoryUsageRatio),
-        dependencyFailureRatio: parseNullableNumber(form.dependencyFailureRatio),
-        upstreamDownServices: upstream,
-        sampleAgeSeconds: parseNullableNumber(form.sampleAgeSeconds),
-      }
-
-      const result = await evaluateRules(session.accessToken, csrf, payload)
-      setEvaluationResult(result)
-      setSimResultTab('charts')
-    } catch (error) {
-      setEvalError(getApiErrorMessage(error))
-    } finally {
-      setEvaluating(false)
-    }
-  }
-
   const riskBadge = assessment.status === 'ready'
     ? {
         scoreText: formatRiskScore(assessment.data.riskScore),
@@ -1032,28 +949,44 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
         <>
           <div className="rules-unified-toolbar">
             <div className="rules-toolbar-filters">
-              <IosSelect
-                ariaLabel="Filtrar por estado de disparo"
-                value={stateFilter}
-                options={[
-                  { value: 'all', label: `Todas (${unifiedRules.length})` },
-                  { value: 'triggered', label: `Activadas (${unifiedRules.filter((r) => r.triggered === true).length})` },
-                  { value: 'ok', label: `Sin disparo (${unifiedRules.filter((r) => r.triggered !== true).length})` },
-                ]}
-                onChange={setStateFilter}
-              />
-              <IosSelect
-                ariaLabel="Filtrar por categoría"
-                icon="sliders"
-                value={categoryFilter}
-                options={[
-                  { value: 'ALL', label: 'Todas las categorías' },
-                  { value: 'HEALTH', label: 'Salud' },
-                  { value: 'DIAGNOSIS', label: 'Diagnóstico' },
-                  { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
-                ]}
-                onChange={setCategoryFilter}
-              />
+              <FilterPopover
+                activeCount={(stateFilter !== 'all' ? 1 : 0) + (categoryFilter !== 'ALL' ? 1 : 0)}
+                onReset={() => {
+                  setStateFilter('all')
+                  setCategoryFilter('ALL')
+                }}
+                ariaLabel="Filtros de reglas"
+              >
+                <div className="filter-popover-field">
+                  <label>Estado</label>
+                  <IosSelect
+                    ariaLabel="Filtrar por estado de disparo"
+                    fullWidth
+                    value={stateFilter}
+                    options={[
+                      { value: 'all', label: `Todas (${unifiedRules.length})` },
+                      { value: 'triggered', label: `Activadas (${unifiedRules.filter((r) => r.triggered === true).length})` },
+                      { value: 'ok', label: `Sin disparo (${unifiedRules.filter((r) => r.triggered !== true).length})` },
+                    ]}
+                    onChange={setStateFilter}
+                  />
+                </div>
+                <div className="filter-popover-field">
+                  <label>Categoría</label>
+                  <IosSelect
+                    ariaLabel="Filtrar por categoría"
+                    fullWidth
+                    value={categoryFilter}
+                    options={[
+                      { value: 'ALL', label: 'Todas las categorías' },
+                      { value: 'HEALTH', label: 'Salud' },
+                      { value: 'DIAGNOSIS', label: 'Diagnóstico' },
+                      { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
+                    ]}
+                    onChange={setCategoryFilter}
+                  />
+                </div>
+              </FilterPopover>
             </div>
 
             <div className="rules-toolbar-actions">
@@ -1064,15 +997,6 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
                   <strong>{riskBadge.scoreText}</strong>
                 </span>
               )}
-
-              <button
-                type="button"
-                className="training-cfg-ghost-btn rules-tests-btn"
-                onClick={() => setTestsSheetOpen(true)}
-              >
-                <SfIcon name="bolt" size={14} />
-                <span>Pruebas y caos</span>
-              </button>
 
               {isAdmin && (
                 <button
@@ -1506,263 +1430,333 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
             </div>,
             document.body,
           )}
+        </>
+      )}
+    </div>
+  )
+}
 
-          {/* Sheet 3: Independent Load/Chaos k6 & Simulator sheet */}
-          {testsSheetOpen && createPortal(
-            <div
-              className="settings-sheet-backdrop"
-              role="presentation"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) setTestsSheetOpen(false)
-              }}
-            >
-              <aside className="settings-sheet-panel settings-sheet-panel-lg" role="dialog" aria-modal="true" aria-label="Pruebas y caos">
-                <div className="settings-sheet-top">
-                  <div className="settings-sheet-header">
-                    <div>
-                      <h3>Pruebas y caos</h3>
-                    </div>
-                    <button
-                      type="button"
-                      className="settings-sheet-close-btn"
-                      onClick={() => setTestsSheetOpen(false)}
-                      aria-label="Cerrar panel de pruebas"
-                    >
-                      ×
-                    </button>
+export function RuleSimulatorPanel() {
+  const { session, csrfToken } = useAuth()
+  const loadApplications = useCallback(() => listApplications(session!.accessToken), [session])
+  const applications = useResource(loadApplications)
+
+  const [form, setForm] = useState<EvaluatorFormState>(initialFormState)
+  const [presetCategory, setPresetCategory] = useState<PresetCategoryKey>(PRESETS[0].category)
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(PRESETS[0].id)
+  const [evaluating, setEvaluating] = useState(false)
+  const [evalError, setEvalError] = useState('')
+  const [evaluationResult, setEvaluationResult] = useState<RuleEvaluationResult | null>(null)
+  const [simResultTab, setSimResultTab] = useState<'charts' | 'values' | 'advice'>('charts')
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+
+  const categoryPresets = PRESETS.filter((item) => item.category === presetCategory)
+  const activePreset = PRESETS.find((item) => item.id === selectedPresetId) ?? categoryPresets[0] ?? PRESETS[0]
+
+  const applyPreset = (preset: PresetScenario) => {
+    setPresetCategory(preset.category)
+    setSelectedPresetId(preset.id)
+    setForm((current) => ({
+      ...current,
+      ...preset.values,
+    }))
+    setEvalError('')
+  }
+
+  const handlePresetCategoryChange = (nextCategory: PresetCategoryKey) => {
+    setPresetCategory(nextCategory)
+    const first = PRESETS.find((item) => item.category === nextCategory)
+    if (first) {
+      applyPreset(first)
+    }
+  }
+
+  const handlePresetSelect = (presetId: string) => {
+    const chosen = PRESETS.find((item) => item.id === presetId)
+    if (chosen) {
+      applyPreset(chosen)
+    }
+  }
+
+  const handleEvaluate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!session) return
+
+    const serviceId = form.serviceId.trim()
+    if (!serviceId) {
+      setEvalError('Indica el identificador del servicio a evaluar.')
+      return
+    }
+
+    setEvaluating(true)
+    setEvalError('')
+    try {
+      const csrf = csrfToken ?? await loadCsrfToken()
+      const upstream = form.upstreamDownServices
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+
+      const payload: RuleEvaluationRequest = {
+        ...(form.applicationId ? { applicationId: form.applicationId } : {}),
+        serviceId,
+        serviceUp: form.serviceUp === 'null' ? null : form.serviceUp === 'true',
+        requestsPerSecond: parseNullableNumber(form.requestsPerSecond),
+        http5xxRate: parseNullableNumber(form.http5xxRate),
+        httpP95Milliseconds: parseNullableNumber(form.httpP95Milliseconds),
+        cpuUsageRatio: parseNullableNumber(form.cpuUsageRatio),
+        memoryUsageRatio: parseNullableNumber(form.memoryUsageRatio),
+        dependencyFailureRatio: parseNullableNumber(form.dependencyFailureRatio),
+        upstreamDownServices: upstream,
+        sampleAgeSeconds: parseNullableNumber(form.sampleAgeSeconds),
+      }
+
+      const result = await evaluateRules(session.accessToken, csrf, payload)
+      setEvaluationResult(result)
+      setSimResultTab('charts')
+    } catch (error) {
+      setEvalError(getApiErrorMessage(error))
+    } finally {
+      setEvaluating(false)
+    }
+  }
+
+  return (
+    <section className="training-cfg-card lab-panel-card">
+      <div className="lab-panel-header">
+        <div className="lab-panel-heading">
+          <h3>Evaluador determinista</h3>
+          <p>Elige un escenario predefinido o ajusta los parámetros para comprobar cómo reacciona el motor de reglas.</p>
+        </div>
+      </div>
+
+      <div className="lab-grid-2">
+        <div className="form-field">
+          <label htmlFor="eval-preset-category">Categoría de escenario</label>
+          <IosSelect
+            id="eval-preset-category"
+            ariaLabel="Categoría de escenario"
+            icon="sliders"
+            fullWidth
+            value={presetCategory}
+            options={PRESET_CATEGORIES}
+            onChange={handlePresetCategoryChange}
+          />
+        </div>
+
+        <div className="form-field">
+          <label htmlFor="eval-preset-scenario">Escenario de prueba</label>
+          <IosSelect
+            id="eval-preset-scenario"
+            ariaLabel="Escenario de prueba"
+            icon="bolt"
+            fullWidth
+            value={activePreset.id}
+            options={categoryPresets.map((item) => ({ value: item.id, label: item.label }))}
+            onChange={handlePresetSelect}
+          />
+        </div>
+      </div>
+
+      <aside className="docc-callout">
+        <span className="docc-callout-title">
+          <SfIcon name="shieldCheck" size={14} />
+          <span>Qué simula este caso</span>
+        </span>
+        <p>{activePreset.explanation}</p>
+      </aside>
+
+      <form className="evaluator-form lab-sim-form" onSubmit={(event) => void handleEvaluate(event)}>
+        <div className="lab-grid-3">
+          <div className="form-field">
+            <label htmlFor="eval-application">Aplicación objetivo</label>
+            <IosSelect
+              id="eval-application"
+              ariaLabel="Aplicación objetivo"
+              icon="server"
+              fullWidth
+              value={form.applicationId}
+              options={[
+                { value: '', label: 'Estándar por defecto' },
+                ...(applications.status === 'ready'
+                  ? applications.data.items.map((app) => ({ value: app.id, label: app.name }))
+                  : []),
+              ]}
+              onChange={(value) => setForm((current) => ({ ...current, applicationId: value }))}
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="eval-service-id">Servicio</label>
+            <IosSelect
+              id="eval-service-id"
+              ariaLabel="Servicio evaluado"
+              icon="server"
+              fullWidth
+              value={form.serviceId}
+              options={SIMULATOR_SERVICE_OPTIONS}
+              onChange={(value) => setForm((current) => ({ ...current, serviceId: value }))}
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="eval-service-up">Estado del servicio</label>
+            <IosSelect
+              id="eval-service-up"
+              ariaLabel="Estado del servicio"
+              icon="checkmarkCircle"
+              fullWidth
+              value={form.serviceUp}
+              options={[
+                { value: 'true' as const, label: 'Activo' },
+                { value: 'false' as const, label: 'Caído' },
+                { value: 'null' as const, label: 'Sin señal' },
+              ]}
+              onChange={(value) => setForm((current) => ({ ...current, serviceUp: value }))}
+            />
+          </div>
+        </div>
+
+        <div className="lab-disclosure">
+          <button
+            type="button"
+            className={`lab-disclosure-toggle${advancedOpen ? ' is-open' : ''}`}
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((open) => !open)}
+          >
+            <span className="lab-disclosure-title">
+              <SfIcon name="sliders" size={14} />
+              <span>Ajustar métricas y dependencias</span>
+            </span>
+            <SfIcon name="chevronLeft" size={13} className="lab-disclosure-chevron" />
+          </button>
+
+          {advancedOpen && (
+            <div className="lab-disclosure-body">
+              <div className="lab-metric-group">
+                <span className="lab-metric-group-label">Tráfico y rendimiento</span>
+                <div className="lab-grid-3">
+                  <div className="form-field">
+                    <label htmlFor="eval-rps">Solicitudes por segundo</label>
+                    <input
+                      id="eval-rps"
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={form.requestsPerSecond}
+                      onChange={(event) => setForm((current) => ({ ...current, requestsPerSecond: event.target.value }))}
+                    />
                   </div>
-                  <div className="settings-sheet-tabs">
-                    <div className="ios-segmented-control" role="tablist" aria-label="Modo de pruebas">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={testsTab === 'fire'}
-                        className={`ios-segment${testsTab === 'fire' ? ' is-active' : ''}`}
-                        onClick={() => setTestsTab('fire')}
-                      >
-                        Carga y caos (k6)
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={testsTab === 'simulator'}
-                        className={`ios-segment${testsTab === 'simulator' ? ' is-active' : ''}`}
-                        onClick={() => setTestsTab('simulator')}
-                      >
-                        Simulador
-                      </button>
-                    </div>
+
+                  <div className="form-field">
+                    <label htmlFor="eval-5xx">Tasa HTTP 5xx</label>
+                    <input
+                      id="eval-5xx"
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      max="1"
+                      value={form.http5xxRate}
+                      onChange={(event) => setForm((current) => ({ ...current, http5xxRate: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="eval-p95">Latencia p95 (ms)</label>
+                    <input
+                      id="eval-p95"
+                      type="number"
+                      step="1"
+                      min="0"
+                      value={form.httpP95Milliseconds}
+                      onChange={(event) => setForm((current) => ({ ...current, httpP95Milliseconds: event.target.value }))}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="lab-metric-group">
+                <span className="lab-metric-group-label">Recursos y dependencias</span>
+                <div className="lab-grid-3">
+                  <div className="form-field">
+                    <label htmlFor="eval-cpu">Uso de CPU</label>
+                    <input
+                      id="eval-cpu"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="1"
+                      value={form.cpuUsageRatio}
+                      onChange={(event) => setForm((current) => ({ ...current, cpuUsageRatio: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="eval-memory">Uso de memoria</label>
+                    <input
+                      id="eval-memory"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="1"
+                      value={form.memoryUsageRatio}
+                      onChange={(event) => setForm((current) => ({ ...current, memoryUsageRatio: event.target.value }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="eval-dep-failure">Fallo de dependencias</label>
+                    <input
+                      id="eval-dep-failure"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="1"
+                      value={form.dependencyFailureRatio}
+                      onChange={(event) => setForm((current) => ({ ...current, dependencyFailureRatio: event.target.value }))}
+                    />
                   </div>
                 </div>
 
-                <section className="settings-sheet-body">
-                  {testsTab === 'fire' && (
-                    <FireTestPanel thresholds={appDetail?.thresholds ?? null} onCompleted={() => assessment.reload()} />
-                  )}
+                <div className="lab-grid-2">
+                  <div className="form-field">
+                    <label htmlFor="eval-upstream">Dependencias caídas</label>
+                    <IosSelect
+                      id="eval-upstream"
+                      ariaLabel="Dependencias caídas"
+                      icon="exclamation"
+                      fullWidth
+                      value={form.upstreamDownServices}
+                      options={SIMULATOR_UPSTREAM_OPTIONS}
+                      onChange={(value) => setForm((current) => ({ ...current, upstreamDownServices: value }))}
+                    />
+                  </div>
 
-                  {testsTab === 'simulator' && (
-                    <section className="training-cfg-card">
-                      <div>
-                        <h3>Evaluador determinista</h3>
-                        <p>Elige un escenario predefinido o ajusta los parámetros para comprobar cómo reacciona el motor de reglas.</p>
-                      </div>
+                  <div className="form-field">
+                    <label htmlFor="eval-sample-age">Antigüedad de muestra (s)</label>
+                    <input
+                      id="eval-sample-age"
+                      type="number"
+                      step="1"
+                      min="0"
+                      value={form.sampleAgeSeconds}
+                      onChange={(event) => setForm((current) => ({ ...current, sampleAgeSeconds: event.target.value }))}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
-                      <div className="form-grid">
-                        <div className="form-field">
-                          <label htmlFor="eval-preset-category">Categoría de escenario</label>
-                          <IosSelect
-                            id="eval-preset-category"
-                            ariaLabel="Categoría de escenario"
-                            icon="sliders"
-                            fullWidth
-                            value={presetCategory}
-                            options={PRESET_CATEGORIES}
-                            onChange={handlePresetCategoryChange}
-                          />
-                        </div>
+        {evalError && <p className="field-error" role="alert">{evalError}</p>}
 
-                        <div className="form-field">
-                          <label htmlFor="eval-preset-scenario">Escenario de prueba</label>
-                          <IosSelect
-                            id="eval-preset-scenario"
-                            ariaLabel="Escenario de prueba"
-                            icon="bolt"
-                            fullWidth
-                            value={activePreset.id}
-                            options={categoryPresets.map((item) => ({ value: item.id, label: item.label }))}
-                            onChange={handlePresetSelect}
-                          />
-                        </div>
-                      </div>
-
-                      <aside className="docc-callout">
-                        <span className="docc-callout-title">
-                          <SfIcon name="shieldCheck" size={14} />
-                          <span>Qué simula este caso</span>
-                        </span>
-                        <p>{activePreset.explanation}</p>
-                      </aside>
-
-                      <form className="evaluator-form" onSubmit={(event) => void handleEvaluate(event)}>
-                        <div className="form-grid">
-                          <div className="form-field">
-                            <label htmlFor="eval-application">Aplicación objetivo</label>
-                            <IosSelect
-                              id="eval-application"
-                              ariaLabel="Aplicación objetivo"
-                              icon="server"
-                              fullWidth
-                              value={form.applicationId}
-                              options={[
-                                { value: '', label: 'Estándar por defecto' },
-                                ...(applications.status === 'ready'
-                                  ? applications.data.items.map((app) => ({ value: app.id, label: app.name }))
-                                  : []),
-                              ]}
-                              onChange={(value) => setForm((current) => ({ ...current, applicationId: value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-service-id">Servicio</label>
-                            <IosSelect
-                              id="eval-service-id"
-                              ariaLabel="Servicio evaluado"
-                              icon="server"
-                              fullWidth
-                              value={form.serviceId}
-                              options={SIMULATOR_SERVICE_OPTIONS}
-                              onChange={(value) => setForm((current) => ({ ...current, serviceId: value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-service-up">Estado del servicio</label>
-                            <IosSelect
-                              id="eval-service-up"
-                              ariaLabel="Estado del servicio"
-                              icon="checkmarkCircle"
-                              fullWidth
-                              value={form.serviceUp}
-                              options={[
-                                { value: 'true' as const, label: 'Activo' },
-                                { value: 'false' as const, label: 'Caído' },
-                                { value: 'null' as const, label: 'Sin señal' },
-                              ]}
-                              onChange={(value) => setForm((current) => ({ ...current, serviceUp: value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-rps">Solicitudes por segundo</label>
-                            <input
-                              id="eval-rps"
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={form.requestsPerSecond}
-                              onChange={(event) => setForm((current) => ({ ...current, requestsPerSecond: event.target.value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-5xx">Tasa HTTP 5xx</label>
-                            <input
-                              id="eval-5xx"
-                              type="number"
-                              step="0.001"
-                              min="0"
-                              max="1"
-                              value={form.http5xxRate}
-                              onChange={(event) => setForm((current) => ({ ...current, http5xxRate: event.target.value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-p95">Latencia p95 en ms</label>
-                            <input
-                              id="eval-p95"
-                              type="number"
-                              step="1"
-                              min="0"
-                              value={form.httpP95Milliseconds}
-                              onChange={(event) => setForm((current) => ({ ...current, httpP95Milliseconds: event.target.value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-cpu">Uso de CPU</label>
-                            <input
-                              id="eval-cpu"
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              max="1"
-                              value={form.cpuUsageRatio}
-                              onChange={(event) => setForm((current) => ({ ...current, cpuUsageRatio: event.target.value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-memory">Uso de memoria</label>
-                            <input
-                              id="eval-memory"
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              max="1"
-                              value={form.memoryUsageRatio}
-                              onChange={(event) => setForm((current) => ({ ...current, memoryUsageRatio: event.target.value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-dep-failure">Fallo de dependencias</label>
-                            <input
-                              id="eval-dep-failure"
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              max="1"
-                              value={form.dependencyFailureRatio}
-                              onChange={(event) => setForm((current) => ({ ...current, dependencyFailureRatio: event.target.value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-upstream">Dependencias caídas</label>
-                            <IosSelect
-                              id="eval-upstream"
-                              ariaLabel="Dependencias caídas"
-                              icon="exclamation"
-                              fullWidth
-                              value={form.upstreamDownServices}
-                              options={SIMULATOR_UPSTREAM_OPTIONS}
-                              onChange={(value) => setForm((current) => ({ ...current, upstreamDownServices: value }))}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="eval-sample-age">Antigüedad de muestra en segundos</label>
-                            <input
-                              id="eval-sample-age"
-                              type="number"
-                              step="1"
-                              min="0"
-                              value={form.sampleAgeSeconds}
-                              onChange={(event) => setForm((current) => ({ ...current, sampleAgeSeconds: event.target.value }))}
-                            />
-                          </div>
-                        </div>
-
-                        {evalError && <p className="field-error" role="alert">{evalError}</p>}
-
-                        <div className="inline-actions">
-                          <button className="training-cfg-save-btn" type="submit" disabled={evaluating}>
-                            {evaluating ? 'Evaluando…' : 'Evaluar reglas'}
-                          </button>
-                        </div>
-                      </form>
+        <div className="lab-form-footer">
+          <button className="training-cfg-save-btn" type="submit" disabled={evaluating}>
+            {evaluating ? 'Evaluando…' : 'Evaluar'}
+          </button>
+        </div>
+      </form>
 
                       {evaluationResult && (() => {
                         const riskPct = Math.round((evaluationResult.riskScore ?? 0) * 100)
@@ -2009,15 +2003,6 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
                           </div>
                         )
                       })()}
-                    </section>
-                  )}
-                </section>
-              </aside>
-            </div>,
-            document.body,
-          )}
-        </>
-      )}
-    </div>
+    </section>
   )
 }

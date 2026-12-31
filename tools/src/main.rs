@@ -347,8 +347,10 @@ fn interactive_menu(repo: &std::path::Path) -> Result<(), Box<dyn std::error::Er
     loop {
         println!();
         println!("HealOps · dev-tools");
-        println!("  1) Prender toda la app (BD, NATS, microservicios, backend y web)");
-        println!("  2) Apagar contenedores Docker");
+        println!(
+            "  1) Prender toda la app (BD, NATS, archivos, Prometheus, microservicios, backend y web)"
+        );
+        println!("  2) Apagar contenedores Docker (preserva volúmenes y datos)");
         println!("  3) Commit y push");
         println!("  4) Estado del repositorio");
         println!("  0) Salir");

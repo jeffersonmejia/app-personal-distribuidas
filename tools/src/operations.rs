@@ -452,8 +452,12 @@ pub fn start_platform(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
             "--wait",
             "aiops-postgres",
             "microservices-postgres",
+            "nats",
+            "healops-files",
         ],
     )?;
+    crate::observability::ensure_prometheus_container(root);
+    crate::observability::ensure_loki_container(root);
     let auth = "http://127.0.0.1:18084/actuator/health/readiness";
     let products_port = port_env("LAB_PRODUCTS_SERVER_PORT", 18082)?;
     let orders_port = port_env("LAB_ORDERS_SERVER_PORT", 18083)?;
@@ -505,20 +509,6 @@ pub fn start_platform(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
 }
 
 pub fn start_full_app(root: &Path, timeout: u64) -> Result<(), Box<dyn std::error::Error>> {
-    // Ensure NATS, file server, PostgreSQL, and Prometheus containers are up
-    let _ = compose(
-        root,
-        &[
-            "--env-file",
-            ".env",
-            "--file",
-            "compose.yaml",
-            "up",
-            "-d",
-            "--wait",
-        ],
-    );
-    let _ = util::command("docker", ["start", "healops-prometheus"], root);
     start_platform(root, timeout)?;
     let client_url = "http://127.0.0.1:5173/";
     if !util::is_ready(client_url) {
@@ -538,12 +528,23 @@ pub fn start_full_app(root: &Path, timeout: u64) -> Result<(), Box<dyn std::erro
 }
 
 pub fn stop_platform(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = util::command("docker", ["stop", "healops-prometheus"], root);
+    if let Ok(output) = util::command("docker", ["stop", "healops-prometheus"], root)
+        && output.status.success()
+    {
+        println!("Prometheus (healops-prometheus): detenido.");
+    }
+    if let Ok(output) = util::command("docker", ["stop", "healops-loki"], root)
+        && output.status.success()
+    {
+        println!("Loki (healops-loki): detenido.");
+    }
+    // Use `compose stop` (never `down` / `down -v`) so containers, networks, and persistent
+    // named volumes (PostgreSQL, NATS JetStream, and healops-files avatars) are always preserved.
     compose(
         root,
-        &["--env-file", ".env", "--file", "compose.yaml", "down"],
+        &["--env-file", ".env", "--file", "compose.yaml", "stop"],
     )?;
-    println!("contenedores Docker detenidos.");
+    println!("contenedores Docker detenidos (volúmenes y datos preservados).");
     Ok(())
 }
 
@@ -561,12 +562,18 @@ pub fn start_healops(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
         "AIOPS_JWT_SIGNING_KEY_FILE",
         root.join(".secrets/aiops-jwt-signing-key"),
     );
+    if std::env::var_os("AIOPS_TRAINING_STATE_DIR").is_none() {
+        set(
+            "AIOPS_TRAINING_STATE_DIR",
+            root.join(".local/training-artifacts"),
+        );
+    }
     let port = port_env("AIOPS_POSTGRES_PORT", 55432)?;
     let url = std::env::var("AIOPS_DATABASE_URL")
         .unwrap_or_else(|_| "postgres://aiops_app@127.0.0.1:55432/aiops_db".into());
     let updated = replace_local_port(&url, port);
     set("AIOPS_DATABASE_URL", updated);
-    let compose_services = vec!["aiops-postgres"];
+    let compose_services = vec!["aiops-postgres", "nats", "healops-files"];
     let mut compose_args = vec![
         "--env-file",
         ".env",
@@ -587,6 +594,8 @@ pub fn start_healops(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     ];
     compose_args.extend(compose_services);
     compose(root, &compose_args)?;
+    crate::observability::ensure_prometheus_container(root);
+    crate::observability::ensure_loki_container(root);
     util::run(
         "cargo",
         [

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ActiveApplicationProvider } from './features/applications/ActiveApplicationContext'
-import { AuthProvider, useAuth } from './features/auth/AuthContext'
+import { AuthProvider, canAccessModule, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
 import { GlobalErrorBoundary, HttpErrorScreen } from './shared/ui/ErrorState'
@@ -25,6 +25,11 @@ const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
+const LogsPage = lazy(() => import('./features/logs/LogsPage').then((module) => ({ default: module.LogsPage })))
+const AuditPage = lazy(() => import('./features/logs/AuditPage').then((module) => ({ default: module.AuditPage })))
+const LabPage = lazy(() => import('./features/lab/LabPage').then((module) => ({ default: module.LabPage })))
+const ManagementPage = lazy(() => import('./features/management/ManagementPage').then((module) => ({ default: module.ManagementPage })))
+const ModelPage = lazy(() => import('./features/model/ModelPage').then((module) => ({ default: module.ModelPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 
@@ -130,7 +135,12 @@ function LoginScreen({ restoring }: { restoring: boolean }) {
               <input id="remember-username" type="checkbox" checked={rememberMe} onChange={(event) => { const checked = event.target.checked; setRememberMe(checked); if (!checked) writeRememberedUsername(null) }} tabIndex={restoring ? -1 : 0} />
               <span>Recordar usuario</span>
             </label>
-            {(error || restoreError) && <p className="field-error" role="alert">{error || getApiErrorMessage(restoreError)}</p>}
+            {(error || restoreError) && (
+              <div className="login-error-alert" role="alert">
+                <SfIcon name="exclamation" size={16} className="login-error-icon" />
+                <span>{error || getApiErrorMessage(restoreError)}</span>
+              </div>
+            )}
             <button className="button button-primary login-submit" disabled={submitting || restoring} tabIndex={restoring ? -1 : 0}>
               {submitting ? 'Validando…' : 'Entrar'}
             </button>
@@ -181,8 +191,12 @@ function StatusErrorRoute({ code }: { code: '403' | '404' | '500' | '503' }) {
 
 function RouteSuspenseFallback() {
   const { pathname } = useLocation()
-  if (pathname.startsWith('/training')) return <TrainingSkeleton />
+  if (pathname.startsWith('/model') || pathname.startsWith('/training')) return <TrainingSkeleton />
   if (pathname.startsWith('/incidents')) return <IncidentsSkeleton />
+  if (pathname.startsWith('/logs')) return <SettingsSkeleton />
+  if (pathname.startsWith('/audit')) return <SettingsSkeleton />
+  if (pathname.startsWith('/lab')) return <RulesSkeleton />
+  if (pathname.startsWith('/management')) return <SettingsSkeleton />
   if (pathname.startsWith('/services')) return <ServicesSkeleton />
   if (pathname.startsWith('/rules')) return <RulesSkeleton />
   if (pathname.startsWith('/settings')) return <SettingsSkeleton />
@@ -191,26 +205,59 @@ function RouteSuspenseFallback() {
 }
 
 function AuthenticatedRoutes() {
-  const { session, restoring, expectingSession } = useAuth()
+  const { session, previewRole, restoring, expectingSession } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
   if (normalizedPath === '/error/403') return <StatusErrorRoute code="403" />
   if (normalizedPath === '/error/404') return <StatusErrorRoute code="404" />
   if (normalizedPath === '/error/500') return <StatusErrorRoute code="500" />
   if (normalizedPath === '/error/503') return <StatusErrorRoute code="503" />
-  const knownPath = ['/', '/services', '/incidents', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/services', '/incidents', '/logs', '/audit', '/lab', '/management', '/model', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
   if (restoring || !session) return <LoginScreen restoring={restoring} />
+  const canOverview = canAccessModule(session, previewRole, 'overview')
+  const canTopology = canAccessModule(session, previewRole, 'topology')
+  const canIncidents = canAccessModule(session, previewRole, 'incidents')
+  const canLogs = canAccessModule(session, previewRole, 'logs')
+  const canAudit = canAccessModule(session, previewRole, 'audit')
+  const canLab = canAccessModule(session, previewRole, 'lab')
+  const canManagement = canAccessModule(session, previewRole, 'management')
+  const canModel = canAccessModule(session, previewRole, 'model')
+  const canSettings = canAccessModule(session, previewRole, 'settings')
+  const fallbackRoute = canOverview
+    ? '/'
+    : canTopology
+      ? '/services'
+      : canIncidents
+        ? '/incidents'
+        : canLogs
+          ? '/logs'
+          : canAudit
+            ? '/audit'
+            : canLab
+              ? '/lab'
+              : canManagement
+                ? '/management'
+                : canModel
+                  ? '/model'
+                  : canSettings
+                    ? '/settings'
+                    : '/profile'
   return <ActiveApplicationProvider><LiveEventsProvider><Suspense fallback={<RouteSuspenseFallback />}><Routes>
     <Route element={<AppShell />}>
-      <Route index element={<OverviewPage />} />
-      <Route path="services" element={<ServicesPage />} />
-      <Route path="incidents" element={<IncidentsPage />} />
-      <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
-      <Route path="rules" element={<Navigate to="/settings?tab=rules" replace />} />
-      <Route path="training" element={<Navigate to="/settings?tab=training" replace />} />
-      <Route path="settings" element={<SettingsPage />} />
+      <Route index element={canOverview ? <OverviewPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="services" element={canTopology ? <ServicesPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="incidents" element={canIncidents ? <IncidentsPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="incidents/:incidentId" element={canIncidents ? <IncidentDetailPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="logs" element={canLogs ? <LogsPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="audit" element={canAudit ? <AuditPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="lab" element={canLab ? <LabPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="management" element={canManagement ? <ManagementPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="model" element={canModel ? <ModelPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="rules" element={<Navigate to={canSettings ? '/settings?tab=rules' : fallbackRoute} replace />} />
+      <Route path="training" element={<Navigate to={canModel ? '/model' : fallbackRoute} replace />} />
+      <Route path="settings" element={canSettings ? <SettingsPage /> : <Navigate to={fallbackRoute} replace />} />
       <Route path="profile" element={<ProfilePage />} />
       <Route path="*" element={<NotFoundScreen />} />
     </Route>

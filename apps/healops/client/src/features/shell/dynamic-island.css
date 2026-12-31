@@ -1,0 +1,491 @@
+/* ==========================================================================
+   HealOps Dynamic Island — Centered Top Pill + Separate Floating Control Center
+   With iOS-style elastic spring micro-interactions & action-aware icon physics.
+   ========================================================================== */
+
+:root {
+  --island-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --island-spring-elastic: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Centered top pill — always crisp, never truncates action labels */
+.app-frame > .app-header.dynamic-island,
+html[data-color-scheme='dark'] .app-frame > .app-header.dynamic-island {
+  position: fixed !important;
+  top: 0.55rem !important;
+  left: 50% !important;
+  transform: translateX(-50%) scale(1);
+  transform-origin: top center;
+  z-index: 60 !important;
+
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+
+  width: fit-content;
+  min-width: 7.5rem;
+  max-width: calc(100vw - 2rem);
+  height: 2.95rem;
+  min-height: 2.95rem;
+  margin: 0;
+  padding: 0.36rem 0.66rem;
+
+  border-radius: 9999px;
+  border: 0.5px solid rgb(255 255 255 / 12%);
+  background: #000000 !important;
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 9%),
+    0 12px 30px rgb(0 0 0 / 34%),
+    0 2px 8px rgb(0 0 0 / 20%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-sizing: border-box;
+  interpolate-size: allow-keywords;
+  will-change: transform, width, padding, box-shadow;
+  transition:
+    width 360ms var(--island-spring-elastic),
+    min-width 360ms var(--island-spring-elastic),
+    padding 340ms var(--island-spring-elastic),
+    box-shadow 300ms var(--island-spring),
+    border-color 240ms ease,
+    transform 340ms var(--island-spring-elastic);
+}
+
+.app-frame > .app-header.dynamic-island:hover:not(.is-control-open),
+html[data-color-scheme='dark'] .app-frame > .app-header.dynamic-island:hover:not(.is-control-open) {
+  transform: translateX(-50%) scale(1.022);
+}
+
+/* Reaction / alert pill expansion */
+.app-frame > .app-header.dynamic-island.is-expanded,
+html[data-color-scheme='dark'] .app-frame > .app-header.dynamic-island.is-expanded {
+  padding: 0.36rem 0.84rem 0.36rem 0.58rem;
+  border-color: rgb(255 255 255 / 16%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    0 16px 38px rgb(0 0 0 / 42%),
+    0 4px 12px rgb(0 0 0 / 24%) !important;
+}
+
+/* Live Activity horizontal pill expansion (Lab tests / Model operations) */
+.app-frame > .app-header.dynamic-island.is-live-activity,
+html[data-color-scheme='dark'] .app-frame > .app-header.dynamic-island.is-live-activity {
+  min-width: min(17rem, calc(100vw - 2rem));
+  max-width: min(26rem, calc(100vw - 2rem));
+  height: 3.1rem;
+  min-height: 3.1rem;
+  padding: 0.38rem 0.86rem 0.48rem;
+  border-color: rgb(255 255 255 / 16%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    0 16px 40px rgb(0 0 0 / 44%),
+    0 4px 12px rgb(0 0 0 / 26%) !important;
+}
+
+/* Elastic spring bounce on every action or state change */
+@keyframes island-elastic-bounce {
+  0% {
+    transform: translateX(-50%) scale(1, 1);
+  }
+  30% {
+    transform: translateX(-50%) scale(1.065, 0.945);
+  }
+  62% {
+    transform: translateX(-50%) scale(0.985, 1.022);
+  }
+  100% {
+    transform: translateX(-50%) scale(1, 1);
+  }
+}
+
+.app-frame > .app-header.dynamic-island.is-bumping,
+html[data-color-scheme='dark'] .app-frame > .app-header.dynamic-island.is-bumping {
+  animation: island-elastic-bounce 380ms var(--island-spring-elastic) both;
+}
+
+/* Smooth vertical text & status swap */
+@keyframes island-text-swap {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Action-specific icon micro-animations */
+@keyframes island-icon-theme-spin {
+  0% {
+    opacity: 0.4;
+    transform: rotate(-110deg) scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: rotate(16deg) scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes island-icon-refresh-spin {
+  0% {
+    transform: rotate(0deg) scale(0.82);
+  }
+  70% {
+    transform: rotate(380deg) scale(1.08);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes island-icon-accent-pulse {
+  0% {
+    transform: scale(0.72);
+    box-shadow: 0 0 0 0 rgb(var(--app-accent-rgb, 10 132 255) / 55%);
+  }
+  55% {
+    transform: scale(1.14);
+    box-shadow: 0 0 0 7px rgb(var(--app-accent-rgb, 10 132 255) / 0%);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(var(--app-accent-rgb, 10 132 255) / 0%);
+  }
+}
+
+@keyframes island-icon-pop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.62);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.island-anim-theme .sf-icon {
+  animation: island-icon-theme-spin 440ms var(--island-spring-elastic) both;
+}
+
+.island-anim-spin .sf-icon {
+  animation: island-icon-refresh-spin 520ms var(--island-spring) both;
+}
+
+.island-anim-pulse {
+  animation: island-icon-accent-pulse 520ms var(--island-spring-elastic) both;
+}
+
+.island-anim-pop {
+  animation: island-icon-pop 360ms var(--island-spring-elastic) both;
+}
+
+/* Base status pill shell */
+.dynamic-island .island-base-shell {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  opacity: 1;
+  transition:
+    grid-template-columns 300ms var(--island-spring),
+    opacity 180ms ease;
+}
+
+.dynamic-island .island-base-shell.is-hidden {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.island-status-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.44rem;
+  white-space: nowrap;
+  animation: island-text-swap 240ms var(--island-spring) both;
+}
+
+/* Brief reaction / alert inside pill (no truncation!) */
+.dynamic-island .island-activity-shell {
+  display: grid;
+  grid-template-columns: 0fr;
+  align-items: center;
+  opacity: 0;
+  margin: 0;
+  overflow: hidden;
+  transition:
+    grid-template-columns 340ms var(--island-spring-elastic),
+    opacity 200ms ease;
+}
+
+.dynamic-island .island-activity-shell.is-open {
+  grid-template-columns: 1fr;
+  opacity: 1;
+}
+
+.dynamic-island .island-activity {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.48rem;
+  white-space: nowrap;
+}
+
+.dynamic-island .island-activity-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0.1rem 0.2rem 0.1rem 0.06rem;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dynamic-island .island-activity-label {
+  font-size: 0.8rem;
+  font-weight: 630;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  white-space: nowrap;
+  animation: island-text-swap 250ms var(--island-spring) both;
+}
+
+/* Live Activity bar inside pill */
+.island-live-shell {
+  display: grid;
+  grid-template-columns: 0fr;
+  align-items: center;
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    grid-template-columns 340ms var(--island-spring),
+    opacity 200ms ease;
+}
+
+.island-live-shell.is-open {
+  grid-template-columns: 1fr;
+  width: 100%;
+  opacity: 1;
+}
+
+.island-live-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.56rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.04rem 0.05rem;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  animation: island-text-swap 250ms var(--island-spring) both;
+}
+
+.island-live-icon-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 9999px;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.island-live-icon-wrap.tone-accent {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 24%);
+  color: var(--app-accent-dark, #2997ff);
+}
+
+.island-live-icon-wrap.tone-green {
+  background: rgb(var(--status-ok-rgb, 48 209 88) / 24%);
+  color: var(--status-ok, #30d158);
+}
+
+.island-live-icon-wrap.tone-amber {
+  background: rgb(var(--status-warn-rgb, 255 214 10) / 24%);
+  color: var(--status-warn, #ffd60a);
+}
+
+.island-live-icon-wrap.tone-red {
+  background: rgb(var(--status-critical-rgb, 255 69 58) / 24%);
+  color: var(--status-critical, #ff453a);
+}
+
+.island-live-icon-wrap.is-running::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  border-top-color: currentColor;
+  border-right-color: color-mix(in srgb, currentColor 45%, transparent);
+  animation: island-live-spin 920ms linear infinite;
+}
+
+@keyframes island-live-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.island-live-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.04rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.island-live-title {
+  font-size: 0.77rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-live-detail {
+  font-size: 0.67rem;
+  font-weight: 520;
+  color: rgb(255 255 255 / 64%);
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-live-trailing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  margin-left: 0.25rem;
+}
+
+.island-live-pct {
+  font-family: 'SF Mono', 'SF Pro Text', 'Inter', ui-monospace, monospace;
+  font-size: 0.7rem;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 88%);
+}
+
+.island-live-progress-track {
+  position: absolute;
+  left: 1rem;
+  right: 1rem;
+  bottom: 0.16rem;
+  height: 3px;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 14%);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.island-live-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--app-accent-dark, #0a84ff);
+  transition: width 260ms var(--island-spring);
+}
+
+.island-live-progress-fill.tone-green {
+  background: var(--status-ok, #30d158);
+}
+
+.island-live-progress-fill.tone-amber {
+  background: var(--status-warn, #ffd60a);
+}
+
+.island-live-progress-fill.tone-red {
+  background: var(--status-critical, #ff453a);
+}
+
+.island-live-progress-fill.is-indeterminate {
+  width: 38%;
+  animation: island-indeterminate 1.25s ease-in-out infinite;
+}
+
+@keyframes island-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(290%);
+  }
+}
+
+.island-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 0.75rem;
+}
+
+.island-wave i {
+  display: block;
+  width: 2.5px;
+  height: 40%;
+  border-radius: 999px;
+  background: var(--app-accent-dark, #2997ff);
+  animation: island-wave-bar 900ms ease-in-out infinite;
+}
+
+.island-wave i:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.island-wave i:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes island-wave-bar {
+  0%,
+  100% {
+    height: 30%;
+  }
+  50% {
+    height: 100%;
+  }
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .app-frame > .app-header.dynamic-island,
+  .app-frame > .app-header.dynamic-island.is-bumping,
+  .island-status-content,
+  .dynamic-island .island-activity-label,
+  .island-anim-theme .sf-icon,
+  .island-anim-spin .sf-icon,
+  .island-anim-pulse,
+  .island-anim-pop,
+  .island-live-icon-wrap.is-running::after,
+  .island-live-progress-fill.is-indeterminate,
+  .island-wave i {
+    animation: none !important;
+    transition: none !important;
+  }
+}

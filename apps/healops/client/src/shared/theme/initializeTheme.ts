@@ -9,16 +9,17 @@ export const APP_ACCENT_COLORS = [
   { hex: '#5856D6', darkHex: '#7D7BE3', label: 'Índigo' },
   { hex: '#9B4DCA', darkHex: '#BA7BE0', label: 'Púrpura' },
   { hex: '#E62E6B', darkHex: '#F06595', label: 'Rosa' },
-  { hex: '#0A8EC2', darkHex: '#38B6DE', label: 'Cian' },
+  { hex: '#0277A8', darkHex: '#38B6DE', label: 'Cian' },
   { hex: '#5A5E66', darkHex: '#8E929B', label: 'Grafito' },
 ] as const
 
 const LEGACY_ACCENT_MAP: Record<string, string> = {
   '#AF52DE': '#9B4DCA',
   '#FF2D55': '#E62E6B',
-  '#32ADE6': '#0A8EC2',
-  '#30B0C7': '#0A8EC2',
-  '#00C7BE': '#0A8EC2',
+  '#0A8EC2': '#0277A8',
+  '#32ADE6': '#0277A8',
+  '#30B0C7': '#0277A8',
+  '#00C7BE': '#0277A8',
   '#636366': '#5A5E66',
 }
 
@@ -71,12 +72,22 @@ export function getActiveAccentColor(): string {
   return currentAccentHex
 }
 
+function relativeLuminance(hex: string): number {
+  const clean = hex.slice(1)
+  const channels = [0, 2, 4].map((offset) => {
+    const s = parseInt(clean.slice(offset, offset + 2), 16) / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
 export function applyAccentColor(hex: string): void {
   const entry = resolveAccentEntry(hex)
   currentAccentHex = entry.hex
   const root = document.documentElement
   const scheme: ColorScheme = root.dataset.colorScheme === 'dark' ? 'dark' : 'light'
   const displayHex = scheme === 'dark' ? entry.darkHex : entry.hex
+  const onPrimary = relativeLuminance(displayHex) > 0.30 ? '#09111A' : '#FFFFFF'
 
   root.style.setProperty('--app-accent-light', entry.hex)
   root.style.setProperty('--app-accent-light-rgb', hexToRgbChannels(entry.hex))
@@ -84,9 +95,10 @@ export function applyAccentColor(hex: string): void {
   root.style.setProperty('--app-accent-dark-rgb', hexToRgbChannels(entry.darkHex))
   root.style.setProperty('--app-accent', displayHex)
   root.style.setProperty('--app-accent-rgb', hexToRgbChannels(displayHex))
+  root.style.setProperty('--app-accent-on-primary', onPrimary)
   root.style.setProperty('--app-bg-hue', `${hexToHueDeltaDeg(entry.hex)}deg`)
   root.style.setProperty('--md-sys-color-primary', displayHex)
-  root.style.setProperty('--md-sys-color-on-primary', '#FFFFFF')
+  root.style.setProperty('--md-sys-color-on-primary', onPrimary)
 
   const themeMeta = document.querySelector('meta[name="theme-color"]')
   if (themeMeta) themeMeta.setAttribute('content', displayHex)
@@ -100,6 +112,7 @@ export function applyAccentColor(hex: string): void {
 
 export function applyColorScheme(scheme: ColorScheme): void {
   const root = document.documentElement
+  root.classList.add('theme-switching')
   root.dataset.colorScheme = scheme
   applyTheme(baseTheme, { target: root, dark: scheme === 'dark' })
 
@@ -115,6 +128,16 @@ export function applyColorScheme(scheme: ColorScheme): void {
   }
 
   applyAccentColor(currentAccentHex)
+
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching')
+      })
+    })
+  } else {
+    root.classList.remove('theme-switching')
+  }
 }
 
 export function runCircularThemeTransition(

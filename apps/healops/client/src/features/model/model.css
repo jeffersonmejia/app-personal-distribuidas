@@ -1,0 +1,469 @@
+/* Apple Human Interface Guidelines styling for Modelo (Rendimiento + Conexiones)
+   Solid, calm surfaces for content & forms; translucency reserved for the top segmented control. */
+
+.model-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  gap: 1.25rem;
+}
+
+.model-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.model-stage {
+  display: grid;
+  gap: 1.25rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.model-performance-panel,
+.model-connections-panel {
+  width: 100%;
+  min-width: 0;
+}
+
+/* ============================================================================
+   Solid HIG cards (no distracting glass/blur on content or form cards)
+   ============================================================================ */
+
+.model-page .training-header-card,
+.model-page .training-metric-card,
+.model-page .training-usage-card,
+.model-page .training-cfg-card,
+.model-page .setup-card {
+  background: #ffffff;
+  border: 1px solid rgb(15 23 42 / 9%);
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-color-scheme='dark'] .model-page .training-header-card,
+html[data-color-scheme='dark'] .model-page .training-metric-card,
+html[data-color-scheme='dark'] .model-page .training-usage-card,
+html[data-color-scheme='dark'] .model-page .training-cfg-card,
+html[data-color-scheme='dark'] .model-page .setup-card {
+  background: #1c1c1e;
+  border-color: rgb(255 255 255 / 11%);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 28%);
+}
+
+/* ============================================================================
+   Performance tab typography & spacing
+   ============================================================================ */
+
+.model-page .training-full-stage {
+  gap: 1.15rem;
+}
+
+.model-page .training-header-card {
+  padding: 1.35rem 1.5rem;
+  border-radius: 1.5rem;
+}
+
+.model-page .training-results-head h3 {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 680;
+  letter-spacing: -0.024em;
+  color: #0f172a;
+}
+
+html[data-color-scheme='dark'] .model-page .training-results-head h3 {
+  color: #f8fafc;
+}
+
+.model-page .training-results-head p {
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+html[data-color-scheme='dark'] .model-page .training-results-head p {
+  color: #a1a1aa;
+}
+
+.model-page .training-metric-card,
+.model-page .training-usage-card {
+  padding: 1.4rem 1.5rem;
+  border-radius: 1.5rem;
+}
+
+.model-page .training-section-kicker {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 660;
+  letter-spacing: -0.018em;
+  color: #0f172a;
+}
+
+html[data-color-scheme='dark'] .model-page .training-section-kicker {
+  color: #f8fafc;
+}
+
+.model-page .training-cm-sub {
+  color: #475569;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cm-sub {
+  color: #a1a1aa;
+}
+
+/* Homologated Apple HIG time-range segmented control (matches Resumen) */
+.model-page .training-usage-range {
+  padding: 0.18rem;
+}
+
+.model-page .training-usage-range .ios-segment {
+  min-height: 1.85rem;
+  padding: 0.24rem 0.68rem;
+  font-size: 0.76rem;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+.model-page .training-usage-range .ios-segment.is-active {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 13%);
+  color: var(--app-accent, #007aff);
+  box-shadow: none;
+}
+
+.model-page .training-usage-range.has-liquid-pill .ios-segment.is-active {
+  background: transparent;
+  color: var(--app-accent, #007aff);
+}
+
+html[data-color-scheme='dark'] .model-page .training-usage-range .ios-segment.is-active {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+  color: var(--app-accent, #0a84ff);
+  box-shadow: none;
+}
+
+html[data-color-scheme='dark'] .model-page .training-usage-range.has-liquid-pill .ios-segment.is-active {
+  background: transparent;
+  color: var(--app-accent, #0a84ff);
+}
+
+.model-page .training-cm-toggle-btn.is-active {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 13%);
+  color: var(--app-accent, #007aff);
+  box-shadow: none;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cm-toggle-btn.is-active {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+  color: var(--app-accent, #0a84ff);
+  box-shadow: none;
+}
+
+/* ============================================================================
+   Connections tab: header bar, status indicator, primary save button
+   ============================================================================ */
+
+.model-page .training-cfg-stack {
+  gap: 1.15rem;
+}
+
+.model-page .training-cfg-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.9rem 1.25rem;
+  border-radius: 1.25rem;
+  background: #ffffff;
+  border: 1px solid rgb(15 23 42 / 9%);
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-subbar {
+  background: #1c1c1e;
+  border-color: rgb(255 255 255 / 11%);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 28%);
+}
+
+.model-page .training-cfg-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.15rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 630;
+  letter-spacing: -0.01em;
+  background: #f2f4f7;
+  color: #0f172a;
+  border: 1px solid rgb(15 23 42 / 12%);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.model-page .training-cfg-status-pill:has(.tone-green) {
+  background: #ecfdf3;
+  color: #166534;
+  border-color: rgb(22 101 52 / 22%);
+}
+
+.model-page .training-cfg-status-pill:has(.tone-amber) {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: rgb(146 64 14 / 24%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-status-pill {
+  background: #2c2c2e;
+  color: #f8fafc;
+  border-color: rgb(255 255 255 / 14%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-status-pill:has(.tone-green) {
+  background: rgb(48 209 88 / 16%);
+  color: #86efac;
+  border-color: rgb(48 209 88 / 32%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-status-pill:has(.tone-amber) {
+  background: rgb(255 159 10 / 16%);
+  color: #fcd34d;
+  border-color: rgb(255 159 10 / 34%);
+}
+
+.model-page .training-cfg-save-btn {
+  min-height: 2.45rem;
+  padding: 0.45rem 1.3rem;
+  border-radius: 9999px;
+  background: var(--app-accent, #007aff);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 630;
+  letter-spacing: -0.01em;
+  transition: filter 150ms ease, opacity 150ms ease, transform 120ms ease;
+}
+
+.model-page .training-cfg-save-btn:hover:not(:disabled) {
+  opacity: 1;
+  filter: brightness(0.93);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-save-btn {
+  background: var(--app-accent, #0a84ff);
+  color: #ffffff;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-save-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.model-page .training-cfg-save-btn:disabled {
+  background: #e2e8f0;
+  color: #64748b;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-save-btn:disabled {
+  background: #2c2c2e;
+  color: #8e8e93;
+  opacity: 1;
+}
+
+/* ============================================================================
+   Connections cards, typography, inputs & dropzone
+   ============================================================================ */
+
+.model-page .training-cfg-section-grid {
+  gap: 1.15rem;
+}
+
+.model-page .training-cfg-card {
+  gap: 1.15rem;
+  padding: 1.45rem 1.55rem;
+  border-radius: 1.5rem;
+}
+
+.model-page .training-cfg-title-row h3 {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 680;
+  letter-spacing: -0.022em;
+  color: #0f172a;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-title-row h3 {
+  color: #f8fafc;
+}
+
+.model-page .training-cfg-title-row p {
+  margin-top: 0.28rem;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #475569;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-title-row p {
+  color: #a1a1aa;
+}
+
+.model-page .training-cfg-fields {
+  gap: 1rem;
+}
+
+.model-page .training-cfg-field {
+  gap: 0.42rem;
+}
+
+.model-page .training-cfg-label {
+  font-size: 0.81rem;
+  font-weight: 620;
+  color: #334155;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-label {
+  color: #d4d4d8;
+}
+
+.model-page .training-cfg-field input,
+.model-page .training-cfg-field textarea {
+  border: 1px solid rgb(15 23 42 / 16%);
+  background: #f2f4f7;
+  color: #0f172a;
+  box-shadow: none;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.model-page .training-cfg-field input::placeholder,
+.model-page .training-cfg-field textarea::placeholder {
+  color: #64748b;
+}
+
+.model-page .training-cfg-field input:focus,
+.model-page .training-cfg-field textarea:focus {
+  background: #ffffff;
+  border-color: var(--app-accent, #007aff);
+  box-shadow: 0 0 0 3px rgb(var(--app-accent-rgb, 0 122 255) / 20%);
+  outline: none;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-field input,
+html[data-color-scheme='dark'] .model-page .training-cfg-field textarea {
+  border: 1px solid rgb(255 255 255 / 16%);
+  background: #2c2c2e;
+  color: #f8fafc;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-field input::placeholder,
+html[data-color-scheme='dark'] .model-page .training-cfg-field textarea::placeholder {
+  color: #8e8e93;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-field input:focus,
+html[data-color-scheme='dark'] .model-page .training-cfg-field textarea:focus {
+  background: #333336;
+  border-color: var(--app-accent, #0a84ff);
+  box-shadow: 0 0 0 3px rgb(var(--app-accent-rgb, 10 132 255) / 28%);
+}
+
+.model-page .training-json-dropzone {
+  padding: 1rem 1.1rem;
+  border-radius: 1rem;
+  border: 1px dashed rgb(15 23 42 / 22%);
+  background: #f2f4f7;
+  color: #1e293b;
+}
+
+.model-page .training-json-dropzone:hover,
+.model-page .training-json-dropzone.is-dragging {
+  border-color: var(--app-accent, #007aff);
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 7%);
+}
+
+.model-page .training-json-dropzone.is-loaded {
+  border-style: solid;
+  border-color: rgb(22 163 74 / 38%);
+  background: #f0fdf4;
+}
+
+html[data-color-scheme='dark'] .model-page .training-json-dropzone {
+  border-color: rgb(255 255 255 / 20%);
+  background: #2c2c2e;
+  color: #f4f4f5;
+}
+
+html[data-color-scheme='dark'] .model-page .training-json-dropzone:hover,
+html[data-color-scheme='dark'] .model-page .training-json-dropzone.is-dragging {
+  border-color: var(--app-accent, #0a84ff);
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 14%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-json-dropzone.is-loaded {
+  border-style: solid;
+  border-color: rgb(48 209 88 / 38%);
+  background: rgb(48 209 88 / 12%);
+}
+
+.model-page .training-json-dropzone-copy span {
+  color: #475569;
+}
+
+html[data-color-scheme='dark'] .model-page .training-json-dropzone-copy span {
+  color: #a1a1aa;
+}
+
+.model-page .training-cfg-ghost-btn {
+  min-height: 2.15rem;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid rgb(15 23 42 / 14%);
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.model-page .training-cfg-ghost-btn:hover:not(:disabled) {
+  background: #eef2f6;
+  border-color: rgb(15 23 42 / 22%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-ghost-btn {
+  border-color: rgb(255 255 255 / 15%);
+  background: #2c2c2e;
+  color: #f4f4f5;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-ghost-btn:hover:not(:disabled) {
+  background: #3a3a3c;
+  border-color: rgb(255 255 255 / 22%);
+}
+
+.model-page .training-cfg-email {
+  background: #f2f4f7;
+  border: 1px solid rgb(15 23 42 / 10%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-email {
+  background: #2c2c2e;
+  border-color: rgb(255 255 255 / 12%);
+}
+
+.model-page .training-cfg-email small {
+  color: #475569;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-email small {
+  color: #a1a1aa;
+}
+
+.model-page .training-cfg-email code {
+  color: #0f172a;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cfg-email code {
+  color: #f8fafc;
+}

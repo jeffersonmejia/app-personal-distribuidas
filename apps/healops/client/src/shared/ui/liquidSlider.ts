@@ -99,9 +99,9 @@ export function attachLiquidSliders(root: HTMLElement): () => void {
       syncContainer(nav, isCompact ? 'x' : 'y', '.nav-active')
     }
 
-    const segments = root.querySelectorAll<HTMLElement>('.ios-segmented-control')
+    const segments = root.querySelectorAll<HTMLElement>('.ios-segmented-control, .settings-segmented-nav')
     segments.forEach((seg) => {
-      syncContainer(seg, 'x', '.ios-segment.is-active, [aria-selected="true"], [aria-pressed="true"]')
+      syncContainer(seg, 'x', '.ios-segment.is-active, .settings-segmented-item.is-active, [aria-selected="true"], [aria-pressed="true"]')
     })
   }
 
