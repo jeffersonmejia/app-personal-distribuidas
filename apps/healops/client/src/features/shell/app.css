@@ -5366,6 +5366,34 @@ html[data-color-scheme='dark'] .primary-nav.is-collapsed [data-tooltip]::after {
 @media (max-width: 48rem) {
   .settings-top-bar { flex-wrap: wrap; }
 }
+.settings-apps-toolbar {
+  width: 100%;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.settings-apps-search-wrap {
+  flex: 1 1 18rem;
+  width: 100%;
+  max-width: 26rem;
+  min-width: 0;
+}
+.settings-apps-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  margin-left: auto;
+}
+@media (max-width: 640px) {
+  .settings-apps-search-wrap {
+    max-width: none;
+  }
+  .settings-apps-toolbar-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}
 .settings-subtabs {
   display: inline-flex;
   flex-wrap: wrap;

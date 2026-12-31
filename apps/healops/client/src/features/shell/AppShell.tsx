@@ -1,9 +1,9 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getApplication, getIncidents, getOverview, request } from '../../shared/api/client'
-import type { ObservationState, WarmupEstimate } from '../../shared/api/contracts'
+import type { AppModuleKey, ObservationState, WarmupEstimate } from '../../shared/api/contracts'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { formatRoleLabel, isAdminOrDev, isDeveloper, useAuth } from '../auth/AuthContext'
+import { canAccessModule, formatRoleLabel, isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
 import { useLiveEvents } from '../events/LiveEventsContext'
 import {
@@ -110,23 +110,22 @@ const NAV_GROUPS: ReadonlyArray<{ key: NavGroupKey; label: string }> = [
 ]
 
 const destinations: Array<{
+  moduleKey: AppModuleKey
   to: string
   label: string
   icon: SfIconName
   group: NavGroupKey
   end?: boolean
-  requiresAdmin?: boolean
-  requiresDeveloper?: boolean
 }> = [
-  { to: '/', label: 'Resumen', icon: 'waveform', group: 'observability', end: true },
-  { to: '/services', label: 'Topología', icon: 'server', group: 'observability' },
-  { to: '/incidents', label: 'Incidentes', icon: 'clock', group: 'observability' },
-  { to: '/logs', label: 'Registros', icon: 'docText', group: 'observability' },
-  { to: '/audit', label: 'Auditoría', icon: 'lock', group: 'control', requiresAdmin: true },
-  { to: '/lab', label: 'Laboratorio', icon: 'flask', group: 'control', requiresAdmin: true },
-  { to: '/management', label: 'Gestión', icon: 'shieldCheck', group: 'admin', requiresDeveloper: true },
-  { to: '/model', label: 'Modelo', icon: 'cpu', group: 'admin', requiresDeveloper: true },
-  { to: '/settings', label: 'Ajustes', icon: 'gear', group: 'admin' },
+  { moduleKey: 'overview', to: '/', label: 'Resumen', icon: 'waveform', group: 'observability', end: true },
+  { moduleKey: 'topology', to: '/services', label: 'Topología', icon: 'server', group: 'observability' },
+  { moduleKey: 'incidents', to: '/incidents', label: 'Incidentes', icon: 'clock', group: 'observability' },
+  { moduleKey: 'logs', to: '/logs', label: 'Registros', icon: 'docText', group: 'observability' },
+  { moduleKey: 'lab', to: '/lab', label: 'Laboratorio', icon: 'flask', group: 'control' },
+  { moduleKey: 'audit', to: '/audit', label: 'Auditoría', icon: 'lock', group: 'control' },
+  { moduleKey: 'management', to: '/management', label: 'Gestión', icon: 'shieldCheck', group: 'admin' },
+  { moduleKey: 'model', to: '/model', label: 'Modelo', icon: 'cpu', group: 'admin' },
+  { moduleKey: 'settings', to: '/settings', label: 'Ajustes', icon: 'gear', group: 'admin' },
 ]
 
 function ColorSchemeToggle({ tabIndex = 0 }: { tabIndex?: number }) {
@@ -302,12 +301,9 @@ export function AppShell() {
   const islandRef = useRef<HTMLElement>(null)
   const profileMenuRef = useRef<HTMLDivElement>(null)
   const isAdmin = isAdminOrDev(session?.role)
-  const isDev = isDeveloper(session?.role)
-  const visibleDestinations = destinations.filter((item) => {
-    if (item.requiresDeveloper) return isDev
-    if (item.requiresAdmin) return isAdmin
-    return true
-  })
+  const visibleDestinations = destinations.filter((item) =>
+    canAccessModule(session, previewRole, item.moduleKey),
+  )
   const canSwitchPreviewRole = actualRole === 'DESARROLLADOR'
   const roleDisplayName = formatRoleLabel(actualRole ?? session?.role)
   const previewRoleLabel = previewRole ? formatRoleLabel(previewRole) : null

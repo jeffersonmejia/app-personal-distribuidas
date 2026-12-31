@@ -496,3 +496,432 @@ html[data-color-scheme='dark'] .management-password-toggle:hover {
   gap: 1rem;
   align-items: center;
 }
+
+/* Custom permissions indicator & popover additions */
+.management-perms-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+}
+
+.management-perms-custom-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.46rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 12%);
+  color: var(--app-accent, #007AFF);
+}
+
+html[data-color-scheme='dark'] .management-perms-custom-pill {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 20%);
+  color: var(--app-accent, #0A84FF);
+}
+
+.management-perms-popover-footer {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 0.5px solid rgba(15, 23, 42, 0.09);
+  display: flex;
+  justify-content: flex-end;
+}
+
+html[data-color-scheme='dark'] .management-perms-popover-footer {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.management-perms-edit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.32rem 0.65rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--app-accent, #007AFF);
+  font-size: 0.78rem;
+  font-weight: 590;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.management-perms-edit-link:hover {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 10%);
+}
+
+html[data-color-scheme='dark'] .management-perms-edit-link {
+  color: var(--app-accent, #0A84FF);
+}
+
+html[data-color-scheme='dark'] .management-perms-edit-link:hover {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+}
+
+/* Apple HIG solid matte Roles tab (full-width, no secondary sidebar) */
+.management-roles-layout {
+  display: block;
+  width: 100%;
+}
+
+.management-role-switcher {
+  margin-left: auto;
+}
+
+.management-perms-row-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.management-perms-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.48rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 590;
+  color: var(--md-sys-color-on-surface-variant);
+  background: rgb(15 23 42 / 6%);
+}
+
+html[data-color-scheme='dark'] .management-perms-lock-pill {
+  background: rgb(255 255 255 / 8%);
+}
+
+.management-perms-row.is-locked .management-perms-row-title,
+.management-perms-row.is-locked .management-perms-row-desc {
+  opacity: 0.7;
+}
+
+.management-matte-card {
+  border-radius: 1.35rem;
+  border: 0.5px solid rgba(15, 23, 42, 0.09);
+  background: #ffffff;
+  color: var(--md-sys-color-on-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+html[data-color-scheme='dark'] .management-matte-card {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #1c1c1e;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+.management-roles-sidebar {
+  padding: 0.55rem;
+}
+
+.management-roles-sidebar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.management-role-selector-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  width: 100%;
+  padding: 0.78rem 0.9rem;
+  border: 0.5px solid transparent;
+  border-radius: 0.95rem;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.management-role-selector-item:hover:not(.is-selected) {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+html[data-color-scheme='dark'] .management-role-selector-item:hover:not(.is-selected) {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.management-role-selector-item.is-selected {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 10%);
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 24%);
+}
+
+html[data-color-scheme='dark'] .management-role-selector-item.is-selected {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 16%);
+  border-color: rgb(var(--app-accent-rgb, 10 132 255) / 34%);
+}
+
+.management-role-selector-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(var(--app-accent-rgb, 0 122 255) / 28%);
+}
+
+.management-role-selector-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.management-role-selector-name {
+  font-size: 0.92rem;
+  font-weight: 630;
+  letter-spacing: -0.01em;
+  color: var(--md-sys-color-on-surface);
+}
+
+.management-role-selector-item.is-selected .management-role-selector-name {
+  color: var(--app-accent, #007AFF);
+}
+
+html[data-color-scheme='dark'] .management-role-selector-item.is-selected .management-role-selector-name {
+  color: var(--app-accent, #0A84FF);
+}
+
+.management-role-selector-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.77rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.management-role-selector-count {
+  font-weight: 540;
+}
+
+.management-roles-detail {
+  overflow: hidden;
+}
+
+.management-roles-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.35rem 1.05rem;
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08);
+}
+
+html[data-color-scheme='dark'] .management-roles-detail-header {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+.management-roles-detail-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.management-roles-detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.management-roles-detail-title-row h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+  color: var(--md-sys-color-on-surface);
+}
+
+.management-roles-users-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 560;
+  background: rgba(15, 23, 42, 0.055);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+html[data-color-scheme='dark'] .management-roles-users-pill {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.management-roles-detail-desc {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.management-roles-detail-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.management-roles-dev-note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.9rem 1.35rem 0.2rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.85rem;
+  border: 0.5px solid rgba(15, 23, 42, 0.08);
+  background: rgba(15, 23, 42, 0.032);
+  font-size: 0.79rem;
+  font-weight: 520;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+html[data-color-scheme='dark'] .management-roles-dev-note {
+  border-color: rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.management-roles-modules-body {
+  padding: 0.35rem 1.35rem 0.55rem;
+}
+
+.management-roles-detail-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.95rem 1.35rem;
+  border-top: 0.5px solid rgba(15, 23, 42, 0.08);
+}
+
+html[data-color-scheme='dark'] .management-roles-detail-footer {
+  border-top-color: rgba(255, 255, 255, 0.09);
+}
+
+.management-role-skeleton-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.82rem 0.85rem;
+}
+
+.management-role-skeleton-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 1.2rem 1.35rem 1rem;
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08);
+}
+
+html[data-color-scheme='dark'] .management-role-skeleton-header {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+.management-role-skeleton-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  padding: 1.05rem 1.35rem 1.2rem;
+}
+
+.management-role-skeleton-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+@media (max-width: 860px) {
+  .management-roles-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .management-roles-detail-header {
+    flex-direction: column;
+  }
+
+  .management-roles-detail-badges {
+    justify-content: flex-start;
+  }
+}
+
+.management-perms-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.management-perms-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.78rem 0;
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08);
+}
+
+.management-perms-row:last-child {
+  border-bottom: 0;
+}
+
+html[data-color-scheme='dark'] .management-perms-row {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.management-perms-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-width: 0;
+}
+
+.management-perms-row-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.management-perms-row-desc {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.management-perms-reset-btn {
+  min-height: 2.15rem;
+  padding: 0 0.9rem;
+  border: 0.5px solid rgba(15, 23, 42, 0.14);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.8rem;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.management-perms-reset-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--md-sys-color-on-surface);
+}
+
+.management-perms-reset-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html[data-color-scheme='dark'] .management-perms-reset-btn {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+html[data-color-scheme='dark'] .management-perms-reset-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}

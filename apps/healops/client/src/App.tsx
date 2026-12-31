@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ActiveApplicationProvider } from './features/applications/ActiveApplicationContext'
-import { AuthProvider, isAdminOrDev, isDeveloper, useAuth } from './features/auth/AuthContext'
+import { AuthProvider, canAccessModule, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
 import { GlobalErrorBoundary, HttpErrorScreen } from './shared/ui/ErrorState'
@@ -205,7 +205,7 @@ function RouteSuspenseFallback() {
 }
 
 function AuthenticatedRoutes() {
-  const { session, restoring, expectingSession } = useAuth()
+  const { session, previewRole, restoring, expectingSession } = useAuth()
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
   if (normalizedPath === '/error/403') return <StatusErrorRoute code="403" />
@@ -216,23 +216,48 @@ function AuthenticatedRoutes() {
   if (!knownPath) return <NotFoundScreen />
   if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
   if (restoring || !session) return <LoginScreen restoring={restoring} />
-  const canAccessAudit = isAdminOrDev(session.role)
-  const canAccessManagement = isDeveloper(session.role)
-  const canAccessModel = isDeveloper(session.role)
+  const canOverview = canAccessModule(session, previewRole, 'overview')
+  const canTopology = canAccessModule(session, previewRole, 'topology')
+  const canIncidents = canAccessModule(session, previewRole, 'incidents')
+  const canLogs = canAccessModule(session, previewRole, 'logs')
+  const canAudit = canAccessModule(session, previewRole, 'audit')
+  const canLab = canAccessModule(session, previewRole, 'lab')
+  const canManagement = canAccessModule(session, previewRole, 'management')
+  const canModel = canAccessModule(session, previewRole, 'model')
+  const canSettings = canAccessModule(session, previewRole, 'settings')
+  const fallbackRoute = canOverview
+    ? '/'
+    : canTopology
+      ? '/services'
+      : canIncidents
+        ? '/incidents'
+        : canLogs
+          ? '/logs'
+          : canAudit
+            ? '/audit'
+            : canLab
+              ? '/lab'
+              : canManagement
+                ? '/management'
+                : canModel
+                  ? '/model'
+                  : canSettings
+                    ? '/settings'
+                    : '/profile'
   return <ActiveApplicationProvider><LiveEventsProvider><Suspense fallback={<RouteSuspenseFallback />}><Routes>
     <Route element={<AppShell />}>
-      <Route index element={<OverviewPage />} />
-      <Route path="services" element={<ServicesPage />} />
-      <Route path="incidents" element={<IncidentsPage />} />
-      <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
-      <Route path="logs" element={<LogsPage />} />
-      <Route path="audit" element={canAccessAudit ? <AuditPage /> : <Navigate to="/" replace />} />
-      <Route path="lab" element={canAccessAudit ? <LabPage /> : <Navigate to="/" replace />} />
-      <Route path="management" element={canAccessManagement ? <ManagementPage /> : <Navigate to="/" replace />} />
-      <Route path="model" element={canAccessModel ? <ModelPage /> : <Navigate to="/" replace />} />
-      <Route path="rules" element={<Navigate to="/settings?tab=rules" replace />} />
-      <Route path="training" element={<Navigate to={canAccessModel ? '/model' : '/'} replace />} />
-      <Route path="settings" element={<SettingsPage />} />
+      <Route index element={canOverview ? <OverviewPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="services" element={canTopology ? <ServicesPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="incidents" element={canIncidents ? <IncidentsPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="incidents/:incidentId" element={canIncidents ? <IncidentDetailPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="logs" element={canLogs ? <LogsPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="audit" element={canAudit ? <AuditPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="lab" element={canLab ? <LabPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="management" element={canManagement ? <ManagementPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="model" element={canModel ? <ModelPage /> : <Navigate to={fallbackRoute} replace />} />
+      <Route path="rules" element={<Navigate to={canSettings ? '/settings?tab=rules' : fallbackRoute} replace />} />
+      <Route path="training" element={<Navigate to={canModel ? '/model' : fallbackRoute} replace />} />
+      <Route path="settings" element={canSettings ? <SettingsPage /> : <Navigate to={fallbackRoute} replace />} />
       <Route path="profile" element={<ProfilePage />} />
       <Route path="*" element={<NotFoundScreen />} />
     </Route>

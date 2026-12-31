@@ -5,6 +5,17 @@ use uuid::Uuid;
 pub const ACCESS_TOKEN_LIFETIME: Duration = Duration::from_secs(15 * 60);
 pub const REFRESH_TOKEN_LIFETIME: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub const MAX_BCRYPT_PASSWORD_BYTES: usize = 72;
+pub const VALID_MODULE_KEYS: [&str; 9] = [
+    "overview",
+    "topology",
+    "incidents",
+    "logs",
+    "audit",
+    "lab",
+    "model",
+    "management",
+    "settings",
+];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AioPsRole {
@@ -29,6 +40,40 @@ impl AioPsRole {
             Self::Operador => "OPERADOR",
         }
     }
+
+    pub fn default_module_permissions(self) -> Vec<String> {
+        match self {
+            Self::Desarrollador => VALID_MODULE_KEYS
+                .iter()
+                .map(|key| (*key).to_owned())
+                .collect(),
+            Self::Admin => [
+                "overview",
+                "topology",
+                "incidents",
+                "logs",
+                "lab",
+                "audit",
+                "settings",
+            ]
+            .iter()
+            .map(|key| (*key).to_owned())
+            .collect(),
+            Self::Operador => ["overview", "topology", "incidents", "logs"]
+                .iter()
+                .map(|key| (*key).to_owned())
+                .collect(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoleModulePermissions {
+    pub role: AioPsRole,
+    pub module_permissions: Vec<String>,
+    pub user_count: u64,
+    pub is_customized: bool,
+    pub updated_at_unix_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -36,6 +81,7 @@ pub struct AuthenticatedUser {
     pub id: Uuid,
     pub username: String,
     pub role: AioPsRole,
+    pub module_permissions: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -46,6 +92,7 @@ pub struct ManagedAioPsUser {
     pub role: AioPsRole,
     pub active: bool,
     pub created_at_unix_ms: u64,
+    pub module_permissions: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -92,6 +139,9 @@ pub enum AuthError {
     LastActiveAdministrator,
     LastActiveDeveloper,
     CannotDeactivateSelf,
+    InvalidModulePermissions,
+    CannotRemoveOwnManagement,
+    CannotModifyDeveloperRole,
     Storage,
     Token,
 }
@@ -115,6 +165,28 @@ pub fn validate_password(raw_password: &str) -> Result<(), AuthError> {
         return Err(AuthError::InvalidPassword);
     }
     Ok(())
+}
+
+pub fn validate_and_normalize_module_permissions(
+    raw: Option<Vec<String>>,
+) -> Result<Option<Vec<String>>, AuthError> {
+    let Some(items) = raw else {
+        return Ok(None);
+    };
+    let mut allowed = [false; 9];
+    for item in items {
+        let Some(index) = VALID_MODULE_KEYS.iter().position(|key| *key == item) else {
+            return Err(AuthError::InvalidModulePermissions);
+        };
+        allowed[index] = true;
+    }
+    let normalized = VALID_MODULE_KEYS
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| allowed[index])
+        .map(|(_, key)| (*key).to_owned())
+        .collect();
+    Ok(Some(normalized))
 }
 
 #[cfg(test)]

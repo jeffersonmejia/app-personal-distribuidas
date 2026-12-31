@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::features::auth::domain::{
     AuthError, AuthenticatedUser, IssuedAccessToken, ManagedAioPsUser, NewAdministrator,
-    RefreshRotation,
+    RefreshRotation, RoleModulePermissions,
 };
 
 pub trait BootstrapSecretVerifier: Send + Sync {
@@ -147,6 +147,38 @@ pub trait AioPsUserAdministration: Send + Sync {
         correlation_id: Uuid,
         now_unix_ms: u64,
     ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn get_user_module_permissions(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Option<Vec<String>>, AuthError>;
+
+    #[allow(clippy::too_many_arguments)]
+    async fn update_user_permissions(
+        &self,
+        user_id: Uuid,
+        module_permissions: Option<Vec<String>>,
+        actor_id: Uuid,
+        actor_username: &str,
+        actor_role: crate::features::auth::domain::AioPsRole,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn list_role_permissions(&self) -> Result<Vec<RoleModulePermissions>, AuthError>;
+
+    #[allow(clippy::too_many_arguments)]
+    async fn update_role_permissions(
+        &self,
+        role: crate::features::auth::domain::AioPsRole,
+        module_permissions: Vec<String>,
+        is_reset: bool,
+        actor_id: Uuid,
+        actor_username: &str,
+        actor_role: crate::features::auth::domain::AioPsRole,
+        correlation_id: Uuid,
+        now_unix_ms: u64,
+    ) -> Result<RoleModulePermissions, AuthError>;
 }
 
 pub struct NewAioPsUser {

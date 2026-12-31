@@ -84,6 +84,7 @@ async fn attach_test_identity(mut request: Request, next: Next) -> Response {
         id: Uuid::from_u128(0xA10_5001),
         username: "integration-operator".into(),
         role: AioPsRole::Operador,
+        module_permissions: None,
     });
     next.run(request).await
 }

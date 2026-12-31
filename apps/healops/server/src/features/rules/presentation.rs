@@ -509,6 +509,7 @@ mod tests {
             id: Uuid::new_v4(),
             username: "operador".to_owned(),
             role: AioPsRole::Operador,
+            module_permissions: None,
         }
     }
 

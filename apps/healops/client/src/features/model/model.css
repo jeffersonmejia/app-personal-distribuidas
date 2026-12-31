@@ -115,6 +115,53 @@ html[data-color-scheme='dark'] .model-page .training-cm-sub {
   color: #a1a1aa;
 }
 
+/* Homologated Apple HIG time-range segmented control (matches Resumen) */
+.model-page .training-usage-range {
+  padding: 0.18rem;
+}
+
+.model-page .training-usage-range .ios-segment {
+  min-height: 1.85rem;
+  padding: 0.24rem 0.68rem;
+  font-size: 0.76rem;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+.model-page .training-usage-range .ios-segment.is-active {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 13%);
+  color: var(--app-accent, #007aff);
+  box-shadow: none;
+}
+
+.model-page .training-usage-range.has-liquid-pill .ios-segment.is-active {
+  background: transparent;
+  color: var(--app-accent, #007aff);
+}
+
+html[data-color-scheme='dark'] .model-page .training-usage-range .ios-segment.is-active {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+  color: var(--app-accent, #0a84ff);
+  box-shadow: none;
+}
+
+html[data-color-scheme='dark'] .model-page .training-usage-range.has-liquid-pill .ios-segment.is-active {
+  background: transparent;
+  color: var(--app-accent, #0a84ff);
+}
+
+.model-page .training-cm-toggle-btn.is-active {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 13%);
+  color: var(--app-accent, #007aff);
+  box-shadow: none;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cm-toggle-btn.is-active {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+  color: var(--app-accent, #0a84ff);
+  box-shadow: none;
+}
+
 /* ============================================================================
    Connections tab: header bar, status indicator, primary save button
    ============================================================================ */

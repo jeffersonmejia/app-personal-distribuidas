@@ -75,7 +75,7 @@ interface LiveInferencePayload {
   }>
 }
 
-type UsageWindow = '15m' | '1h' | '6h' | '24h' | '7d'
+type UsageWindow = '15m' | '1h' | '24h' | '7d' | '30d'
 
 interface ModelUsagePoint {
   timestamp: string
@@ -93,22 +93,32 @@ interface ModelUsageResponse {
 const USAGE_WINDOWS: Array<{ id: UsageWindow; label: string }> = [
   { id: '15m', label: '15m' },
   { id: '1h', label: '1h' },
-  { id: '6h', label: '6h' },
   { id: '24h', label: '24h' },
   { id: '7d', label: '7d' },
+  { id: '30d', label: '30d' },
 ]
 
-function fmtUsageTick(iso: string, window: UsageWindow): string {
+function fmtUsageTick(iso: string, window: UsageWindow, detailed = false): string {
   const dt = new Date(iso)
   if (Number.isNaN(dt.getTime())) return ''
-  if (window === '7d') {
-    return dt.toLocaleDateString('es-EC', { day: '2-digit', month: 'short' })
+  if (detailed) {
+    if (window === '15m' || window === '1h') {
+      return dt.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })
+    }
+    if (window === '30d') {
+      return dt.toLocaleDateString('es-EC', { day: '2-digit', month: 'short' })
+    }
+    return dt.toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
   }
-  const h = dt.getHours()
-  const hour12 = h % 12 === 0 ? 12 : h % 12
-  const mins = String(dt.getMinutes()).padStart(2, '0')
-  const period = h < 12 ? 'AM' : 'PM'
-  return `${hour12}:${mins} ${period}`
+  if (window === '15m' || window === '1h') {
+    return dt.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })
+  }
+  if (window === '24h') {
+    return `${String(dt.getHours()).padStart(2, '0')}:00`
+  }
+  const dd = String(dt.getDate()).padStart(2, '0')
+  const mm = String(dt.getMonth() + 1).padStart(2, '0')
+  return `${dd}/${mm}`
 }
 
 function sanitizeRunSummary(raw: string | null | undefined, isFailed: boolean): string | null {
@@ -1254,14 +1264,14 @@ export function TrainingPage() {
               </span>
             )}
           </div>
-          <div className="training-cm-toggle" role="tablist" aria-label="Rango de tiempo de uso del modelo">
+          <div className="ios-segmented-control training-usage-range" role="tablist" aria-label="Rango de tiempo de uso del modelo">
             {USAGE_WINDOWS.map((w) => (
               <button
                 key={w.id}
                 type="button"
                 role="tab"
                 aria-selected={usageWindow === w.id}
-                className={`training-cm-toggle-btn${usageWindow === w.id ? ' is-active' : ''}`}
+                className={`ios-segment${usageWindow === w.id ? ' is-active' : ''}`}
                 onClick={() => {
                   setHoveredUsageIdx(null)
                   setUsageWindow(w.id)
@@ -1387,7 +1397,7 @@ export function TrainingPage() {
                   style={{ left: `${Math.min(84, Math.max(16, (hovered.x / width) * 100))}%` }}
                 >
                   <strong>{hovered.point.evaluations.toLocaleString('es-EC')} inferencias</strong>
-                  <span>{fmtUsageTick(hovered.point.timestamp, usageWindow)}</span>
+                  <span>{fmtUsageTick(hovered.point.timestamp, usageWindow, true)}</span>
                 </div>
               )}
             </div>

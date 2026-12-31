@@ -48,10 +48,10 @@ export function ModelPage() {
   }
 
   return (
-    <div className="page-stack model-page">
+    <div className="page-stack page-top-rhythm model-page">
       <h2 className="sr-only">Modelo</h2>
       <div className="model-top-bar">
-        <nav className="settings-segmented-nav" role="tablist" aria-label="Secciones del modelo">
+        <div className="ios-segmented-control" role="tablist" aria-label="Secciones del modelo">
           {MODEL_TABS.map((tab) => {
             const active = activeTab === tab.id
             return (
@@ -60,14 +60,14 @@ export function ModelPage() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                className={`settings-segmented-item${active ? ' is-active' : ''}`}
+                className={`ios-segment${active ? ' is-active' : ''}`}
                 onClick={() => selectTab(tab.id)}
               >
                 {tab.label}
               </button>
             )
           })}
-        </nav>
+        </div>
       </div>
 
       <div className="model-stage section-fade-in">

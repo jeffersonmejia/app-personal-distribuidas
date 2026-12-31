@@ -12,17 +12,56 @@
   min-width: 0;
 }
 
-/* Top toolbar — matches LogsPage / AuditPage */
+/* Top toolbar — matches full table width with search + Filtros on the left, status segmented on the right */
 .incidents-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.55rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.incidents-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  flex: 1 1 22rem;
+  min-width: 0;
 }
 
 .incidents-search-wrap {
   flex: 1 1 16rem;
-  max-width: 26rem;
+  width: 100%;
+  max-width: 24rem;
+  min-width: 0;
+}
+
+.incidents-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  margin-left: auto;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .incidents-toolbar-left {
+    width: 100%;
+  }
+
+  .incidents-search-wrap {
+    max-width: none;
+  }
+
+  .incidents-toolbar-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
 }
 
 /* Compact matte segmented control for status */
@@ -72,14 +111,14 @@ html[data-color-scheme='dark'] .incidents-segmented {
 
 .incidents-segment-btn.is-active {
   background: #FFFFFF;
-  color: var(--md-sys-color-on-surface);
+  color: var(--app-accent, #007AFF);
   font-weight: 620;
   box-shadow: 0 1px 3px rgb(15 23 42 / 10%), 0 0.5px 1px rgb(15 23 42 / 6%);
 }
 
 html[data-color-scheme='dark'] .incidents-segment-btn.is-active {
   background: #252B3B;
-  color: #F8FAFC;
+  color: var(--app-accent, #0A84FF);
   box-shadow: 0 1px 3px rgb(0 0 0 / 32%);
 }
 
@@ -87,16 +126,13 @@ html[data-color-scheme='dark'] .incidents-segment-btn.is-active {
   font-size: 0.72rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  opacity: 0.72;
+  color: inherit;
+  opacity: 0.78;
 }
 
 .incidents-segment-btn.is-active .incidents-segment-count {
-  color: var(--app-accent, #007AFF);
+  color: inherit;
   opacity: 1;
-}
-
-html[data-color-scheme='dark'] .incidents-segment-btn.is-active .incidents-segment-count {
-  color: var(--app-accent, #0A84FF);
 }
 
 /* Single solid/matte table container (no per-row cards) */

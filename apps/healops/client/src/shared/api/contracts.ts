@@ -378,6 +378,17 @@ export interface IncidentStatusEvent {
 
 export type UserRole = 'ADMIN' | 'DESARROLLADOR' | 'OPERADOR'
 
+export type AppModuleKey =
+  | 'overview'
+  | 'topology'
+  | 'incidents'
+  | 'logs'
+  | 'audit'
+  | 'lab'
+  | 'model'
+  | 'management'
+  | 'settings'
+
 export interface AccessTokenResponse {
   accessToken: string
   tokenType: 'Bearer'
@@ -385,6 +396,7 @@ export interface AccessTokenResponse {
   userId: string
   username: string
   role: UserRole
+  modulePermissions?: AppModuleKey[] | null
 }
 
 export interface ActiveSession {
@@ -637,6 +649,7 @@ export interface ManagedUserItem {
   role: ManagedUserRole
   active: boolean
   createdAt: string
+  modulePermissions?: AppModuleKey[] | null
 }
 
 export interface ManagedUserListResponse {
@@ -647,4 +660,16 @@ export interface CreateManagedUserRequest {
   username: string
   password: string
   role: ManagedUserRole
+}
+
+export interface RolePermissionsItem {
+  role: ManagedUserRole
+  modulePermissions: AppModuleKey[]
+  userCount: number
+  isCustomized?: boolean
+  updatedAt?: string
+}
+
+export interface RolePermissionsListResponse {
+  items: RolePermissionsItem[]
 }

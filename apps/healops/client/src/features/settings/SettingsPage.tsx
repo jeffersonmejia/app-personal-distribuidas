@@ -1468,7 +1468,7 @@ export function SettingsPage() {
     <div className="page-stack settings-single-col">
       <h2 className="sr-only">Ajustes</h2>
       <div className="settings-top-bar">
-        <nav className="settings-segmented-nav" role="tablist" aria-label="Subsecciones de ajustes">
+        <div className="ios-segmented-control" role="tablist" aria-label="Subsecciones de ajustes">
           {SETTINGS_TABS.map((tab) => {
             const active = settingsTab === tab.id
             return (
@@ -1477,7 +1477,7 @@ export function SettingsPage() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                className={`settings-segmented-item${active ? ' is-active' : ''}`}
+                className={`ios-segment${active ? ' is-active' : ''}`}
                 onClick={() => {
                   setViewMode('list')
                   setSettingsTab(tab.id)
@@ -1490,7 +1490,7 @@ export function SettingsPage() {
               </button>
             )
           })}
-        </nav>
+        </div>
         {settingsTab === 'applications' && isAdmin && (
           <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
             + Nueva aplicación
@@ -1527,8 +1527,8 @@ export function SettingsPage() {
               </p>
             )}
 
-            <div className="crud-toolbar settings-glass-toolbar">
-              <span className="crud-search-wrap">
+            <div className="crud-toolbar settings-glass-toolbar settings-apps-toolbar">
+              <span className="crud-search-wrap settings-apps-search-wrap">
                 <SfIcon name="search" size={14} className="navbar-app-icon" />
                 <input
                   className="glass-input"
@@ -1542,37 +1542,39 @@ export function SettingsPage() {
                   }}
                 />
               </span>
-              <IosSelect
-                ariaLabel="Filtrar por entorno"
-                icon="server"
-                value={envFilter}
-                options={[
-                  { value: 'ALL', label: 'Todos los entornos' },
-                  { value: 'LOCAL', label: 'LOCAL' },
-                  { value: 'DEVELOPMENT', label: 'DEVELOPMENT' },
-                  { value: 'STAGING', label: 'STAGING' },
-                  { value: 'PRODUCTION', label: 'PRODUCTION' },
-                ]}
-                onChange={(next) => {
-                  setEnvFilter(next)
-                  setAppsPage(1)
-                }}
-              />
-              {filteredApps.length > appsPageSize && (
+              <div className="settings-apps-toolbar-actions">
                 <IosSelect
-                  ariaLabel="Filas por página"
-                  value={String(appsPageSize)}
+                  ariaLabel="Filtrar por entorno"
+                  icon="server"
+                  value={envFilter}
                   options={[
-                    { value: '5', label: '5 por página' },
-                    { value: '10', label: '10 por página' },
-                    { value: '20', label: '20 por página' },
+                    { value: 'ALL', label: 'Todos los entornos' },
+                    { value: 'LOCAL', label: 'LOCAL' },
+                    { value: 'DEVELOPMENT', label: 'DEVELOPMENT' },
+                    { value: 'STAGING', label: 'STAGING' },
+                    { value: 'PRODUCTION', label: 'PRODUCTION' },
                   ]}
                   onChange={(next) => {
-                    setAppsPageSize(Number(next))
+                    setEnvFilter(next)
                     setAppsPage(1)
                   }}
                 />
-              )}
+                {filteredApps.length > appsPageSize && (
+                  <IosSelect
+                    ariaLabel="Filas por página"
+                    value={String(appsPageSize)}
+                    options={[
+                      { value: '5', label: '5 por página' },
+                      { value: '10', label: '10 por página' },
+                      { value: '20', label: '20 por página' },
+                    ]}
+                    onChange={(next) => {
+                      setAppsPageSize(Number(next))
+                      setAppsPage(1)
+                    }}
+                  />
+                )}
+              </div>
             </div>
 
             <ResourceMessage state={appsResource} onRetry={appsResource.reload}>

@@ -414,10 +414,102 @@ function exportAuditCsv(items: AuditLogItem[]) {
   URL.revokeObjectURL(url)
 }
 
+type AuditViewMode = 'table' | 'timeline'
+
+interface AuditTimelineBurst {
+  groupId: string
+  lead: AuditLogItem
+  items: AuditLogItem[]
+}
+
+interface AuditTimelineDay {
+  dayKey: string
+  label: string
+  totalEvents: number
+  bursts: AuditTimelineBurst[]
+}
+
+function getLocalDayKey(isoDate: string): string {
+  const date = new Date(isoDate)
+  if (Number.isNaN(date.getTime())) return 'unknown'
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function formatTimelineDayLabel(isoDate: string): string {
+  const date = new Date(isoDate)
+  if (Number.isNaN(date.getTime())) return 'Sin fecha'
+  const now = new Date()
+  const todayKey = getLocalDayKey(now.toISOString())
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  const yesterdayKey = getLocalDayKey(yesterday.toISOString())
+  const targetKey = getLocalDayKey(isoDate)
+  if (targetKey === todayKey) return 'Hoy'
+  if (targetKey === yesterdayKey) return 'Ayer'
+  return new Intl.DateTimeFormat('es-EC', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
+function formatExactClockTime(isoDate: string): string {
+  const date = new Date(isoDate)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('es-EC', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+function buildAuditTimelineDays(items: AuditLogItem[]): AuditTimelineDay[] {
+  const days: AuditTimelineDay[] = []
+
+  for (const item of items) {
+    const dayKey = getLocalDayKey(item.createdAt)
+    let day = days[days.length - 1]
+    if (!day || day.dayKey !== dayKey) {
+      day = {
+        dayKey,
+        label: formatTimelineDayLabel(item.createdAt),
+        totalEvents: 0,
+        bursts: [],
+      }
+      days.push(day)
+    }
+
+    day.totalEvents += 1
+    const actorKey = `${item.actorId ?? ''}|${item.actorUsername.toLowerCase()}`
+    const prevBurst = day.bursts[day.bursts.length - 1]
+    const prevActorKey = prevBurst
+      ? `${prevBurst.lead.actorId ?? ''}|${prevBurst.lead.actorUsername.toLowerCase()}`
+      : null
+
+    if (prevBurst && prevActorKey === actorKey && prevBurst.lead.action === item.action) {
+      prevBurst.items.push(item)
+    } else {
+      day.bursts.push({
+        groupId: item.id,
+        lead: item,
+        items: [item],
+      })
+    }
+  }
+
+  return days
+}
+
 export function AuditPage() {
   const { session } = useAuth()
   const canViewAudit = isAdminOrDev(session?.role)
 
+  const [viewMode, setViewMode] = useState<AuditViewMode>('table')
+  const [expandedTimelineGroups, setExpandedTimelineGroups] = useState<Record<string, boolean>>({})
   const [auditQuery, setAuditQuery] = useState('')
   const [debouncedAuditQuery, setDebouncedAuditQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('ALL')
@@ -563,6 +655,18 @@ export function AuditPage() {
   const auditPagination = usePagination(auditItems.length)
   const pagedAuditItems = auditPagination.slice(auditItems)
 
+  const timelineDays = useMemo(
+    () => buildAuditTimelineDays(pagedAuditItems),
+    [pagedAuditItems],
+  )
+
+  const toggleTimelineGroup = (groupId: string) => {
+    setExpandedTimelineGroups((prev) => ({
+      ...prev,
+      [groupId]: !prev[groupId],
+    }))
+  }
+
   const hasAuditFilters =
     Boolean(auditQuery.trim())
     || roleFilter !== 'ALL'
@@ -692,16 +796,43 @@ export function AuditPage() {
             }}
           />
 
-          <button
-            type="button"
-            className="logs-audit-export-btn"
-            disabled={auditItems.length === 0}
-            title="Descargar historial filtrado en formato CSV"
-            onClick={() => exportAuditCsv(auditItems)}
-          >
-            <SfIcon name="docText" size={14} />
-            <span>Exportar CSV</span>
-          </button>
+          <div className="logs-audit-toolbar-right">
+            <div
+              className="audit-view-segmented"
+              role="tablist"
+              aria-label="Modo de visualización de auditoría"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'table'}
+                className={`audit-view-segment-btn${viewMode === 'table' ? ' is-active' : ''}`}
+                onClick={() => setViewMode('table')}
+              >
+                Tabla
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'timeline'}
+                className={`audit-view-segment-btn${viewMode === 'timeline' ? ' is-active' : ''}`}
+                onClick={() => setViewMode('timeline')}
+              >
+                Cronología
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="logs-audit-export-btn"
+              disabled={auditItems.length === 0}
+              title="Descargar historial filtrado en formato CSV"
+              onClick={() => exportAuditCsv(auditItems)}
+            >
+              <SfIcon name="docText" size={14} />
+              <span>Exportar CSV</span>
+            </button>
+          </div>
         </div>
 
         {auditLoading ? (
@@ -729,6 +860,204 @@ export function AuditPage() {
               ? 'No se encontraron eventos de auditoría con los filtros actuales.'
               : 'Todavía no hay eventos de auditoría registrados.'}
           </EmptyState>
+        ) : viewMode === 'timeline' ? (
+          <div className="settings-clean-table-wrap audit-timeline-wrap" aria-label="Cronología de auditoría">
+            {timelineDays.map((day) => (
+              <section key={day.dayKey} className="audit-timeline-day" aria-label={`Eventos de ${day.label}`}>
+                <header className="audit-timeline-day-header">
+                  <h3 className="audit-timeline-day-title">{day.label}</h3>
+                  <span className="audit-timeline-day-count">
+                    {day.totalEvents} {day.totalEvents === 1 ? 'evento' : 'eventos'}
+                  </span>
+                </header>
+
+                <ol className="audit-timeline-list">
+                  {day.bursts.map((burst) => {
+                    const item = burst.lead
+                    const isGrouped = burst.items.length > 1
+                    const isExpanded = Boolean(expandedTimelineGroups[burst.groupId])
+                    const dateInfo = formatSpanishRelativeDate(item.createdAt)
+                    const parsed = parseAuditDetails(item.details)
+                    const resource = formatResourceSummary(item, parsed)
+                    const self = isCurrentUser(item)
+                    const displayName = resolveActorDisplayName(item)
+                    const initials = getUserInitials(displayName)
+                    const roleTier = getRoleTierClass(item.actorRole)
+                    const actionMeta = getActionBadgeMeta(item.action)
+                    const hasOrigin = Boolean(item.clientIp || item.locationLabel)
+
+                    return (
+                      <li key={burst.groupId} className="audit-timeline-entry">
+                        <span className={`logs-audit-action-icon audit-timeline-node ${actionMeta.tone}`} aria-hidden="true">
+                          <SfIcon name={actionMeta.icon} size={13} />
+                        </span>
+
+                        <div className="audit-timeline-body">
+                          <div
+                            className={`audit-timeline-card${isGrouped ? ' is-grouped' : ''}`}
+                            role={isGrouped ? undefined : 'button'}
+                            tabIndex={isGrouped ? undefined : 0}
+                            onClick={() => {
+                              if (isGrouped) {
+                                toggleTimelineGroup(burst.groupId)
+                              } else {
+                                setSelectedAuditId(item.id)
+                              }
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault()
+                                if (isGrouped) {
+                                  toggleTimelineGroup(burst.groupId)
+                                } else {
+                                  setSelectedAuditId(item.id)
+                                }
+                              }
+                            }}
+                          >
+                            <div className="audit-timeline-head">
+                              <div className="audit-timeline-title-group">
+                                <span className="logs-audit-action-label">{formatActionLabel(item.action)}</span>
+                                {isGrouped && (
+                                  <span className="audit-timeline-burst-pill" aria-label={`${burst.items.length} registros consecutivos`}>
+                                    ×{burst.items.length}
+                                  </span>
+                                )}
+                                <span className="logs-audit-module-pill">{formatModuleLabel(item.action)}</span>
+                              </div>
+                              <span className="audit-timeline-time" title={dateInfo.full}>
+                                {dateInfo.label}
+                              </span>
+                            </div>
+
+                            <div className="audit-timeline-meta">
+                              <div className="audit-timeline-actor">
+                                <span className={`logs-audit-avatar audit-timeline-avatar ${roleTier}`} aria-hidden="true">
+                                  {item.actorId && !brokenAvatars[item.actorId] ? (
+                                    <img
+                                      src={`/api/v1/auth/profile/avatar/${item.actorId}`}
+                                      alt=""
+                                      className="logs-audit-avatar-img"
+                                      loading="lazy"
+                                      onError={() => {
+                                        if (!item.actorId) return
+                                        setBrokenAvatars((prev) =>
+                                          prev[item.actorId!] ? prev : { ...prev, [item.actorId!]: true },
+                                        )
+                                      }}
+                                    />
+                                  ) : (
+                                    initials
+                                  )}
+                                </span>
+                                <strong className="audit-timeline-actor-name">
+                                  {displayName}
+                                  {self && <span className="logs-audit-self-tag"> (Tú)</span>}
+                                </strong>
+                                <span className={`logs-audit-role-chip ${roleTier}`}>
+                                  {formatRoleLabel(item.actorRole)}
+                                </span>
+                              </div>
+
+                              <div className="audit-timeline-resource" title={resource.technicalPath}>
+                                <span className="logs-audit-resource-main">{resource.primary}</span>
+                                {resource.secondary && (
+                                  <span className="logs-audit-details">{resource.secondary}</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="audit-timeline-foot">
+                              {hasOrigin ? (
+                                <div className="audit-timeline-origin">
+                                  {item.clientIp && (
+                                    <span className="logs-audit-ip" title={item.clientIp}>
+                                      {shortenIpAddress(item.clientIp)}
+                                    </span>
+                                  )}
+                                  {item.locationLabel && (
+                                    <span className="logs-audit-location">
+                                      <SfIcon name="pin" size={11} className="logs-audit-loc-icon" />
+                                      <span>{item.locationLabel}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="muted">Sin datos de origen</span>
+                              )}
+
+                              {isGrouped && (
+                                <button
+                                  type="button"
+                                  className="audit-timeline-expand-btn"
+                                  aria-expanded={isExpanded}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    toggleTimelineGroup(burst.groupId)
+                                  }}
+                                >
+                                  <span>
+                                    {isExpanded
+                                      ? 'Ocultar registros'
+                                      : `Ver ${burst.items.length} registros`}
+                                  </span>
+                                  <SfIcon
+                                    name="chevronLeft"
+                                    size={11}
+                                    className={`audit-timeline-expand-chevron${isExpanded ? ' is-expanded' : ''}`}
+                                  />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isGrouped && isExpanded && (
+                            <ul className="audit-timeline-sublist" aria-label="Registros individuales del grupo">
+                              {burst.items.map((subItem) => {
+                                const subDate = formatSpanishRelativeDate(subItem.createdAt)
+                                const subParsed = parseAuditDetails(subItem.details)
+                                const subResource = formatResourceSummary(subItem, subParsed)
+                                return (
+                                  <li key={subItem.id}>
+                                    <button
+                                      type="button"
+                                      className="audit-timeline-subitem"
+                                      onClick={() => setSelectedAuditId(subItem.id)}
+                                    >
+                                      <span className="audit-timeline-subtime" title={subDate.full}>
+                                        {formatExactClockTime(subItem.createdAt)}
+                                      </span>
+                                      <span className="audit-timeline-subresource">
+                                        {subResource.primary}
+                                        {subResource.secondary ? ` — ${subResource.secondary}` : ''}
+                                      </span>
+                                      <span className="audit-timeline-suborigin">
+                                        {subItem.clientIp && (
+                                          <span className="logs-audit-ip" title={subItem.clientIp}>
+                                            {shortenIpAddress(subItem.clientIp)}
+                                          </span>
+                                        )}
+                                        {subItem.locationLabel && (
+                                          <span className="logs-audit-location">
+                                            <SfIcon name="pin" size={11} className="logs-audit-loc-icon" />
+                                            <span>{subItem.locationLabel}</span>
+                                          </span>
+                                        )}
+                                      </span>
+                                    </button>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ol>
+              </section>
+            ))}
+          </div>
         ) : (
           <div className="settings-clean-table-wrap">
             <table className="crud-table settings-clean-table logs-audit-table" aria-label="Registro de auditoría">
@@ -738,7 +1067,7 @@ export function AuditPage() {
                   <th>Acción</th>
                   <th>Recurso</th>
                   <th>IP / Ubicación</th>
-                  <th>Fecha</th>
+                  <th>Tiempo</th>
                 </tr>
               </thead>
               <tbody>

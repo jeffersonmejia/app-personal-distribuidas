@@ -5,6 +5,7 @@ import type { SupervisedApplicationDetail } from '../../shared/api/contracts'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
 import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { FireTestPanel } from '../rules/FireTestPanel'
+import './lab.css'
 
 export function LabPage() {
   const { session } = useAuth()

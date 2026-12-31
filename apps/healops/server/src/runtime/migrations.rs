@@ -113,6 +113,21 @@ const MIGRATIONS: &[Migration] = &[
         script: "V20__metric_history_rollups.sql",
         sql: include_str!("../../migrations/V20__metric_history_rollups.sql"),
     },
+    Migration {
+        version: 21,
+        script: "V21__user_module_permissions.sql",
+        sql: include_str!("../../migrations/V21__user_module_permissions.sql"),
+    },
+    Migration {
+        version: 22,
+        script: "V22__role_module_permissions.sql",
+        sql: include_str!("../../migrations/V22__role_module_permissions.sql"),
+    },
+    Migration {
+        version: 23,
+        script: "V23__operator_default_without_settings.sql",
+        sql: include_str!("../../migrations/V23__operator_default_without_settings.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

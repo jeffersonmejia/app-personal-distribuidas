@@ -1,13 +1,55 @@
 /* oxlint-disable react/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, loadCsrfToken, login as apiLogin, logout as apiLogout, restoreSession } from '../../shared/api/client'
-import type { AccessTokenResponse } from '../../shared/api/contracts'
+import type { AccessTokenResponse, AppModuleKey, UserRole } from '../../shared/api/contracts'
+
+export const ALL_APP_MODULES: readonly AppModuleKey[] = [
+  'overview',
+  'topology',
+  'incidents',
+  'logs',
+  'lab',
+  'audit',
+  'management',
+  'model',
+  'settings',
+] as const
+
+export const DEFAULT_MODULES_BY_ROLE: Record<UserRole, readonly AppModuleKey[]> = {
+  DESARROLLADOR: [
+    'overview',
+    'topology',
+    'incidents',
+    'logs',
+    'lab',
+    'audit',
+    'management',
+    'model',
+    'settings',
+  ],
+  ADMIN: [
+    'overview',
+    'topology',
+    'incidents',
+    'logs',
+    'lab',
+    'audit',
+    'settings',
+  ],
+  OPERADOR: [
+    'overview',
+    'topology',
+    'incidents',
+    'logs',
+  ],
+}
 
 export interface AuthSession {
   accessToken: string
   userId: string
   username: string
-  role: 'ADMIN' | 'DESARROLLADOR' | 'OPERADOR'
+  role: UserRole
+  modulePermissions?: AppModuleKey[] | null
   expiresAtMs: number
 }
 
@@ -17,6 +59,36 @@ export function isAdminOrDev(role?: AuthSession['role'] | null): boolean {
 
 export function isDeveloper(role?: AuthSession['role'] | null): boolean {
   return role === 'DESARROLLADOR'
+}
+
+export function getEffectiveAllowedModules(
+  session: AuthSession | null,
+  viewAsRole?: AuthSession['role'] | null,
+): ReadonlySet<AppModuleKey> {
+  if (!session) return new Set()
+  if (viewAsRole) {
+    return new Set(DEFAULT_MODULES_BY_ROLE[viewAsRole])
+  }
+  if (Array.isArray(session.modulePermissions)) {
+    return new Set(session.modulePermissions)
+  }
+  return new Set(DEFAULT_MODULES_BY_ROLE[session.role])
+}
+
+export function canAccessModule(
+  session: AuthSession | null,
+  viewAsRole: AuthSession['role'] | null | undefined,
+  moduleKey: AppModuleKey,
+): boolean {
+  if (!session) return false
+  const effectiveRole = viewAsRole ?? session.role
+  if (moduleKey === 'model' && !isDeveloper(effectiveRole)) {
+    return false
+  }
+  if (moduleKey === 'management' && !isAdminOrDev(effectiveRole)) {
+    return false
+  }
+  return getEffectiveAllowedModules(session, viewAsRole).has(moduleKey)
 }
 
 const ROLE_LABELS_ES: Record<string, string> = {
@@ -48,6 +120,7 @@ interface AuthContextValue {
   restoreError: Error | null
   signIn: (username: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  refreshSession: () => Promise<void>
 }
 
 const SESSION_HINT_KEY = 'srap.hasSession'
@@ -103,6 +176,7 @@ function toSession(value: AccessTokenResponse): AuthSession {
     userId: value.userId,
     username: value.username,
     role: value.role,
+    modulePermissions: value.modulePermissions ?? null,
     expiresAtMs: Date.now() + value.expiresInSeconds * 1_000,
   }
 }
@@ -226,6 +300,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [csrfToken])
 
+  const refreshSession = useCallback(async () => {
+    const csrf = await loadCsrfToken()
+    const nextSession = toSession(await restoreSession(csrf))
+    setCsrfToken(csrf)
+    setSession(nextSession)
+  }, [])
+
   const actualRole = session?.role ?? null
   const activePreviewRole = actualRole === 'DESARROLLADOR' ? previewRoleState : null
   const effectiveSession = useMemo(() => {
@@ -246,8 +327,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       restoreError,
       signIn,
       signOut,
+      refreshSession,
     }),
-    [effectiveSession, actualRole, activePreviewRole, setPreviewRole, csrfToken, restoring, expectingSession, restoreError, signIn, signOut],
+    [effectiveSession, actualRole, activePreviewRole, setPreviewRole, csrfToken, restoring, expectingSession, restoreError, signIn, signOut, refreshSession],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

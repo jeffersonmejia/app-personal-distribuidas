@@ -1118,6 +1118,7 @@ async fn get_model_usage_timeseries(
         Some("6h") => "6h",
         Some("24h") => "24h",
         Some("7d") => "7d",
+        Some("30d") => "30d",
         _ => "1h",
     };
     let (total_secs, buckets): (i64, usize) = match window {
@@ -1125,6 +1126,7 @@ async fn get_model_usage_timeseries(
         "6h" => (6 * 3600, 24),
         "24h" => (24 * 3600, 24),
         "7d" => (7 * 24 * 3600, 28),
+        "30d" => (30 * 24 * 3600, 30),
         _ => (3600, 24),
     };
 

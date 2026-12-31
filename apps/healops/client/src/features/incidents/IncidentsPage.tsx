@@ -847,99 +847,103 @@ export function IncidentsPage() {
                 ) : (
                   <section className="incidents-stack" aria-label="Actividad y aprobaciones">
                     <div className="crud-toolbar settings-glass-toolbar incidents-toolbar">
-                      <span className="crud-search-wrap incidents-search-wrap">
-                        <SfIcon name="search" size={14} className="navbar-app-icon" />
-                        <input
-                          className="glass-input"
-                          type="search"
-                          aria-label="Buscar incidentes"
-                          placeholder="Buscar por ID, servicio o diagnóstico..."
-                          value={searchQuery}
-                          onChange={(event) => {
-                            setSearchQuery(event.target.value)
-                            pagination.resetPage()
-                          }}
-                        />
-                      </span>
+                      <div className="incidents-toolbar-left">
+                        <span className="crud-search-wrap incidents-search-wrap">
+                          <SfIcon name="search" size={14} className="navbar-app-icon" />
+                          <input
+                            className="glass-input"
+                            type="search"
+                            aria-label="Buscar incidentes"
+                            placeholder="Buscar por ID, servicio o diagnóstico..."
+                            value={searchQuery}
+                            onChange={(event) => {
+                              setSearchQuery(event.target.value)
+                              pagination.resetPage()
+                            }}
+                          />
+                        </span>
 
-                      <div
-                        className="incidents-segmented"
-                        role="tablist"
-                        aria-label="Filtrar por estado"
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={statusFilter === 'ALL'}
-                          className={`incidents-segment-btn${statusFilter === 'ALL' ? ' is-active' : ''}`}
-                          onClick={() => {
-                            setStatusFilter('ALL')
-                            pagination.resetPage()
-                          }}
+                        <FilterPopover
+                          activeCount={activePopoverFilterCount}
+                          onReset={resetPopoverFilters}
+                          ariaLabel="Filtros de incidentes"
                         >
-                          <span>Todos</span>
-                          <span className="incidents-segment-count">{statusCounts.all}</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={statusFilter === 'PENDING'}
-                          className={`incidents-segment-btn${statusFilter === 'PENDING' ? ' is-active' : ''}`}
-                          onClick={() => {
-                            setStatusFilter('PENDING')
-                            pagination.resetPage()
-                          }}
-                        >
-                          <span>Pendientes</span>
-                          <span className="incidents-segment-count">{statusCounts.pending}</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={statusFilter === 'RESOLVED'}
-                          className={`incidents-segment-btn${statusFilter === 'RESOLVED' ? ' is-active' : ''}`}
-                          onClick={() => {
-                            setStatusFilter('RESOLVED')
-                            pagination.resetPage()
-                          }}
-                        >
-                          <span>Resueltos</span>
-                          <span className="incidents-segment-count">{statusCounts.resolved}</span>
-                        </button>
+                          <div className="filter-popover-field">
+                            <label>Tipo</label>
+                            <IosSelect
+                              ariaLabel="Filtrar por tipo de incidente"
+                              fullWidth
+                              value={categoryFilter}
+                              options={categoryFilterOptions}
+                              onChange={(next) => {
+                                setCategoryFilter(next)
+                                pagination.resetPage()
+                              }}
+                            />
+                          </div>
+                          <div className="filter-popover-field">
+                            <label>Origen</label>
+                            <IosSelect
+                              ariaLabel="Filtrar por origen de detección"
+                              fullWidth
+                              value={originFilter}
+                              options={originFilterOptions}
+                              onChange={(next) => {
+                                setOriginFilter(next)
+                                pagination.resetPage()
+                              }}
+                            />
+                          </div>
+                        </FilterPopover>
                       </div>
 
-                      <FilterPopover
-                        activeCount={activePopoverFilterCount}
-                        onReset={resetPopoverFilters}
-                        ariaLabel="Filtros de incidentes"
-                      >
-                        <div className="filter-popover-field">
-                          <label>Tipo</label>
-                          <IosSelect
-                            ariaLabel="Filtrar por tipo de incidente"
-                            fullWidth
-                            value={categoryFilter}
-                            options={categoryFilterOptions}
-                            onChange={(next) => {
-                              setCategoryFilter(next)
+                      <div className="incidents-toolbar-actions">
+                        <div
+                          className="incidents-segmented"
+                          role="tablist"
+                          aria-label="Filtrar por estado"
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={statusFilter === 'ALL'}
+                            className={`incidents-segment-btn${statusFilter === 'ALL' ? ' is-active' : ''}`}
+                            onClick={() => {
+                              setStatusFilter('ALL')
                               pagination.resetPage()
                             }}
-                          />
-                        </div>
-                        <div className="filter-popover-field">
-                          <label>Origen</label>
-                          <IosSelect
-                            ariaLabel="Filtrar por origen de detección"
-                            fullWidth
-                            value={originFilter}
-                            options={originFilterOptions}
-                            onChange={(next) => {
-                              setOriginFilter(next)
+                          >
+                            <span>Todos</span>
+                            <span className="incidents-segment-count">{statusCounts.all}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={statusFilter === 'PENDING'}
+                            className={`incidents-segment-btn${statusFilter === 'PENDING' ? ' is-active' : ''}`}
+                            onClick={() => {
+                              setStatusFilter('PENDING')
                               pagination.resetPage()
                             }}
-                          />
+                          >
+                            <span>Pendientes</span>
+                            <span className="incidents-segment-count">{statusCounts.pending}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={statusFilter === 'RESOLVED'}
+                            className={`incidents-segment-btn${statusFilter === 'RESOLVED' ? ' is-active' : ''}`}
+                            onClick={() => {
+                              setStatusFilter('RESOLVED')
+                              pagination.resetPage()
+                            }}
+                          >
+                            <span>Resueltos</span>
+                            <span className="incidents-segment-count">{statusCounts.resolved}</span>
+                          </button>
                         </div>
-                      </FilterPopover>
+                      </div>
                     </div>
 
                     {pagedRows.length === 0 ? (

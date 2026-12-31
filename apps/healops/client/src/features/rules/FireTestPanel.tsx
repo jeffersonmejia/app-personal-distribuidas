@@ -791,9 +791,11 @@ export function FireTestPanel({
         </section>
 
         <aside className="training-cfg-card lab-panel-card lab-side-card" aria-label="Umbrales de éxito y resultado">
-          <div className="lab-panel-heading">
-            <h3>Umbrales de éxito</h3>
-            <p>Criterios k6 para determinar si la ejecución pasa o falla.</p>
+          <div className="lab-panel-header">
+            <div className="lab-panel-heading">
+              <h3>Umbrales de éxito</h3>
+              <p>Criterios k6 para determinar si la ejecución pasa o falla.</p>
+            </div>
           </div>
 
           <div className="lab-grid-2">
@@ -827,18 +829,18 @@ export function FireTestPanel({
           <div className="lab-side-divider" role="separator" />
 
           <div className="lab-last-run-block">
-            <div className="lab-verdict-row">
-              <strong>Última ejecución</strong>
-              {result && (
-                <span className={`status-traffic-pill service-node-pill ${result.thresholdsPassed === false ? 'tone-red' : 'tone-green'}`}>
-                  <i className="traffic-dot" aria-hidden="true" />
-                  <span>{result.thresholdsPassed === false ? 'Falló' : 'Pasó'}</span>
-                </span>
-              )}
-            </div>
+            <div className="lab-last-run-top">
+              <div className="lab-verdict-row">
+                <strong>Última ejecución</strong>
+                {result && (
+                  <span className={`status-traffic-pill service-node-pill ${result.thresholdsPassed === false ? 'tone-red' : 'tone-green'}`}>
+                    <i className="traffic-dot" aria-hidden="true" />
+                    <span>{result.thresholdsPassed === false ? 'Falló' : 'Pasó'}</span>
+                  </span>
+                )}
+              </div>
 
-            {result ? (
-              <>
+              {result ? (
                 <div className="lab-kpi-mini-grid">
                   <div>
                     <span>Rendimiento</span>
@@ -853,24 +855,41 @@ export function FireTestPanel({
                     <strong>{result.errors4xx + result.errors5xx + result.networkErrors}</strong>
                   </div>
                 </div>
+              ) : (
+                <p className="lab-last-run-empty">
+                  Aún no hay ejecuciones en esta sesión. Configura el escenario y pulsa Ejecutar para validar los umbrales.
+                </p>
+              )}
+            </div>
 
-                {result.thresholdResults && result.thresholdResults.length > 0 && (
-                  <ul className="lab-threshold-check-list">
-                    {result.thresholdResults.map((chk) => (
-                      <li key={chk.metric} className={chk.passed ? 'is-pass' : 'is-fail'}>
-                        <span className="lab-check-label">{chk.label}</span>
-                        <span className="lab-check-val">
-                          {chk.measured} {chk.unit} / ≤ {chk.threshold} {chk.unit}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
+            {result ? (
+              result.thresholdResults && result.thresholdResults.length > 0 ? (
+                <ul className="lab-threshold-check-list">
+                  {result.thresholdResults.map((chk) => (
+                    <li key={chk.metric} className={chk.passed ? 'is-pass' : 'is-fail'}>
+                      <span className="lab-check-label">{chk.label}</span>
+                      <span className="lab-check-val">
+                        {chk.measured} {chk.unit} / ≤ {chk.threshold} {chk.unit}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="lab-last-run-footer">
+                  <span>Servicio evaluado: <strong>{serviceLabel(result.serviceId)}</strong></span>
+                </div>
+              )
             ) : (
-              <p className="lab-scenario-caption">
-                Perfil actual: {effectiveVus} VUs · {duration} s{Number(rampUp) > 0 ? ` · rampa ${rampUp} s` : ''} · p95 ≤ {maxP95Ms || 500} ms · errores ≤ {maxErrorRatePct || 1} %.
-              </p>
+              <div className="lab-last-run-footer">
+                <span>Perfil actual</span>
+                <div className="lab-profile-pills">
+                  <span className="lab-profile-chip">{effectiveVus} VUs</span>
+                  <span className="lab-profile-chip">{duration} s</span>
+                  {Number(rampUp) > 0 && <span className="lab-profile-chip">rampa {rampUp} s</span>}
+                  <span className="lab-profile-chip">p95 ≤ {maxP95Ms || 500} ms</span>
+                  <span className="lab-profile-chip">errores ≤ {maxErrorRatePct || 1} %</span>
+                </div>
+              </div>
             )}
           </div>
         </aside>

@@ -594,6 +594,7 @@ mod tests {
             id: Uuid::new_v4(),
             username: "tester".to_owned(),
             role,
+            module_permissions: None,
         }
     }
 

@@ -5,22 +5,29 @@ import {
   ApiError,
   createManagedUser,
   listManagedUsers,
+  listRolePermissions,
   loadCsrfToken,
   setManagedUserActive,
   updateManagedUserRole,
+  updateRolePermissions,
 } from '../../shared/api/client'
-import type { ManagedUserItem, ManagedUserRole } from '../../shared/api/contracts'
+import type {
+  AppModuleKey,
+  ManagedUserItem,
+  ManagedUserRole,
+  RolePermissionsItem,
+} from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
 import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
 import { EmptyState, getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { SkeletonBlock } from '../../shared/ui/Skeleton'
-import { formatRoleLabel, isDeveloper, useAuth } from '../auth/AuthContext'
+import { DEFAULT_MODULES_BY_ROLE, formatRoleLabel, isDeveloper, useAuth } from '../auth/AuthContext'
 import { FeedbackAdminSection } from '../settings/FeedbackAdminSection'
 import './management.css'
 
-type ManagementTab = 'users' | 'feedback'
+type ManagementTab = 'users' | 'roles' | 'feedback'
 
 const ROLE_OPTIONS: ReadonlyArray<{ value: ManagedUserRole; label: string }> = [
   { value: 'DESARROLLADOR', label: formatRoleLabel('DESARROLLADOR') },
@@ -28,74 +35,130 @@ const ROLE_OPTIONS: ReadonlyArray<{ value: ManagedUserRole; label: string }> = [
   { value: 'OPERADOR', label: formatRoleLabel('OPERADOR') },
 ]
 
-const ALL_MODULES = [
-  'Resumen',
-  'Topología',
-  'Incidentes',
-  'Registros',
-  'Auditoría',
-  'Laboratorio',
-  'Modelo',
-  'Gestión',
-  'Ajustes',
-] as const
-
-type AppModuleName = (typeof ALL_MODULES)[number]
-
-interface RolePermissionDetail {
-  summary: string
-  countLabel: string
-  allowedModules: ReadonlySet<AppModuleName>
-  actions: ReadonlyArray<string>
+const ROLE_DESCRIPTIONS: Record<ManagedUserRole, string> = {
+  DESARROLLADOR: 'Control completo de la plataforma, usuarios, roles, modelo ML y configuración.',
+  ADMIN: 'Supervisión operativa, aprobaciones de recuperación, laboratorio, auditoría y ajustes.',
+  OPERADOR: 'Monitoreo continuo de servicios, topología, incidentes y registros.',
 }
 
-const ROLE_PERMISSIONS: Record<ManagedUserRole, RolePermissionDetail> = {
-  DESARROLLADOR: {
-    summary: 'Acceso total',
-    countLabel: '9 de 9 módulos',
-    allowedModules: new Set(ALL_MODULES),
-    actions: [
-      'Gestionar usuarios, roles y bandeja de feedback',
-      'Previsualizar la interfaz como Administrador u Operador',
-      'Configurar rendimiento del modelo ML y conexiones externas',
-      'Aprobar y ejecutar recuperaciones de incidentes',
-      'Configurar aplicaciones, reglas, API, Laboratorio y Auditoría',
-    ],
+interface ModuleCatalogEntry {
+  key: AppModuleKey
+  label: string
+  description: string
+}
+
+const MODULE_CATALOG: ReadonlyArray<ModuleCatalogEntry> = [
+  {
+    key: 'overview',
+    label: 'Resumen',
+    description: 'Métricas globales, estado del sistema y gráficas de telemetría',
   },
-  ADMIN: {
-    summary: '7 de 9 módulos',
-    countLabel: '7 de 9 módulos',
-    allowedModules: new Set([
-      'Resumen',
-      'Topología',
-      'Incidentes',
-      'Registros',
-      'Auditoría',
-      'Laboratorio',
-      'Ajustes',
-    ]),
-    actions: [
-      'Aprobar y ejecutar recuperaciones de incidentes',
-      'Configurar aplicaciones, reglas y claves API',
-      'Ejecutar pruebas de carga y caos en Laboratorio y consultar Auditoría',
-    ],
+  {
+    key: 'topology',
+    label: 'Topología',
+    description: 'Mapa de servicios, contenedores y pruebas de conectividad',
   },
-  OPERADOR: {
-    summary: '5 de 9 módulos',
-    countLabel: '5 de 9 módulos',
-    allowedModules: new Set([
-      'Resumen',
-      'Topología',
-      'Incidentes',
-      'Registros',
-      'Ajustes',
-    ]),
-    actions: [
-      'Monitorear Resumen, Topología, Incidentes y Registros',
-      'Consultar Ajustes en modo solo lectura',
-      'Enviar feedback y gestionar su propio perfil',
-    ],
+  {
+    key: 'incidents',
+    label: 'Incidentes',
+    description: 'Alertas activas, diagnóstico híbrido y flujo de recuperación',
   },
+  {
+    key: 'logs',
+    label: 'Registros',
+    description: 'Consulta en tiempo real de logs de servicios en Loki',
+  },
+  {
+    key: 'lab',
+    label: 'Laboratorio',
+    description: 'Pruebas de carga, caos controlado y evaluación de reglas',
+  },
+  {
+    key: 'audit',
+    label: 'Auditoría',
+    description: 'Historial de acciones administrativas y eventos de seguridad',
+  },
+  {
+    key: 'management',
+    label: 'Gestión',
+    description: 'Administración de usuarios, roles, permisos y feedback',
+  },
+  {
+    key: 'model',
+    label: 'Modelo',
+    description: 'Entrenamiento, métricas y decisiones del modelo ML',
+  },
+  {
+    key: 'settings',
+    label: 'Ajustes',
+    description: 'Aplicaciones supervisadas, reglas, umbrales y claves API',
+  },
+]
+
+function getRoleModuleLockReason(role: ManagedUserRole, key: AppModuleKey): string | null {
+  if (role === 'DESARROLLADOR') return 'Siempre activo'
+  if (key === 'model') return 'Solo Desarrollador'
+  if (key === 'management' && role === 'OPERADOR') return 'Restringido'
+  return null
+}
+
+const ROLE_ACTIONS: Record<ManagedUserRole, ReadonlyArray<string>> = {
+  DESARROLLADOR: [
+    'Gestionar usuarios, roles, permisos y bandeja de feedback',
+    'Previsualizar la interfaz como Administrador u Operador',
+    'Configurar rendimiento del modelo ML y conexiones externas',
+    'Aprobar y ejecutar recuperaciones de incidentes',
+    'Configurar aplicaciones, reglas, API, Laboratorio y Auditoría',
+  ],
+  ADMIN: [
+    'Aprobar y ejecutar recuperaciones de incidentes',
+    'Configurar aplicaciones, reglas y claves API',
+    'Ejecutar pruebas de carga y caos en Laboratorio y consultar Auditoría',
+  ],
+  OPERADOR: [
+    'Monitorear Resumen, Topología, Incidentes y Registros',
+    'Enviar feedback y gestionar su propio perfil',
+  ],
+}
+
+function getUserEffectiveModules(user: ManagedUserItem): Set<AppModuleKey> {
+  if (Array.isArray(user.modulePermissions)) {
+    return new Set(user.modulePermissions)
+  }
+  return new Set(DEFAULT_MODULES_BY_ROLE[user.role])
+}
+
+function areModuleSetsEqual(a: ReadonlySet<AppModuleKey>, b: readonly AppModuleKey[]): boolean {
+  return a.size === b.length && b.every((key) => a.has(key))
+}
+
+function isUserCustomRolePermissions(user: ManagedUserItem): boolean {
+  return (
+    Array.isArray(user.modulePermissions)
+    && !areModuleSetsEqual(new Set(user.modulePermissions), DEFAULT_MODULES_BY_ROLE[user.role])
+  )
+}
+
+function formatPermissionsSummary(count: number): string {
+  if (count === MODULE_CATALOG.length) return 'Acceso total'
+  return `${count} de ${MODULE_CATALOG.length} módulos`
+}
+
+function formatUserCountLabel(count: number): string {
+  if (count === 0) return 'Sin usuarios'
+  if (count === 1) return '1 usuario'
+  return `${count} usuarios`
+}
+
+function parseTabParam(raw: string | null): ManagementTab {
+  if (raw === 'roles') return 'roles'
+  if (raw === 'feedback') return 'feedback'
+  return 'users'
+}
+
+function parseRoleParam(raw: string | null): ManagedUserRole {
+  if (raw === 'DESARROLLADOR' || raw === 'ADMIN' || raw === 'OPERADOR') return raw
+  return 'ADMIN'
 }
 
 function formatUserMutationError(error: unknown): string {
@@ -107,6 +170,12 @@ function formatUserMutationError(error: unknown): string {
         return 'Debe permanecer al menos un Administrador o Desarrollador activo en el sistema.'
       case 'CANNOT_DEACTIVATE_SELF':
         return 'No puedes desactivar tu propia cuenta.'
+      case 'CANNOT_REMOVE_OWN_MANAGEMENT':
+        return 'No puedes quitar el módulo de Gestión de tu propia cuenta.'
+      case 'CANNOT_MODIFY_DEVELOPER_ROLE':
+        return 'El rol Desarrollador conserva acceso total para administrar la plataforma.'
+      case 'INVALID_MODULE_PERMISSIONS':
+        return 'Uno o más módulos seleccionados no son válidos.'
       case 'USERNAME_ALREADY_EXISTS':
         return 'Ya existe un usuario con ese nombre.'
       case 'INVALID_REQUEST':
@@ -119,18 +188,26 @@ function formatUserMutationError(error: unknown): string {
 }
 
 export function ManagementPage() {
-  const { session, csrfToken } = useAuth()
+  const { session, csrfToken, refreshSession } = useAuth()
   const isDev = isDeveloper(session?.role)
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const activeTab: ManagementTab = searchParams.get('tab') === 'feedback' ? 'feedback' : 'users'
+  const activeTab: ManagementTab = parseTabParam(searchParams.get('tab'))
+  const [selectedRole, setSelectedRole] = useState<ManagedUserRole>(() => parseRoleParam(searchParams.get('role')))
 
-  const selectTab = (tab: ManagementTab) => {
+  const selectTab = (tab: ManagementTab, roleOverride?: ManagedUserRole) => {
     const next = new URLSearchParams(searchParams)
     if (tab === 'users') {
       next.delete('tab')
+      next.delete('role')
     } else {
       next.set('tab', tab)
+      if (tab === 'roles' && roleOverride) {
+        setSelectedRole(roleOverride)
+        next.set('role', roleOverride)
+      } else if (tab !== 'roles') {
+        next.delete('role')
+      }
     }
     setSearchParams(next, { replace: true })
   }
@@ -145,12 +222,20 @@ export function ManagementPage() {
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState<'ALL' | ManagedUserRole>('ALL')
 
+  // --- Roles state ---
+  const [roleItems, setRoleItems] = useState<RolePermissionsItem[]>([])
+  const [rolesLoading, setRolesLoading] = useState(true)
+  const [rolesLoadError, setRolesLoadError] = useState<unknown>(null)
+  const [draftRoleModules, setDraftRoleModules] = useState<Set<AppModuleKey>>(() => new Set())
+  const [savingRole, setSavingRole] = useState(false)
+  const [roleFeedback, setRoleFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+
   // Row actions menu popover
   const [openMenuUserId, setOpenMenuUserId] = useState<string | null>(null)
   const [menuPosition, setMenuPosition] = useState<{ top: number; right: number; openAbove: boolean } | null>(null)
   const menuPopoverRef = useRef<HTMLDivElement>(null)
 
-  // Role permissions detail popover
+  // Role permissions detail popover (read-only)
   const [openPermsUserId, setOpenPermsUserId] = useState<string | null>(null)
   const [permsPosition, setPermsPosition] = useState<{ top: number; left: number; openAbove: boolean } | null>(null)
   const permsPopoverRef = useRef<HTMLDivElement>(null)
@@ -180,10 +265,42 @@ export function ManagementPage() {
     }
   }, [session, isDev])
 
+  const fetchRolePermissions = useCallback(async () => {
+    if (!session || !isDev) return
+    setRolesLoading(true)
+    try {
+      const response = await listRolePermissions(session.accessToken)
+      setRoleItems(response.items)
+      setRolesLoadError(null)
+    } catch (error) {
+      setRolesLoadError(error)
+    } finally {
+      setRolesLoading(false)
+    }
+  }, [session, isDev])
+
   useEffect(() => {
     if (activeTab !== 'users') return
     void fetchUsers()
   }, [activeTab, fetchUsers])
+
+  useEffect(() => {
+    if (activeTab !== 'roles') return
+    void fetchRolePermissions()
+  }, [activeTab, fetchRolePermissions])
+
+  const selectedRoleItem = useMemo(
+    () => roleItems.find((item) => item.role === selectedRole) ?? null,
+    [roleItems, selectedRole],
+  )
+
+  useEffect(() => {
+    if (selectedRoleItem) {
+      setDraftRoleModules(new Set(selectedRoleItem.modulePermissions))
+    } else {
+      setDraftRoleModules(new Set(DEFAULT_MODULES_BY_ROLE[selectedRole]))
+    }
+  }, [selectedRole, selectedRoleItem])
 
   const closeRowMenu = useCallback(() => {
     setOpenMenuUserId(null)
@@ -252,6 +369,106 @@ export function ManagementPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [createOpen, creating])
 
+  const openRoleInRolesTab = (role: ManagedUserRole) => {
+    closePermsPopover()
+    closeRowMenu()
+    setRoleFeedback(null)
+    selectTab('roles', role)
+  }
+
+  const handleSelectRole = (role: ManagedUserRole) => {
+    setSelectedRole(role)
+    setRoleFeedback(null)
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', 'roles')
+    next.set('role', role)
+    setSearchParams(next, { replace: true })
+  }
+
+  const toggleDraftRoleModule = (moduleKey: AppModuleKey) => {
+    if (selectedRole === 'DESARROLLADOR' || savingRole) return
+    if (getRoleModuleLockReason(selectedRole, moduleKey)) return
+    setRoleFeedback(null)
+    setDraftRoleModules((current) => {
+      const next = new Set(current)
+      if (next.has(moduleKey)) {
+        next.delete(moduleKey)
+      } else {
+        next.add(moduleKey)
+      }
+      return next
+    })
+  }
+
+  const syncRoleUpdate = async (updated: RolePermissionsItem, successMessage: string) => {
+    setRoleItems((current) => {
+      const exists = current.some((item) => item.role === updated.role)
+      if (!exists) return [...current, updated]
+      return current.map((item) => (item.role === updated.role ? updated : item))
+    })
+    setUsers((current) =>
+      current.map((user) =>
+        user.role === updated.role
+          ? { ...user, modulePermissions: updated.modulePermissions }
+          : user,
+      ),
+    )
+    setDraftRoleModules(new Set(updated.modulePermissions))
+    setRoleFeedback({ kind: 'success', text: successMessage })
+    await refreshSession().catch(() => {
+      // Non-fatal; next refresh cycle will sync
+    })
+  }
+
+  const handleSaveRolePermissions = async () => {
+    if (!session || !isDev || selectedRole === 'DESARROLLADOR') return
+    setSavingRole(true)
+    setRoleFeedback(null)
+    try {
+      const csrf = await resolveCsrf()
+      const orderedModules = MODULE_CATALOG
+        .map((item) => item.key)
+        .filter((key) => draftRoleModules.has(key))
+      const updated = await updateRolePermissions(
+        session.accessToken,
+        csrf,
+        selectedRole,
+        orderedModules,
+      )
+      await syncRoleUpdate(
+        updated,
+        `Permisos de ${formatRoleLabel(updated.role)} guardados (${formatPermissionsSummary(updated.modulePermissions.length)}).`,
+      )
+    } catch (error) {
+      setRoleFeedback({ kind: 'error', text: formatUserMutationError(error) })
+    } finally {
+      setSavingRole(false)
+    }
+  }
+
+  const handleResetRoleDefaults = async () => {
+    if (!session || !isDev || selectedRole === 'DESARROLLADOR') return
+    setSavingRole(true)
+    setRoleFeedback(null)
+    try {
+      const csrf = await resolveCsrf()
+      const updated = await updateRolePermissions(
+        session.accessToken,
+        csrf,
+        selectedRole,
+        null,
+      )
+      await syncRoleUpdate(
+        updated,
+        `Permisos de ${formatRoleLabel(updated.role)} restablecidos a los predeterminados.`,
+      )
+    } catch (error) {
+      setRoleFeedback({ kind: 'error', text: formatUserMutationError(error) })
+    } finally {
+      setSavingRole(false)
+    }
+  }
+
   const toggleRowMenu = (userId: string, trigger: HTMLButtonElement) => {
     closePermsPopover()
     if (openMenuUserId === userId) {
@@ -260,7 +477,7 @@ export function ManagementPage() {
     }
     const rect = trigger.getBoundingClientRect()
     const spaceBelow = window.innerHeight - rect.bottom
-    const openAbove = spaceBelow < 230 && rect.top > 230
+    const openAbove = spaceBelow < 190 && rect.top > 190
     setOpenMenuUserId(userId)
     setMenuPosition({
       top: openAbove ? rect.top - 6 : rect.bottom + 6,
@@ -405,6 +622,15 @@ export function ManagementPage() {
     ? pagedUsers.find((item) => item.id === openPermsUserId) ?? null
     : null
 
+  const persistedSelectedModules = selectedRoleItem?.modulePermissions ?? DEFAULT_MODULES_BY_ROLE[selectedRole]
+  const hasUnsavedRoleChanges = selectedRole !== 'DESARROLLADOR'
+    && !areModuleSetsEqual(draftRoleModules, persistedSelectedModules)
+  const selectedRoleDiffersFromDefault = selectedRole !== 'DESARROLLADOR'
+    && (
+      !areModuleSetsEqual(draftRoleModules, DEFAULT_MODULES_BY_ROLE[selectedRole])
+      || Boolean(selectedRoleItem?.isCustomized)
+    )
+
   return (
     <div className="page-stack page-top-rhythm management-page">
       <h2 className="sr-only">Gestión</h2>
@@ -419,6 +645,15 @@ export function ManagementPage() {
             onClick={() => selectTab('users')}
           >
             Usuarios
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'roles'}
+            className={`ios-segment${activeTab === 'roles' ? ' is-active' : ''}`}
+            onClick={() => selectTab('roles')}
+          >
+            Roles
           </button>
           <button
             type="button"
@@ -440,12 +675,180 @@ export function ManagementPage() {
             + Nuevo usuario
           </button>
         )}
+
+        {activeTab === 'roles' && (
+          <div
+            className="ios-segmented-control management-role-switcher"
+            role="tablist"
+            aria-label="Seleccionar rol"
+          >
+            {ROLE_OPTIONS.map((option) => {
+              const isSelected = selectedRole === option.value
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className={`ios-segment${isSelected ? ' is-active' : ''}`}
+                  onClick={() => handleSelectRole(option.value)}
+                >
+                  {option.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {activeTab === 'feedback' ? (
         <div className="section-fade-in">
           <FeedbackAdminSection isDeveloper={isDev} />
         </div>
+      ) : activeTab === 'roles' ? (
+        <section className="page-stack section-fade-in" aria-label="Permisos por rol">
+          {roleFeedback && (
+            <p
+              className={roleFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}
+              role={roleFeedback.kind === 'error' ? 'alert' : 'status'}
+            >
+              {roleFeedback.text}
+            </p>
+          )}
+
+          {rolesLoading && roleItems.length === 0 ? (
+            <div className="management-roles-layout" role="status" aria-busy="true">
+              <span className="sr-only">Cargando permisos por rol</span>
+              <div className="management-roles-detail management-matte-card" aria-hidden="true">
+                <div className="management-role-skeleton-header">
+                  <SkeletonBlock width="10rem" height="1.15rem" radius="999px" />
+                  <SkeletonBlock width="18rem" height="0.82rem" radius="999px" />
+                </div>
+                <div className="management-role-skeleton-rows">
+                  {Array.from({ length: 6 }).map((_, index) => (
+                    <div key={index} className="management-role-skeleton-row">
+                      <SkeletonBlock width="58%" height="0.9rem" radius="999px" />
+                      <SkeletonBlock width="44px" height="26px" radius="9999px" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : rolesLoadError ? (
+            <GlassErrorCard
+              {...describeError(rolesLoadError)}
+              onAction={() => void fetchRolePermissions()}
+            />
+          ) : (
+            <div className="management-roles-layout">
+              <div className="management-roles-detail management-matte-card">
+                <header className="management-roles-detail-header">
+                  <div className="management-roles-detail-heading">
+                    <div className="management-roles-detail-title-row">
+                      <h3>{formatRoleLabel(selectedRole)}</h3>
+                      <span className="management-roles-users-pill">
+                        {formatUserCountLabel(selectedRoleItem?.userCount ?? 0)}
+                      </span>
+                    </div>
+                    <p className="management-roles-detail-desc">{ROLE_DESCRIPTIONS[selectedRole]}</p>
+                  </div>
+                  <div className="management-roles-detail-badges">
+                    <span className="management-perms-badge">
+                      {formatPermissionsSummary(
+                        selectedRole === 'DESARROLLADOR'
+                          ? MODULE_CATALOG.length
+                          : MODULE_CATALOG.filter(
+                            (mod) => !getRoleModuleLockReason(selectedRole, mod.key) && draftRoleModules.has(mod.key),
+                          ).length,
+                      )}
+                    </span>
+                    {selectedRole !== 'DESARROLLADOR' && selectedRoleItem?.isCustomized && (
+                      <span className="management-perms-custom-pill">Personalizado</span>
+                    )}
+                  </div>
+                </header>
+
+                {selectedRole === 'DESARROLLADOR' && (
+                  <div className="management-roles-dev-note" role="note">
+                    <SfIcon name="lock" size={14} />
+                    <span>El rol Desarrollador conserva acceso total para administrar la plataforma</span>
+                  </div>
+                )}
+
+                <div className="management-roles-modules-body">
+                  <ul className="management-perms-list" aria-label={`Módulos para ${formatRoleLabel(selectedRole)}`}>
+                    {MODULE_CATALOG.map((mod) => {
+                      const isDevRole = selectedRole === 'DESARROLLADOR'
+                      const lockReason = getRoleModuleLockReason(selectedRole, mod.key)
+                      const isLocked = !isDevRole && lockReason !== null
+                      const checked = isDevRole ? true : (!isLocked && draftRoleModules.has(mod.key))
+                      return (
+                        <li
+                          key={mod.key}
+                          className={`management-perms-row${checked ? ' is-enabled' : ''}${isLocked ? ' is-locked' : ''}`}
+                        >
+                          <div className="management-perms-row-copy">
+                            <span className="management-perms-row-title-wrap">
+                              <span className="management-perms-row-title">{mod.label}</span>
+                              {isLocked && (
+                                <span className="management-perms-lock-pill">
+                                  <SfIcon name="lock" size={10} />
+                                  <span>{lockReason}</span>
+                                </span>
+                              )}
+                            </span>
+                            <span className="management-perms-row-desc">{mod.description}</span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={checked}
+                            aria-label={`${mod.label} para ${formatRoleLabel(selectedRole)}: ${checked ? 'activado' : 'desactivado'}`}
+                            className={`ios-switch ios-user-switch${checked ? ' is-checked' : ''}`}
+                            disabled={isDevRole || isLocked || savingRole}
+                            title={
+                              isDevRole
+                                ? 'El rol Desarrollador conserva acceso total'
+                                : isLocked
+                                  ? `${mod.label}: ${lockReason}`
+                                  : checked
+                                    ? `Desactivar ${mod.label}`
+                                    : `Activar ${mod.label}`
+                            }
+                            onClick={() => toggleDraftRoleModule(mod.key)}
+                          >
+                            <span className="ios-switch-thumb" aria-hidden="true" />
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+
+                {selectedRole !== 'DESARROLLADOR' && (
+                  <footer className="management-roles-detail-footer">
+                    <button
+                      type="button"
+                      className="management-perms-reset-btn"
+                      disabled={savingRole || !selectedRoleDiffersFromDefault}
+                      onClick={() => void handleResetRoleDefaults()}
+                    >
+                      Restablecer predeterminados
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-primary management-sheet-submit"
+                      disabled={savingRole || !hasUnsavedRoleChanges}
+                      onClick={() => void handleSaveRolePermissions()}
+                    >
+                      {savingRole ? 'Guardando…' : 'Guardar cambios'}
+                    </button>
+                  </footer>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
       ) : (
         <section className="page-stack section-fade-in" aria-label="Gestión de usuarios">
           {feedback && (
@@ -534,7 +937,10 @@ export function ManagementPage() {
                       const permsOpen = openPermsUserId === user.id
                       const isBusy = mutatingUserId === user.id
                       const primaryName = user.displayName?.trim() || user.username
-                      const perms = ROLE_PERMISSIONS[user.role]
+                      const effectiveModules = getUserEffectiveModules(user)
+                      const customRolePerms = isUserCustomRolePermissions(user)
+                      const summaryLabel = formatPermissionsSummary(effectiveModules.size)
+                      const countLabel = `${effectiveModules.size} de ${MODULE_CATALOG.length} módulos`
                       return (
                         <tr key={user.id} className={!user.active ? 'is-inactive-row' : undefined}>
                           <td>
@@ -554,16 +960,19 @@ export function ManagementPage() {
                           <td>
                             <button
                               type="button"
-                              className={`management-perms-trigger${permsOpen ? ' is-open' : ''}`}
+                              className={`management-perms-trigger${permsOpen ? ' is-open' : ''}${customRolePerms ? ' is-custom' : ''}`}
                               aria-haspopup="dialog"
                               aria-expanded={permsOpen}
-                              aria-label={`Ver permisos de ${formatRoleLabel(user.role)} (${perms.countLabel})`}
+                              aria-label={`Ver permisos del rol de ${primaryName} (${countLabel})`}
                               onClick={(event) => {
                                 event.stopPropagation()
                                 togglePermsPopover(user.id, event.currentTarget)
                               }}
                             >
-                              <span>{perms.summary}</span>
+                              <span>{summaryLabel}</span>
+                              {customRolePerms && (
+                                <span className="management-perms-custom-pill">Personalizado</span>
+                              )}
                               <SfIcon name="chevronUpDown" size={11} className="management-perms-chevron" />
                             </button>
                           </td>
@@ -657,13 +1066,16 @@ export function ManagementPage() {
 
               {activePermsUser && permsPosition && createPortal(
                 (() => {
-                  const detail = ROLE_PERMISSIONS[activePermsUser.role]
+                  const effectiveModules = getUserEffectiveModules(activePermsUser)
+                  const customRolePerms = isUserCustomRolePermissions(activePermsUser)
+                  const countLabel = `${effectiveModules.size} de ${MODULE_CATALOG.length} módulos`
+                  const actions = ROLE_ACTIONS[activePermsUser.role]
                   return (
                     <div
                       ref={permsPopoverRef}
                       className={`management-perms-popover${permsPosition.openAbove ? ' is-above' : ''}`}
                       role="dialog"
-                      aria-label={`Permisos del rol ${formatRoleLabel(activePermsUser.role)}`}
+                      aria-label={`Permisos del rol de ${activePermsUser.username}`}
                       style={{
                         top: `${permsPosition.top}px`,
                         left: `${permsPosition.left}px`,
@@ -671,24 +1083,29 @@ export function ManagementPage() {
                       onClick={(event) => event.stopPropagation()}
                     >
                       <div className="management-perms-header">
-                        <strong>{formatRoleLabel(activePermsUser.role)}</strong>
-                        <span className="management-perms-badge">{detail.countLabel}</span>
+                        <div className="management-perms-header-title">
+                          <strong>{formatRoleLabel(activePermsUser.role)}</strong>
+                          {customRolePerms && (
+                            <span className="management-perms-custom-pill">Personalizado</span>
+                          )}
+                        </div>
+                        <span className="management-perms-badge">{countLabel}</span>
                       </div>
 
                       <div className="management-perms-section">
-                        <span className="management-perms-section-title">Módulos</span>
+                        <span className="management-perms-section-title">Módulos del rol</span>
                         <ul className="management-perms-modules">
-                          {ALL_MODULES.map((moduleName) => {
-                            const allowed = detail.allowedModules.has(moduleName)
+                          {MODULE_CATALOG.map((mod) => {
+                            const allowed = effectiveModules.has(mod.key)
                             return (
                               <li
-                                key={moduleName}
+                                key={mod.key}
                                 className={`management-perms-module${allowed ? ' is-allowed' : ' is-restricted'}`}
                               >
                                 <span className="management-perms-module-icon" aria-hidden="true">
                                   <SfIcon name={allowed ? 'checkmark' : 'lock'} size={allowed ? 11 : 10} />
                                 </span>
-                                <span>{moduleName}</span>
+                                <span>{mod.label}</span>
                               </li>
                             )
                           })}
@@ -696,12 +1113,23 @@ export function ManagementPage() {
                       </div>
 
                       <div className="management-perms-section">
-                        <span className="management-perms-section-title">Acciones permitidas</span>
+                        <span className="management-perms-section-title">Acciones del rol</span>
                         <ul className="management-perms-actions">
-                          {detail.actions.map((action) => (
+                          {actions.map((action) => (
                             <li key={action}>{action}</li>
                           ))}
                         </ul>
+                      </div>
+
+                      <div className="management-perms-popover-footer">
+                        <button
+                          type="button"
+                          className="management-perms-edit-link"
+                          onClick={() => openRoleInRolesTab(activePermsUser.role)}
+                        >
+                          <SfIcon name="sliders" size={13} />
+                          <span>Configurar en Roles</span>
+                        </button>
                       </div>
                     </div>
                   )
