@@ -42,6 +42,23 @@ html[data-color-scheme='dark'] .management-self-tag {
   color: var(--md-sys-color-on-surface-variant);
 }
 
+.management-users-table-wrap {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 1.35rem;
+}
+
+.management-users-table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+.management-users-table thead th {
+  border-radius: 0;
+}
+
 .management-users-table tbody tr.is-inactive-row td {
   opacity: 0.68;
 }

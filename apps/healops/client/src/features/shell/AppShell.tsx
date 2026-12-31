@@ -530,6 +530,30 @@ export function AppShell() {
   const frameRef = useRef<HTMLDivElement>(null)
 
   const triggerIslandBump = useCallback(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return
+    }
+    const el = islandRef.current
+    if (el && typeof el.animate === 'function') {
+      el.getAnimations().forEach((anim) => {
+        if (anim.id === 'island-elastic-bump') anim.cancel()
+      })
+      el.animate(
+        [
+          { transform: 'translateX(-50%) scale(1, 1)', offset: 0 },
+          { transform: 'translateX(-50%) scale(1.08, 0.92)', offset: 0.28 },
+          { transform: 'translateX(-50%) scale(0.975, 1.03)', offset: 0.62 },
+          { transform: 'translateX(-50%) scale(1.015, 0.99)', offset: 0.84 },
+          { transform: 'translateX(-50%) scale(1, 1)', offset: 1 },
+        ],
+        {
+          id: 'island-elastic-bump',
+          duration: 420,
+          easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+        },
+      )
+      return
+    }
     if (bumpTimerRef.current !== null) {
       window.clearTimeout(bumpTimerRef.current)
       bumpTimerRef.current = null
@@ -545,7 +569,7 @@ export function AppShell() {
       bumpTimerRef.current = window.setTimeout(() => {
         setIsIslandBumping(false)
         bumpTimerRef.current = null
-      }, 360)
+      }, 390)
     })
   }, [])
 
@@ -604,6 +628,62 @@ export function AppShell() {
       triggerIslandBump()
     }
   }, [appStatus, backendLinkState, triggerIslandBump])
+
+  useEffect(() => {
+    let wasAway = false
+    let lastWakeBounceAt = 0
+    let wakeRaf1: number | null = null
+    let wakeRaf2: number | null = null
+
+    const clearPending = () => {
+      if (wakeRaf1 !== null) {
+        window.cancelAnimationFrame(wakeRaf1)
+        wakeRaf1 = null
+      }
+      if (wakeRaf2 !== null) {
+        window.cancelAnimationFrame(wakeRaf2)
+        wakeRaf2 = null
+      }
+    }
+
+    const markAway = () => {
+      wasAway = true
+    }
+
+    const scheduleWakeBounce = () => {
+      if (!wasAway || document.visibilityState !== 'visible') return
+      wasAway = false
+      const now = Date.now()
+      if (now - lastWakeBounceAt < 250) return
+      lastWakeBounceAt = now
+      clearPending()
+      wakeRaf1 = window.requestAnimationFrame(() => {
+        wakeRaf1 = null
+        wakeRaf2 = window.requestAnimationFrame(() => {
+          wakeRaf2 = null
+          triggerIslandBump()
+        })
+      })
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        markAway()
+      } else if (document.visibilityState === 'visible') {
+        scheduleWakeBounce()
+      }
+    }
+
+    window.addEventListener('blur', markAway)
+    window.addEventListener('focus', scheduleWakeBounce)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      clearPending()
+      window.removeEventListener('blur', markAway)
+      window.removeEventListener('focus', scheduleWakeBounce)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [triggerIslandBump])
 
   useEffect(() => {
     const onLiveActivity = (event: Event) => {
@@ -1482,9 +1562,9 @@ export function AppShell() {
                   {groupIndex > 0 && (
                     <div className="aside-section-divider" role="separator" />
                   )}
-                  {!sidebarCollapsed && (
-                    <span className="aside-section-label">{group.label}</span>
-                  )}
+                  <span className="aside-section-label" aria-hidden={sidebarCollapsed}>
+                    {group.label}
+                  </span>
                   {items.map((item) => (
                     <NavLink
                       key={item.to}
