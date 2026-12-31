@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::features::applications::infrastructure::postgres::PostgresApplicationsRepository;
-use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
+use crate::features::auth::domain::AuthenticatedUser;
 use crate::features::incidents::domain::{IncidentStatus, IncidentStatusEvent};
 use crate::features::intelligence::onnx_diagnosis::{OnnxPrediction, OnnxTreeEnsembleModel};
 use crate::features::observability::application::ports::TelemetrySnapshotSource;
@@ -1836,7 +1836,7 @@ async fn approve_onnx_decision(
     AxumPath(decision_id): AxumPath<String>,
     payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -1912,7 +1912,7 @@ async fn reject_onnx_decision(
     AxumPath(decision_id): AxumPath<String>,
     payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -1960,7 +1960,7 @@ async fn get_training_state(
         sync_from_google_drive_if_configured(&bg_state).await;
     });
     let guard = state.inner.read();
-    let is_admin = actor.role == AioPsRole::Admin;
+    let is_admin = actor.role.is_admin_or_dev();
     let response = TrainingStateResponse {
         sync_token: if is_admin {
             Some(guard.sync_token.clone())
@@ -1992,7 +1992,7 @@ async fn update_retraining_schedule(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(body): Json<UpdateRetrainingScheduleRequest>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -2094,7 +2094,7 @@ async fn run_colab_doctor_cmd() -> ColabWslStatusResponse {
 }
 
 async fn get_colab_wsl_status(Extension(actor): Extension<AuthenticatedUser>) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -2116,7 +2116,7 @@ async fn setup_colab_wsl_tools(
     Extension(actor): Extension<AuthenticatedUser>,
     axum::extract::Query(query): axum::extract::Query<SetupColabQuery>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -2191,7 +2191,7 @@ fi"#
 async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -2271,7 +2271,7 @@ async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) ->
 }
 
 async fn revoke_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -3052,7 +3052,7 @@ async fn run_colab_wsl_training(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -3540,7 +3540,7 @@ async fn update_training_integrations(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<UpdateTrainingIntegrationsRequest>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -3693,7 +3693,7 @@ async fn test_drive_connection(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -3917,7 +3917,7 @@ async fn rotate_sync_token(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -4371,7 +4371,7 @@ async fn upload_artifacts_from_ui(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<ArtifactUploadRequest>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {

@@ -3,7 +3,7 @@ use std::{
     fs,
     path::PathBuf,
     process::Command,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -14,12 +14,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::features::{
-    auth::domain::{AioPsRole, AuthenticatedUser},
+    auth::domain::AuthenticatedUser,
     observability::{
         application::ports::{TelemetryReadError, TelemetrySnapshotSource},
         domain::{
@@ -33,11 +34,16 @@ use crate::features::{
 struct ObservabilityState {
     source: Arc<dyn TelemetrySnapshotSource>,
     pool: Option<Pool>,
+    warmup_started_at: Arc<Mutex<HashMap<Uuid, DateTime<Utc>>>>,
 }
 
 /// Builds the existing AIOps observability endpoints from a telemetry port.
 pub fn router(source: Arc<dyn TelemetrySnapshotSource>) -> Router {
-    build_router(ObservabilityState { source, pool: None })
+    build_router(ObservabilityState {
+        source,
+        pool: None,
+        warmup_started_at: Arc::new(Mutex::new(HashMap::new())),
+    })
 }
 
 /// Builds the observability endpoints backed by PostgreSQL for 24h recovery tracking.
@@ -45,6 +51,7 @@ pub fn router_with_pool(source: Arc<dyn TelemetrySnapshotSource>, pool: Pool) ->
     build_router(ObservabilityState {
         source,
         pool: Some(pool),
+        warmup_started_at: Arc::new(Mutex::new(HashMap::new())),
     })
 }
 
@@ -91,20 +98,134 @@ async fn count_recoveries_24h(pool: &Pool) -> Option<u32> {
     u32::try_from(total.max(0)).ok()
 }
 
+const DEFAULT_WARMUP_BASELINE_SECONDS: f64 = 45.0;
+
+async fn resolve_active_application_id(pool: &Pool) -> Option<Uuid> {
+    let client = pool.get().await.ok()?;
+    let row = client
+        .query_opt(
+            "SELECT id FROM aiops.supervised_applications
+             WHERE enabled = TRUE
+             ORDER BY updated_at DESC
+             LIMIT 1",
+            &[],
+        )
+        .await
+        .ok()??;
+    Some(row.get(0))
+}
+
+async fn track_and_estimate_warmup(
+    pool: &Pool,
+    tracker: &Mutex<HashMap<Uuid, DateTime<Utc>>>,
+    is_warming_up: bool,
+) -> Option<WarmupEstimateResponse> {
+    let app_id = resolve_active_application_id(pool).await?;
+    let now = Utc::now();
+
+    if !is_warming_up {
+        let finished_started_at = {
+            let mut guard = tracker.lock().ok()?;
+            guard.remove(&app_id)
+        };
+        if let Some(started_at) = finished_started_at {
+            let duration_seconds = (now - started_at).num_milliseconds().max(0) as f64 / 1000.0;
+            if (1.0..=3600.0).contains(&duration_seconds)
+                && let Ok(client) = pool.get().await
+            {
+                let id = Uuid::new_v4();
+                let _ = client
+                    .execute(
+                        "INSERT INTO aiops.application_warmup_history (
+                            id, application_id, started_at, ready_at, duration_seconds
+                        ) VALUES ($1, $2, $3, $4, $5)",
+                        &[&id, &app_id, &started_at, &now, &duration_seconds],
+                    )
+                    .await;
+            }
+        }
+        return None;
+    }
+
+    let started_at = {
+        let mut guard = tracker.lock().ok()?;
+        *guard.entry(app_id).or_insert(now)
+    };
+    let elapsed_seconds = (now - started_at).num_milliseconds().max(0) as f64 / 1000.0;
+
+    let (historical_samples, avg_seconds, last_warmup_seconds) = match pool.get().await {
+        Ok(client) => match client
+            .query_one(
+                "SELECT
+                    (SELECT COUNT(*)::BIGINT
+                     FROM aiops.application_warmup_history
+                     WHERE application_id = $1) AS total_samples,
+                    (SELECT AVG(duration_seconds)::DOUBLE PRECISION
+                     FROM (
+                         SELECT duration_seconds
+                         FROM aiops.application_warmup_history
+                         WHERE application_id = $1
+                         ORDER BY created_at DESC
+                         LIMIT 10
+                     ) recent) AS avg_seconds,
+                    (SELECT duration_seconds::DOUBLE PRECISION
+                     FROM aiops.application_warmup_history
+                     WHERE application_id = $1
+                     ORDER BY created_at DESC
+                     LIMIT 1) AS last_seconds",
+                &[&app_id],
+            )
+            .await
+        {
+            Ok(row) => (
+                row.get::<_, i64>(0),
+                row.get::<_, Option<f64>>(1),
+                row.get::<_, Option<f64>>(2),
+            ),
+            Err(_) => (0, None, None),
+        },
+        Err(_) => (0, None, None),
+    };
+
+    let estimated_total_seconds = avg_seconds
+        .unwrap_or(DEFAULT_WARMUP_BASELINE_SECONDS)
+        .clamp(5.0, 600.0);
+    let remaining_seconds = (estimated_total_seconds - elapsed_seconds).max(0.0);
+    let progress_percent = if elapsed_seconds >= estimated_total_seconds {
+        96.0
+    } else {
+        (elapsed_seconds / estimated_total_seconds * 100.0).clamp(2.0, 96.0)
+    };
+
+    Some(WarmupEstimateResponse {
+        application_id: app_id,
+        is_warming_up: true,
+        elapsed_seconds: (elapsed_seconds * 10.0).round() / 10.0,
+        estimated_total_seconds: (estimated_total_seconds * 10.0).round() / 10.0,
+        remaining_seconds: (remaining_seconds * 10.0).round() / 10.0,
+        progress_percent: (progress_percent * 10.0).round() / 10.0,
+        historical_samples,
+        last_warmup_seconds: last_warmup_seconds.map(|v| (v * 10.0).round() / 10.0),
+    })
+}
+
 async fn overview(State(state): State<ObservabilityState>) -> Response {
     match state.source.latest_snapshot() {
         Ok(mut snapshot) => {
-            if let Some(pool) = &state.pool
-                && let Some(count) = count_recoveries_24h(pool).await
-            {
-                snapshot.overview.recovery_count_24h = Some(count);
-                snapshot.overview.recovery_data_status = "AVAILABLE".to_owned();
+            let mut warmup_estimate = None;
+            if let Some(pool) = &state.pool {
+                if let Some(count) = count_recoveries_24h(pool).await {
+                    snapshot.overview.recovery_count_24h = Some(count);
+                    snapshot.overview.recovery_data_status = "AVAILABLE".to_owned();
+                }
+                let is_warming_up =
+                    snapshot.overview.collection_status == ObservationState::Unknown;
+                warmup_estimate =
+                    track_and_estimate_warmup(pool, &state.warmup_started_at, is_warming_up).await;
             }
-            (
-                StatusCode::OK,
-                Json(OverviewResponse::from(snapshot.overview)),
-            )
-                .into_response()
+            let mut response = OverviewResponse::from(snapshot.overview);
+            response.warmup_estimate = warmup_estimate;
+            (StatusCode::OK, Json(response)).into_response()
         }
         Err(error) => telemetry_error(error),
     }
@@ -845,7 +966,7 @@ async fn service_action(
     Path(service_id): Path<String>,
     Json(payload): Json<ServiceActionRequest>,
 ) -> Response {
-    if user.role != AioPsRole::Admin {
+    if !user.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ApiError {
@@ -1089,6 +1210,19 @@ struct ApiError {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct WarmupEstimateResponse {
+    application_id: Uuid,
+    is_warming_up: bool,
+    elapsed_seconds: f64,
+    estimated_total_seconds: f64,
+    remaining_seconds: f64,
+    progress_percent: f64,
+    historical_samples: i64,
+    last_warmup_seconds: Option<f64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct OverviewResponse {
     collection_status: &'static str,
     observed_at: Option<String>,
@@ -1111,6 +1245,8 @@ struct OverviewResponse {
     latency_history: Vec<MetricPointResponse>,
     latency_p50_history: Vec<MetricPointResponse>,
     latency_p99_history: Vec<MetricPointResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warmup_estimate: Option<WarmupEstimateResponse>,
 }
 
 impl From<TelemetryOverview> for OverviewResponse {
@@ -1137,6 +1273,7 @@ impl From<TelemetryOverview> for OverviewResponse {
             latency_history: map_points(value.latency_history),
             latency_p50_history: map_points(value.latency_p50_history),
             latency_p99_history: map_points(value.latency_p99_history),
+            warmup_estimate: None,
         }
     }
 }

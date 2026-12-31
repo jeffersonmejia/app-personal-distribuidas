@@ -5,7 +5,7 @@ mod model;
 mod store;
 
 use crate::{
-    features::auth::domain::{AioPsRole, AuthenticatedUser},
+    features::auth::domain::AuthenticatedUser,
     runtime::containers::{Target, load_targets},
 };
 use axum::{
@@ -44,7 +44,7 @@ fn unavailable() -> ApiError {
     )
 }
 fn admin(actor: &AuthenticatedUser) -> Result<(), ApiError> {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return Err(error(StatusCode::FORBIDDEN, "ADMIN_REQUIRED"));
     }
     Ok(())

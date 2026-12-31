@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { request } from '../../shared/api/client'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
@@ -271,7 +271,7 @@ function resolveConfusionMatrix(
 
 export function TrainingPage() {
   const { session, csrfToken } = useAuth()
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
   const [data, setData] = useState<TrainingStateResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')

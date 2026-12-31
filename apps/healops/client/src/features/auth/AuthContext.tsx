@@ -7,12 +7,41 @@ export interface AuthSession {
   accessToken: string
   userId: string
   username: string
-  role: 'ADMIN' | 'OPERADOR'
+  role: 'ADMIN' | 'DESARROLLADOR' | 'OPERADOR'
   expiresAtMs: number
+}
+
+export function isAdminOrDev(role?: AuthSession['role'] | null): boolean {
+  return role === 'ADMIN' || role === 'DESARROLLADOR'
+}
+
+export function isDeveloper(role?: AuthSession['role'] | null): boolean {
+  return role === 'DESARROLLADOR'
+}
+
+const ROLE_LABELS_ES: Record<string, string> = {
+  DESARROLLADOR: 'Desarrollador',
+  DEVELOPER: 'Desarrollador',
+  ADMIN: 'Administrador',
+  ADMINISTRATOR: 'Administrador',
+  ADMINISTRADOR: 'Administrador',
+  OPERADOR: 'Operador',
+  OPERATOR: 'Operador',
+  VIEWER: 'Visualizador',
+  VISUALIZADOR: 'Visualizador',
+}
+
+export function formatRoleLabel(role?: string | null): string {
+  if (!role) return 'Usuario'
+  const key = role.trim().toUpperCase()
+  return ROLE_LABELS_ES[key] ?? 'Usuario'
 }
 
 interface AuthContextValue {
   session: AuthSession | null
+  actualRole: AuthSession['role'] | null
+  previewRole: AuthSession['role'] | null
+  setPreviewRole: (role: AuthSession['role'] | null) => void
   csrfToken: string | null
   restoring: boolean
   expectingSession: boolean
@@ -22,6 +51,29 @@ interface AuthContextValue {
 }
 
 const SESSION_HINT_KEY = 'srap.hasSession'
+const PREVIEW_ROLE_KEY = 'healops.previewRole'
+
+function readPreviewRole(): AuthSession['role'] | null {
+  try {
+    const raw = window.sessionStorage.getItem(PREVIEW_ROLE_KEY)
+    if (raw === 'ADMIN' || raw === 'OPERADOR' || raw === 'DESARROLLADOR') return raw
+    return null
+  } catch {
+    return null
+  }
+}
+
+function writePreviewRole(role: AuthSession['role'] | null): void {
+  try {
+    if (role) {
+      window.sessionStorage.setItem(PREVIEW_ROLE_KEY, role)
+    } else {
+      window.sessionStorage.removeItem(PREVIEW_ROLE_KEY)
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
 
 function readSessionHint(): boolean {
   try {
@@ -77,6 +129,7 @@ const MIN_SKELETON_MS = import.meta.env.MODE === 'test' ? 0 : 420
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [expectingSession, setExpectingSession] = useState(() => readSessionHint())
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [previewRoleState, setPreviewRoleState] = useState<AuthSession['role'] | null>(() => readPreviewRole())
   const [csrfToken, setCsrfToken] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(true)
   const [restoreError, setRestoreError] = useState<Error | null>(null)
@@ -151,17 +204,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setExpectingSession(true)
   }, [])
 
+  const setPreviewRole = useCallback(
+    (nextRole: AuthSession['role'] | null) => {
+      if (session?.role !== 'DESARROLLADOR') return
+      const normalized = nextRole && nextRole !== 'DESARROLLADOR' ? nextRole : null
+      setPreviewRoleState(normalized)
+      writePreviewRole(normalized)
+    },
+    [session?.role],
+  )
+
   const signOut = useCallback(async () => {
     const csrf = csrfToken ?? await loadCsrfToken()
     try { await apiLogout(csrf) } finally {
       setSession(null)
+      setPreviewRoleState(null)
+      writePreviewRole(null)
       setCsrfToken(null)
       writeSessionHint(false)
       setExpectingSession(false)
     }
   }, [csrfToken])
 
-  const value = useMemo(() => ({ session, csrfToken, restoring, expectingSession, restoreError, signIn, signOut }), [session, csrfToken, restoring, expectingSession, restoreError, signIn, signOut])
+  const actualRole = session?.role ?? null
+  const activePreviewRole = actualRole === 'DESARROLLADOR' ? previewRoleState : null
+  const effectiveSession = useMemo(() => {
+    if (!session) return null
+    if (!activePreviewRole) return session
+    return { ...session, role: activePreviewRole }
+  }, [session, activePreviewRole])
+
+  const value = useMemo(
+    () => ({
+      session: effectiveSession,
+      actualRole,
+      previewRole: activePreviewRole,
+      setPreviewRole,
+      csrfToken,
+      restoring,
+      expectingSession,
+      restoreError,
+      signIn,
+      signOut,
+    }),
+    [effectiveSession, actualRole, activePreviewRole, setPreviewRole, csrfToken, restoring, expectingSession, restoreError, signIn, signOut],
+  )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

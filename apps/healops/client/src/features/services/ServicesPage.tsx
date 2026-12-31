@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { executeServiceAction, getTopology, loadCsrfToken, probeService } from '../../shared/api/client'
-import type { ObservationState, ServiceLifecycleAction, ServiceNode } from '../../shared/api/contracts'
+import { executeServiceAction, getTopology, listActiveSessions, loadCsrfToken, probeService } from '../../shared/api/client'
+import type { ActiveSession, AppFeedbackItem, ObservationState, ServiceLifecycleAction, ServiceNode } from '../../shared/api/contracts'
+import { readStoredLocation } from '../../shared/security/useDeviceLocation'
+import { FeedbackMapView } from '../settings/FeedbackMapView'
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { ServicesTopologySkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
 import {
   NATS_NODE_ID,
@@ -390,11 +392,14 @@ export function ServicesPage() {
   const { refreshMs } = useActiveApplication()
   const { lastEvent } = useLiveEvents()
   const [initialSkeleton, setInitialSkeleton] = useState(true)
+  const [topologyView, setTopologyView] = useState<'architecture' | 'map'>('architecture')
+  const [mapSessions, setMapSessions] = useState<ActiveSession[]>([])
+  const [mapLoading, setMapLoading] = useState(false)
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null)
   const [hoveredEdge, setHoveredEdge] = useState<HoveredEdgeInfo | null>(null)
   const flowWrapRef = useRef<HTMLDivElement>(null)
   const verifyTimersRef = useRef<Record<string, number>>({})
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
 
   const load = useCallback(async () => {
     const data = await getTopology(session!.accessToken)
@@ -602,16 +607,113 @@ export function ServicesPage() {
     return toFlowEdges([...baseEdges, ...extraEdges])
   }, [resource])
 
+  useEffect(() => {
+    if (topologyView !== 'map' || !session) return
+    let active = true
+    setMapLoading(true)
+    void listActiveSessions(session.accessToken)
+      .then((res) => {
+        if (active) setMapSessions(res.items)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setMapLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [topologyView, session])
+
+  const trafficMapItems = useMemo<AppFeedbackItem[]>(() => {
+    const cachedLoc = readStoredLocation()
+    return mapSessions.map((item) => {
+      const ip = item.publicIp || item.clientIp || '127.0.0.1'
+      const usePrecise = item.current && Boolean(cachedLoc)
+      const ua = item.userAgent || ''
+      const browser = /Edg\//i.test(ua)
+        ? 'Edge'
+        : /Firefox\//i.test(ua)
+          ? 'Firefox'
+          : /Chrome\//i.test(ua)
+            ? 'Chrome'
+            : /Safari\//i.test(ua)
+              ? 'Safari'
+              : 'Cliente web'
+      const os = /Windows/i.test(ua)
+        ? 'Windows'
+        : /Mac OS/i.test(ua)
+          ? 'macOS'
+          : /Android/i.test(ua)
+            ? 'Android'
+            : /iPhone|iPad/i.test(ua)
+              ? 'iOS'
+              : /Linux/i.test(ua)
+                ? 'Linux'
+                : 'Dispositivo'
+      const netLine = item.isp ? `${ip} · ${item.isp}` : ip
+      return {
+        id: item.id,
+        userId: session?.userId ?? '',
+        authorName: `${browser} en ${os}`,
+        authorUsername: session?.username ?? '',
+        type: 'Sugerencia',
+        category: item.current ? 'Sesión actual' : 'Sesión activa',
+        message: netLine,
+        screenshot: null,
+        locationLabel: usePrecise ? cachedLoc!.label : (item.locationLabel ?? null),
+        latitude: usePrecise ? cachedLoc!.latitude : null,
+        longitude: usePrecise ? cachedLoc!.longitude : null,
+        route: '/services',
+        theme: 'dark',
+        accentColor: '#007AFF',
+        viewport: '',
+        status: 'Resuelto',
+        createdAt: item.lastActiveAt,
+      }
+    })
+  }, [mapSessions, session?.userId, session?.username])
+
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>Topología</h2>
-          <p>Comunicación y dependencias entre servicios y bases de datos.</p>
+    <div className="page-stack page-top-rhythm">
+      <h2 className="sr-only">Topología</h2>
+
+      <div className="overview-toolbar">
+        <div className="ios-segmented-control" role="tablist" aria-label="Vistas de topología">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={topologyView === 'architecture'}
+            className={`ios-segment${topologyView === 'architecture' ? ' is-active' : ''}`}
+            onClick={() => setTopologyView('architecture')}
+          >
+            Arquitectura
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={topologyView === 'map'}
+            className={`ios-segment${topologyView === 'map' ? ' is-active' : ''}`}
+            onClick={() => setTopologyView('map')}
+          >
+            Mapa
+          </button>
         </div>
       </div>
 
-      {initialSkeleton ? (
+      {topologyView === 'map' ? (
+        mapLoading && mapSessions.length === 0 ? (
+          <ServicesTopologySkeleton />
+        ) : (
+          <div className="section-fade-in">
+            <FeedbackMapView
+              mode="traffic"
+              items={trafficMapItems}
+              onSelectItem={() => undefined}
+              onOpenQuickLook={() => undefined}
+            />
+          </div>
+        )
+      ) : initialSkeleton ? (
         <ServicesTopologySkeleton />
       ) : (
         <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<ServicesTopologySkeleton />}>

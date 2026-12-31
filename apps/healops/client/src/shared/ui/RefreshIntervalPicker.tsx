@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useActiveApplication } from '../../features/applications/ActiveApplicationContext'
-import { useAuth } from '../../features/auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../../features/auth/AuthContext'
 import { SfIcon } from './SfIcon'
 
 const REFRESH_PRESETS = [
@@ -144,7 +144,7 @@ export function RefreshIntervalPicker({
   const [customSeconds, setCustomSeconds] = useState('')
   const [customError, setCustomError] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
 
   useEffect(() => {
     ensureInternalClock(refreshMs)

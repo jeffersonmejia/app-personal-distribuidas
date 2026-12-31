@@ -33,7 +33,7 @@ import {
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, RulesSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
 import { FireTestPanel, LineSeriesChart } from './FireTestPanel'
 
@@ -739,7 +739,7 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
   const [createFeedback, setCreateFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const timerRef = useRef<number | null>(null)
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
 
   const activeConditionMetric = CONDITION_METRICS.find((m) => m.key === condMetricKey) ?? CONDITION_METRICS[0]
   const resolvedConditionValue = condPresetValue === '__custom__' ? condCustomValue : condPresetValue

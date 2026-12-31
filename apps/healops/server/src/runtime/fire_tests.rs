@@ -17,7 +17,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
+use crate::features::auth::domain::AuthenticatedUser;
 
 pub fn protected_router() -> Router {
     Router::new().route("/api/v1/rules/fire-test", post(run_fire_test))
@@ -315,7 +315,7 @@ async fn run_fire_test(
     Extension(user): Extension<AuthenticatedUser>,
     Json(req): Json<FireTestRequest>,
 ) -> Response {
-    if user.role != AioPsRole::Admin {
+    if !user.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(FireTestError {

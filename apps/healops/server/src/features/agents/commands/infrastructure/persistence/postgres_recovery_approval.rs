@@ -44,7 +44,7 @@ async fn require_admin(tx: &Transaction<'_>, actor: Uuid) -> Result<(), Recovery
         .await
         .map_err(unavailable)?;
     if tx.query_opt(
-        "SELECT id FROM aiops.aiops_users WHERE id = $1 AND active AND role = 'ADMIN' FOR SHARE",
+        "SELECT id FROM aiops.aiops_users WHERE id = $1 AND active AND role IN ('ADMIN', 'DESARROLLADOR') FOR SHARE",
         &[&actor],
     ).await.map_err(unavailable)?.is_none() {
         return Err(RecoveryApprovalError::Unauthorized);

@@ -2,14 +2,26 @@ import type {
   AccessTokenResponse,
   ActiveSessionList,
   ApiProblem,
+  AppFeedbackItem,
+  AppFeedbackListResponse,
+  AppFeedbackStatus,
   ApplicationSecretList,
   ApplicationSecretMetadata,
+  AuditLogListResponse,
+  CreateAppFeedbackRequest,
+  CreateManagedUserRequest,
   CreateRuleRequest,
   CsrfTokenResponse,
   EventTicket,
   IncidentDetail,
   IncidentPage,
   IncidentStatus,
+  LokiLabelsResponse,
+  LokiLabelValuesResponse,
+  LokiQueryResponse,
+  ManagedUserItem,
+  ManagedUserListResponse,
+  ManagedUserRole,
   NotificationPage,
   ObservabilityOverview,
   RuleAssessmentResponse,
@@ -53,7 +65,7 @@ export class ApiError extends Error {
 interface RequestOptions {
   token?: string | null
   csrf?: string | null
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   _csrfRetried?: boolean
 }
@@ -132,6 +144,46 @@ export function listActiveSessions(token: string): Promise<ActiveSessionList> {
 
 export function revokeActiveSession(token: string, csrf: string, sessionId: string): Promise<void> {
   return request(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE', token, csrf })
+}
+
+export function listManagedUsers(token: string): Promise<ManagedUserListResponse> {
+  return request('/api/v1/auth/users', { token })
+}
+
+export function createManagedUser(
+  token: string,
+  csrf: string,
+  payload: CreateManagedUserRequest,
+): Promise<ManagedUserItem> {
+  return request('/api/v1/auth/users', { method: 'POST', token, csrf, body: payload })
+}
+
+export function updateManagedUserRole(
+  token: string,
+  csrf: string,
+  userId: string,
+  role: ManagedUserRole,
+): Promise<ManagedUserItem> {
+  return request(`/api/v1/auth/users/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    token,
+    csrf,
+    body: { role },
+  })
+}
+
+export function setManagedUserActive(
+  token: string,
+  csrf: string,
+  userId: string,
+  active: boolean,
+): Promise<ManagedUserItem> {
+  return request(`/api/v1/auth/users/${encodeURIComponent(userId)}/active`, {
+    method: 'PATCH',
+    token,
+    csrf,
+    body: { active },
+  })
 }
 
 export function getOverview(token: string): Promise<ObservabilityOverview> {
@@ -498,6 +550,113 @@ export interface FireTestResult {
 
 export function runFireTest(token: string, csrf: string, payload: FireTestPayload): Promise<FireTestResult> {
   return request('/api/v1/rules/fire-test', { method: 'POST', token, csrf, body: payload })
+}
+
+export function createAppFeedback(
+  token: string,
+  csrf: string,
+  payload: CreateAppFeedbackRequest,
+): Promise<AppFeedbackItem> {
+  return request('/api/feedback', { method: 'POST', token, csrf, body: payload })
+}
+
+export function listAppFeedback(
+  token: string,
+  filters?: { q?: string; type?: string; category?: string; status?: string },
+): Promise<AppFeedbackListResponse> {
+  const params = new URLSearchParams()
+  if (filters?.q?.trim()) params.set('q', filters.q.trim())
+  if (filters?.type && filters.type !== 'ALL') params.set('type', filters.type)
+  if (filters?.category && filters.category !== 'ALL') params.set('category', filters.category)
+  if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status)
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return request(`/api/feedback${suffix}`, { token })
+}
+
+export function updateAppFeedbackStatus(
+  token: string,
+  csrf: string,
+  id: string,
+  status: AppFeedbackStatus,
+): Promise<AppFeedbackItem> {
+  return request(`/api/feedback/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    token,
+    csrf,
+    body: { status },
+  })
+}
+
+export function deleteAppFeedback(
+  token: string,
+  csrf: string,
+  id: string,
+): Promise<void> {
+  return request(`/api/feedback/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    token,
+    csrf,
+  })
+}
+
+export function listLokiLabels(token: string): Promise<LokiLabelsResponse> {
+  return request('/api/v1/logs/labels', { token })
+}
+
+export function listLokiLabelValues(token: string, label: string): Promise<LokiLabelValuesResponse> {
+  return request(`/api/v1/logs/labels/${encodeURIComponent(label)}/values`, { token })
+}
+
+export function queryLokiLogs(
+  token: string,
+  params: {
+    q?: string
+    service?: string
+    level?: string
+    range?: '15m' | '1h' | '6h' | '24h'
+    limit?: number
+    logql?: string
+  },
+): Promise<LokiQueryResponse> {
+  const search = new URLSearchParams()
+  if (params.q?.trim()) search.set('q', params.q.trim())
+  if (params.service?.trim()) search.set('service', params.service.trim())
+  if (params.level?.trim()) search.set('level', params.level.trim())
+  if (params.range) search.set('range', params.range)
+  if (typeof params.limit === 'number' && Number.isFinite(params.limit)) {
+    search.set('limit', String(params.limit))
+  }
+  if (params.logql?.trim()) search.set('logql', params.logql.trim())
+  const suffix = search.toString() ? `?${search.toString()}` : ''
+  return request(`/api/v1/logs/query${suffix}`, { token })
+}
+
+export function listAuditLogs(
+  token: string,
+  params?: {
+    q?: string
+    actor?: string
+    role?: string
+    module?: string
+    action?: string
+    from?: string
+    to?: string
+    limit?: number
+  },
+): Promise<AuditLogListResponse> {
+  const search = new URLSearchParams()
+  if (params?.q?.trim()) search.set('q', params.q.trim())
+  if (params?.actor?.trim()) search.set('actor', params.actor.trim())
+  if (params?.role?.trim()) search.set('role', params.role.trim())
+  if (params?.module?.trim()) search.set('module', params.module.trim())
+  if (params?.action?.trim()) search.set('action', params.action.trim())
+  if (params?.from?.trim()) search.set('from', params.from.trim())
+  if (params?.to?.trim()) search.set('to', params.to.trim())
+  if (typeof params?.limit === 'number' && Number.isFinite(params.limit)) {
+    search.set('limit', String(params.limit))
+  }
+  const suffix = search.toString() ? `?${search.toString()}` : ''
+  return request(`/api/v1/audit${suffix}`, { token })
 }
 
 export function eventWebSocketUrl(path: string): string {

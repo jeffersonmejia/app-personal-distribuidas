@@ -92,23 +92,56 @@ export function OverviewSectionSkeleton({
         {Array.from({ length: cards }).map((_, index) => (
           <div
             key={index}
-            className={`metric-card health-card-skeleton${expressive ? ' health-card-expressive' : ''}`}
+            className={`metric-card health-card health-card-skeleton${expressive ? ' health-card-expressive' : ''}${expressive && index === 0 ? ' health-card-resources-cluster' : ''}`}
             style={expressive && index === 0 ? { flexGrow: 1.55 } : undefined}
           >
             <div className="health-card-top">
               <SkeletonBlock width="1.95rem" height="1.95rem" radius="9999px" />
-              <SkeletonBlock width="58%" height="0.82rem" radius="9999px" />
+              <SkeletonBlock width={expressive && index === 0 ? '42%' : '54%'} height="0.82rem" radius="9999px" />
+              <SkeletonBlock width="0.6rem" height="0.6rem" radius="9999px" className="skeleton-push-end" />
             </div>
-            <SkeletonBlock width="46%" height="1.75rem" radius="0.65rem" />
+            {expressive && index === 0 ? (
+              <div className="mini-rings-row">
+                <div className="skeleton-ring-col">
+                  <SkeletonBlock width="3.15rem" height="3.15rem" radius="9999px" />
+                  <SkeletonBlock width="2.1rem" height="0.62rem" radius="9999px" />
+                </div>
+                <div className="skeleton-ring-col">
+                  <SkeletonBlock width="3.15rem" height="3.15rem" radius="9999px" />
+                  <SkeletonBlock width="2.2rem" height="0.62rem" radius="9999px" />
+                </div>
+                <div className="skeleton-ring-col">
+                  <SkeletonBlock width="3.15rem" height="3.15rem" radius="9999px" />
+                  <SkeletonBlock width="3.8rem" height="0.62rem" radius="9999px" />
+                </div>
+              </div>
+            ) : (
+              <>
+                <SkeletonBlock width="48%" height="1.85rem" radius="0.6rem" />
+                {expressive && (index === 2 || index === 3) && (
+                  <SkeletonBlock width="100%" height="1.6rem" radius="0.55rem" />
+                )}
+              </>
+            )}
+            <div className="skeleton-threshold-footer">
+              <SkeletonBlock width="38%" height="0.65rem" radius="9999px" />
+              <SkeletonBlock width="100%" height="0.34rem" radius="9999px" />
+            </div>
           </div>
         ))}
       </div>
       {charts > 0 && (
         <div className={`chart-grid${charts === 2 ? ' chart-grid-2 overview-expressive-charts' : ''}`} aria-hidden="true">
           {Array.from({ length: charts }).map((_, index) => (
-            <div key={index} className="chart-card">
-              <SkeletonBlock width="40%" height="0.95rem" radius="9999px" />
-              <SkeletonBlock width="100%" height="7.5rem" radius="1rem" />
+            <div key={index} className="chart-card skeleton-chart-card">
+              <div className="skeleton-chart-head">
+                <div className="skeleton-stack-xs">
+                  <SkeletonBlock width="10.5rem" height="0.95rem" radius="9999px" />
+                  <SkeletonBlock width="6.5rem" height="0.72rem" radius="9999px" />
+                </div>
+                <SkeletonBlock width="4.8rem" height="1.55rem" radius="9999px" />
+              </div>
+              <SkeletonBlock width="100%" height="11rem" radius="1rem" />
             </div>
           ))}
         </div>
@@ -153,12 +186,53 @@ export function ProfileSectionSkeleton({
   )
 }
 
+function TopologyNodeSkeleton({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={`skeleton-topo-node${compact ? ' is-compact' : ''}`}>
+      <div className="skeleton-topo-head">
+        <SkeletonBlock width="2rem" height="2rem" radius="9999px" />
+        <div className="skeleton-stack-xs" style={{ flex: 1 }}>
+          <SkeletonBlock width="56%" height="0.86rem" radius="9999px" />
+          <SkeletonBlock width="38%" height="0.66rem" radius="9999px" />
+        </div>
+        <SkeletonBlock width="0.56rem" height="0.56rem" radius="9999px" />
+      </div>
+      <div className="skeleton-topo-chips">
+        <SkeletonBlock width="4.4rem" height="1.35rem" radius="9999px" />
+        <SkeletonBlock width="5.2rem" height="1.35rem" radius="9999px" />
+      </div>
+      <div className="skeleton-topo-stats">
+        <SkeletonBlock width="100%" height="1.75rem" radius="0.5rem" />
+        <SkeletonBlock width="100%" height="1.75rem" radius="0.5rem" />
+        <SkeletonBlock width="100%" height="1.75rem" radius="0.5rem" />
+      </div>
+      {!compact && (
+        <div className="skeleton-topo-controls">
+          <SkeletonBlock width="7.2rem" height="1.85rem" radius="9999px" />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ServicesTopologySkeleton({ label = 'Cargando topología…' }: { label?: string }) {
   return (
     <div className="topology-layout topology-layout-full" role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
-      <div className="detail-card" aria-hidden="true">
-        <SkeletonBlock width="100%" height="26rem" radius="1.45rem" />
+      <div className="flow-wrap flow-wrap-full skeleton-topo-canvas" aria-hidden="true">
+        <div className="skeleton-topo-tier-center">
+          <TopologyNodeSkeleton compact />
+        </div>
+        <div className="skeleton-topo-tier-grid">
+          <TopologyNodeSkeleton />
+          <TopologyNodeSkeleton />
+          <TopologyNodeSkeleton />
+        </div>
+        <div className="skeleton-topo-tier-grid">
+          <TopologyNodeSkeleton compact />
+          <TopologyNodeSkeleton compact />
+          <TopologyNodeSkeleton compact />
+        </div>
       </div>
     </div>
   )
@@ -169,7 +243,11 @@ export function OverviewSkeleton({ label = 'Cargando información del servicio�
     <div className="page-stack" role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
       <div className="overview-toolbar" aria-hidden="true">
-        <SkeletonBlock width="12.5rem" height="2.75rem" radius="9999px" />
+        <div className="skeleton-segmented-shell" style={{ width: '17.5rem' }}>
+          <SkeletonBlock width="3.8rem" height="2.1rem" radius="9999px" />
+          <SkeletonBlock width="5.2rem" height="2.1rem" radius="9999px" />
+          <SkeletonBlock width="7.1rem" height="2.1rem" radius="9999px" />
+        </div>
       </div>
       <OverviewSectionSkeleton cards={5} charts={2} label={label} />
     </div>
@@ -224,24 +302,41 @@ export function IncidentsSkeleton({ label = 'Cargando incidentes…' }: { label?
     <div className="page-stack" role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
       <div className="overview-toolbar" aria-hidden="true">
-        <SkeletonBlock width="19.5rem" height="2.8rem" radius="9999px" />
+        <div className="skeleton-segmented-shell" style={{ width: '20.5rem' }}>
+          <SkeletonBlock width="11.5rem" height="2.1rem" radius="9999px" />
+          <SkeletonBlock width="7.6rem" height="2.1rem" radius="9999px" />
+        </div>
       </div>
-      <div className="incident-recent-section" aria-hidden="true">
+      <div className="incident-recent-section skeleton-table-surface" aria-hidden="true">
         <div className="incident-recent-header">
-          <div style={{ display: 'grid', gap: '0.35rem' }}>
-            <SkeletonBlock width="12rem" height="1.05rem" radius="9999px" />
-            <SkeletonBlock width="19rem" height="0.78rem" radius="9999px" />
+          <div className="skeleton-stack-xs">
+            <SkeletonBlock width="12.5rem" height="1rem" radius="9999px" />
+            <SkeletonBlock width="19rem" height="0.76rem" radius="9999px" />
           </div>
           <div className="incident-recent-controls">
-            <SkeletonBlock width="8.2rem" height="2.2rem" radius="9999px" />
-            <SkeletonBlock width="5.5rem" height="1.85rem" radius="9999px" />
+            <SkeletonBlock width="10.5rem" height="2.35rem" radius="9999px" />
+            <SkeletonBlock width="7.2rem" height="2.35rem" radius="9999px" />
           </div>
         </div>
-        <div style={{ display: 'grid', gap: '0.55rem' }}>
-          <SkeletonBlock width="100%" height="1.35rem" radius="0.5rem" />
-          <SkeletonBlock width="100%" height="3.2rem" radius="0.95rem" />
-          <SkeletonBlock width="100%" height="3.2rem" radius="0.95rem" />
-          <SkeletonBlock width="100%" height="3.2rem" radius="0.95rem" />
+        <div className="skeleton-incidents-table">
+          <div className="skeleton-incidents-head">
+            <SkeletonBlock width="3.5rem" height="0.68rem" radius="9999px" />
+            <SkeletonBlock width="4.5rem" height="0.68rem" radius="9999px" />
+            <SkeletonBlock width="5rem" height="0.68rem" radius="9999px" />
+            <SkeletonBlock width="6.5rem" height="0.68rem" radius="9999px" />
+            <SkeletonBlock width="4.5rem" height="0.68rem" radius="9999px" />
+            <SkeletonBlock width="3.5rem" height="0.68rem" radius="9999px" />
+          </div>
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="skeleton-incidents-row">
+              <SkeletonBlock width="4.5rem" height="1.4rem" radius="0.5rem" />
+              <SkeletonBlock width="5.2rem" height="0.88rem" radius="9999px" />
+              <SkeletonBlock width="5.8rem" height="1.45rem" radius="9999px" />
+              <SkeletonBlock width="82%" height="0.86rem" radius="9999px" />
+              <SkeletonBlock width="6.4rem" height="1.55rem" radius="9999px" />
+              <SkeletonBlock width="4.4rem" height="0.82rem" radius="9999px" />
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -249,33 +344,7 @@ export function IncidentsSkeleton({ label = 'Cargando incidentes…' }: { label?
 }
 
 export function ServicesSkeleton({ label = 'Cargando servicios…' }: { label?: string }) {
-  return (
-    <div className="page-stack" role="status" aria-busy="true">
-      <span className="sr-only">{label}</span>
-      <div className="overview-toolbar" aria-hidden="true">
-        <SkeletonBlock width="21rem" height="2.8rem" radius="9999px" />
-        <div className="overview-inline-status">
-          <SkeletonBlock width="7.2rem" height="2.5rem" radius="9999px" />
-          <SkeletonBlock width="12rem" height="2.8rem" radius="9999px" />
-        </div>
-      </div>
-      <div className="metric-grid" aria-hidden="true">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <div key={index} className="metric-card health-card-skeleton" style={{ minHeight: '11.5rem' }}>
-            <div className="health-card-top">
-              <SkeletonBlock width="1.95rem" height="1.95rem" radius="9999px" />
-              <SkeletonBlock width="48%" height="0.9rem" radius="9999px" />
-              <SkeletonBlock width="4.5rem" height="1.65rem" radius="9999px" />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem', marginTop: '0.65rem' }}>
-              <SkeletonBlock width="100%" height="3.1rem" radius="0.9rem" />
-              <SkeletonBlock width="100%" height="3.1rem" radius="0.9rem" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
+  return <ServicesTopologySkeleton label={label} />
 }
 
 export function RulesSkeleton({ label = 'Cargando motor de reglas…' }: { label?: string }) {
@@ -304,11 +373,37 @@ export function SettingsSkeleton({ label = 'Cargando ajustes…' }: { label?: st
   return (
     <div className="settings-stage" role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
-      <SkeletonBlock width="100%" height="2.75rem" radius="9999px" />
-      <div className="settings-clean-table-wrap" aria-hidden="true" style={{ padding: '1rem', display: 'grid', gap: '0.75rem' }}>
-        <SkeletonBlock width="100%" height="1.5rem" radius="0.5rem" />
-        <SkeletonBlock width="100%" height="3.2rem" radius="0.75rem" />
-        <SkeletonBlock width="100%" height="3.2rem" radius="0.75rem" />
+      <div className="crud-toolbar settings-glass-toolbar" aria-hidden="true">
+        <SkeletonBlock width="24rem" height="2.55rem" radius="9999px" />
+        <SkeletonBlock width="12rem" height="2.55rem" radius="9999px" />
+      </div>
+      <div className="settings-clean-table-wrap skeleton-settings-table" aria-hidden="true">
+        <div className="skeleton-settings-head">
+          <SkeletonBlock width="5.5rem" height="0.68rem" radius="9999px" />
+          <SkeletonBlock width="4.2rem" height="0.68rem" radius="9999px" />
+          <SkeletonBlock width="3.8rem" height="0.68rem" radius="9999px" />
+          <SkeletonBlock width="4.2rem" height="0.68rem" radius="9999px" />
+          <SkeletonBlock width="4.2rem" height="0.68rem" radius="9999px" />
+          <SkeletonBlock width="5.2rem" height="0.68rem" radius="9999px" />
+          <SkeletonBlock width="3.6rem" height="0.68rem" radius="9999px" />
+        </div>
+        {Array.from({ length: 3 }).map((_, index) => (
+          <div key={index} className="skeleton-settings-row">
+            <div className="skeleton-settings-app-cell">
+              <SkeletonBlock width="0.62rem" height="0.62rem" radius="9999px" />
+              <div className="skeleton-stack-xs" style={{ flex: 1 }}>
+                <SkeletonBlock width="9.5rem" height="0.88rem" radius="9999px" />
+                <SkeletonBlock width="12.5rem" height="0.72rem" radius="9999px" />
+              </div>
+            </div>
+            <SkeletonBlock width="4.2rem" height="1.5rem" radius="9999px" />
+            <SkeletonBlock width="4.8rem" height="1.65rem" radius="9999px" />
+            <SkeletonBlock width="2.2rem" height="0.88rem" radius="9999px" />
+            <SkeletonBlock width="2.2rem" height="0.88rem" radius="9999px" />
+            <SkeletonBlock width="5.8rem" height="0.82rem" radius="9999px" />
+            <SkeletonBlock width="2rem" height="2rem" radius="9999px" />
+          </div>
+        ))}
       </div>
     </div>
   )

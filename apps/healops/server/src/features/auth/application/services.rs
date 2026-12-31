@@ -160,6 +160,10 @@ pub struct AioPsUserAdministrationService<'a> {
 }
 
 impl AioPsUserAdministrationService<'_> {
+    pub async fn list(&self) -> Result<Vec<ManagedAioPsUser>, AuthError> {
+        self.users.list_users().await
+    }
+
     pub async fn create(
         &self,
         username: &str,
@@ -194,6 +198,45 @@ impl AioPsUserAdministrationService<'_> {
         // The adapter performs the mutation lock + last-ADMIN check in one transaction.
         self.users
             .deactivate_user(user_id, actor_id, correlation_id, self.clock.now_unix_ms()?)
+            .await
+    }
+
+    pub async fn update_role(
+        &self,
+        user_id: Uuid,
+        role: AioPsRole,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        self.users
+            .update_user_role(
+                user_id,
+                role,
+                actor_id,
+                correlation_id,
+                self.clock.now_unix_ms()?,
+            )
+            .await
+    }
+
+    pub async fn set_active(
+        &self,
+        user_id: Uuid,
+        active: bool,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        if !active && user_id == actor_id {
+            return Err(AuthError::CannotDeactivateSelf);
+        }
+        self.users
+            .set_user_active(
+                user_id,
+                active,
+                actor_id,
+                correlation_id,
+                self.clock.now_unix_ms()?,
+            )
             .await
     }
 }

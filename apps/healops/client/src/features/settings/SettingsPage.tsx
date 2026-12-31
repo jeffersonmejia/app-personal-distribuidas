@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { RulesPage } from '../rules/RulesPage'
 import { TrainingPage } from '../training/TrainingPage'
 import { TrainingIntegrationsSection } from './TrainingIntegrationsSection'
@@ -32,7 +32,7 @@ import type {
 } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, getApiErrorMessage, ResourceMessage } from '../../shared/ui/ResourceMessage'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, isDeveloper, useAuth } from '../auth/AuthContext'
 import { ApiIntegrationGuide } from './ApiIntegrationGuide'
 
 type EditorSection = 'general' | 'thresholds' | 'services' | 'secrets'
@@ -176,6 +176,56 @@ function formatRatioPercent(raw: string): string {
   const value = Number(raw)
   if (!Number.isFinite(value)) return 'valor inválido'
   return `${(value * 100).toFixed(value < 0.1 ? 1 : 0)}%`
+}
+
+const SPANISH_SHORT_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] as const
+
+function formatSpanishTime(date: Date): string {
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
+
+function formatSpanishRelativeDate(iso: string): { label: string; full: string } {
+  const date = new Date(iso)
+  const ts = date.getTime()
+  if (!Number.isFinite(ts)) return { label: '—', full: iso }
+
+  const full = new Intl.DateTimeFormat('es', {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  }).format(date)
+
+  const now = new Date()
+  const diffMs = now.getTime() - ts
+  const diffSec = Math.floor(diffMs / 1000)
+
+  if (diffSec >= 0 && diffSec < 60) {
+    return { label: 'Ahora', full }
+  }
+  if (diffSec >= 60 && diffSec < 3600) {
+    const mins = Math.floor(diffSec / 60)
+    return { label: `Hace ${mins} min`, full }
+  }
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startOfTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const dayDiff = Math.round((startOfToday - startOfTarget) / 86_400_000)
+  const hhmm = formatSpanishTime(date)
+
+  if (dayDiff === 0) {
+    return { label: `Hoy, ${hhmm}`, full }
+  }
+  if (dayDiff === 1) {
+    return { label: `Ayer, ${hhmm}`, full }
+  }
+
+  const day = date.getDate()
+  const month = SPANISH_SHORT_MONTHS[date.getMonth()] ?? ''
+  if (date.getFullYear() === now.getFullYear()) {
+    return { label: `${day} ${month}, ${hhmm}`, full }
+  }
+  return { label: `${day} ${month} ${date.getFullYear()}, ${hhmm}`, full }
 }
 
 interface ApplicationEditorProps {
@@ -1067,7 +1117,8 @@ function ApplicationEditorForm({
 
 export function SettingsPage() {
   const { session, csrfToken } = useAuth()
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
+  const isDev = isDeveloper(session?.role)
   const [initialSkeleton, setInitialSkeleton] = useState(true)
   const skeletonTimerRef = useRef<number | null>(null)
 
@@ -1084,6 +1135,7 @@ export function SettingsPage() {
   const loadApps = useCallback(() => listApplications(session!.accessToken), [session])
   const appsResource = useResource(loadApps)
 
+  const navigate = useNavigate()
   // viewMode: 'list' shows only the clean CRUD table; 'create' or 'edit' shows the focused sectioned workspace.
   const [searchParams, setSearchParams] = useSearchParams()
   const [settingsTab, setSettingsTab] = useState<'apps' | 'api' | 'training' | 'drive' | 'rules'>(() => {
@@ -1094,6 +1146,20 @@ export function SettingsPage() {
     if (t === 'api') return 'api'
     return 'apps'
   })
+
+  useEffect(() => {
+    const requestedTab = searchParams.get('tab')
+    if (requestedTab === 'feedback') {
+      if (isDev) {
+        navigate('/management?tab=feedback', { replace: true })
+      } else {
+        setSettingsTab('apps')
+        const next = new URLSearchParams(searchParams)
+        next.delete('tab')
+        setSearchParams(next, { replace: true })
+      }
+    }
+  }, [isDev, navigate, searchParams, setSearchParams])
   const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>(() => (
     isAdmin && searchParams.get('newApp') === '1' ? 'create' : 'list'
   ))
@@ -1114,6 +1180,9 @@ export function SettingsPage() {
   const [appFeedback, setAppFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [listFeedback, setListFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [confirmDeleteRowId, setConfirmDeleteRowId] = useState<string | null>(null)
+  const [openMenuAppId, setOpenMenuAppId] = useState<string | null>(null)
+  const [menuPosition, setMenuPosition] = useState<{ top: number; right: number; openAbove: boolean } | null>(null)
+  const menuPopoverRef = useRef<HTMLDivElement>(null)
 
   const [appQuery, setAppQuery] = useState('')
   const [envFilter, setEnvFilter] = useState<'ALL' | ApplicationEnvironment>('ALL')
@@ -1161,7 +1230,55 @@ export function SettingsPage() {
 
   const resolveCsrf = async () => csrfToken ?? await loadCsrfToken()
 
+  const closeRowMenu = useCallback(() => {
+    setOpenMenuAppId(null)
+    setMenuPosition(null)
+    setConfirmDeleteRowId(null)
+  }, [])
+
+  useEffect(() => {
+    if (!openMenuAppId) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeRowMenu()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (menuPopoverRef.current?.contains(target)) return
+      if (target?.closest('.crud-overflow-btn')) return
+      closeRowMenu()
+    }
+    const onViewportChange = () => closeRowMenu()
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('scroll', onViewportChange, true)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('scroll', onViewportChange, true)
+    }
+  }, [openMenuAppId, closeRowMenu])
+
+  const toggleRowMenu = (appId: string, trigger: HTMLButtonElement) => {
+    if (openMenuAppId === appId) {
+      closeRowMenu()
+      return
+    }
+    const rect = trigger.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom
+    const openAbove = spaceBelow < 190 && rect.top > 190
+    setConfirmDeleteRowId(null)
+    setOpenMenuAppId(appId)
+    setMenuPosition({
+      top: openAbove ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(12, window.innerWidth - rect.right),
+      openAbove,
+    })
+  }
+
   const openList = () => {
+    closeRowMenu()
     setViewMode('list')
     setSelectedAppId(null)
     setActiveSection('general')
@@ -1171,6 +1288,7 @@ export function SettingsPage() {
   }
 
   const startCreateApp = () => {
+    closeRowMenu()
     setSettingsTab('apps')
     setViewMode('create')
     setSelectedAppId(null)
@@ -1182,6 +1300,7 @@ export function SettingsPage() {
   }
 
   const openAppWorkspace = (id: string, section: EditorSection = 'general') => {
+    closeRowMenu()
     setViewMode('edit')
     setSelectedAppId(id)
     setActiveSection(section)
@@ -1474,106 +1593,153 @@ export function SettingsPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {pagedApps.map((app) => (
-                          <tr key={app.id}>
-                            <td className="crud-app-cell">
-                              <div className="crud-app-title">
-                                <span
-                                  className="app-color-dot"
-                                  style={{ background: app.accentColor || DEFAULT_ACCENT_COLOR }}
-                                  aria-hidden="true"
-                                />
-                                <strong>{app.name}</strong>
-                              </div>
-                              <div className="crud-subtext">
-                                <code>{app.slug}</code>
-                                {app.description && <span className="crud-app-desc">{app.description}</span>}
-                              </div>
-                            </td>
-                            <td><span className="pill-tag">{app.environment}</span></td>
-                            <td>
-                              <span className={`status-traffic-pill service-node-pill ${app.enabled ? 'tone-green' : 'tone-gray'}`}>
-                                <i className="traffic-dot" aria-hidden="true" />
-                                <span>{app.enabled ? 'Activa' : 'Pausada'}</span>
-                              </span>
-                            </td>
-                            <td>
-                              <span className="crud-count-pill">
-                                <SfIcon name="waveform" size={12} className="service-metric-icon" />
-                                {app.serviceCount}
-                              </span>
-                            </td>
-                            <td>
-                              <span className="crud-count-pill">
-                                <SfIcon name="lock" size={12} className="service-metric-icon" />
-                                {app.secretCount}
-                              </span>
-                            </td>
-                            <td className="crud-date">{new Date(app.updatedAt).toLocaleString()}</td>
-                            <td className="crud-table-actions">
-                              <div className="crud-icon-actions">
+                        {pagedApps.map((app) => {
+                          const updated = formatSpanishRelativeDate(app.updatedAt)
+                          const menuOpen = openMenuAppId === app.id
+                          return (
+                            <tr
+                              key={app.id}
+                              className="settings-app-row"
+                              onClick={() => openAppWorkspace(app.id, 'general')}
+                            >
+                              <td className="crud-app-cell">
+                                <div className="crud-app-title">
+                                  <span
+                                    className="app-color-dot"
+                                    style={{ background: app.accentColor || DEFAULT_ACCENT_COLOR }}
+                                    aria-hidden="true"
+                                  />
+                                  <strong>{app.name}</strong>
+                                </div>
+                                <div className="crud-subtext">
+                                  <code>{app.slug}</code>
+                                  {app.description && <span className="crud-app-desc">{app.description}</span>}
+                                </div>
+                              </td>
+                              <td><span className="pill-tag">{app.environment}</span></td>
+                              <td>
+                                <span className={`status-traffic-pill service-node-pill ${app.enabled ? 'tone-green' : 'tone-gray'}`}>
+                                  <i className="traffic-dot" aria-hidden="true" />
+                                  <span>{app.enabled ? 'Activa' : 'Pausada'}</span>
+                                </span>
+                              </td>
+                              <td>
+                                <span className="crud-count-text">
+                                  <SfIcon name="waveform" size={13} className="service-metric-icon" />
+                                  <span>{app.serviceCount}</span>
+                                </span>
+                              </td>
+                              <td>
+                                <span className="crud-count-text">
+                                  <SfIcon name="lock" size={13} className="service-metric-icon" />
+                                  <span>{app.secretCount}</span>
+                                </span>
+                              </td>
+                              <td className="crud-date" title={updated.full}>{updated.label}</td>
+                              <td className="crud-table-actions" onClick={(event) => event.stopPropagation()}>
                                 <button
                                   type="button"
-                                  className="crud-icon-btn is-primary"
-                                  aria-label={isAdmin ? 'Configurar' : 'Ver'}
-                                  title={isAdmin ? 'Configurar aplicación' : 'Ver aplicación'}
-                                  onClick={() => openAppWorkspace(app.id, 'general')}
+                                  className={`crud-overflow-btn${menuOpen ? ' is-open' : ''}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={menuOpen}
+                                  aria-label={`Acciones de ${app.name}`}
+                                  title="Acciones"
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    toggleRowMenu(app.id, event.currentTarget)
+                                  }}
                                 >
-                                  <SfIcon name={isAdmin ? 'gear' : 'eye'} size={15} />
+                                  <SfIcon name="ellipsis" size={16} />
                                 </button>
-                                <button
-                                  type="button"
-                                  className="crud-icon-btn"
-                                  aria-label={`Secretos (${app.secretCount})`}
-                                  title={`Secretos (${app.secretCount})`}
-                                  onClick={() => openAppWorkspace(app.id, 'secrets')}
-                                >
-                                  <SfIcon name="lock" size={14} />
-                                </button>
-                                {isAdmin && (
-                                  confirmDeleteRowId === app.id ? (
-                                    <>
-                                      <button
-                                        type="button"
-                                        className="crud-icon-btn is-danger-solid"
-                                        aria-label="Confirmar"
-                                        title="Confirmar eliminación"
-                                        disabled={savingApp}
-                                        onClick={() => void handleDeleteApplicationById(app.id)}
-                                      >
-                                        <SfIcon name="checkmark" size={14} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="crud-icon-btn"
-                                        aria-label="Cancelar"
-                                        title="Cancelar"
-                                        disabled={savingApp}
-                                        onClick={() => setConfirmDeleteRowId(null)}
-                                      >
-                                        <SfIcon name="chevronLeft" size={14} />
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="crud-icon-btn is-danger"
-                                      aria-label="Eliminar"
-                                      title="Eliminar aplicación"
-                                      disabled={savingApp}
-                                      onClick={() => setConfirmDeleteRowId(app.id)}
-                                    >
-                                      <SfIcon name="trash" size={14} />
-                                    </button>
-                                  )
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>
+
+                  {openMenuAppId && menuPosition && (() => {
+                    const targetApp = pagedApps.find((item) => item.id === openMenuAppId)
+                    if (!targetApp) return null
+                    return createPortal(
+                      <div
+                        ref={menuPopoverRef}
+                        className={`crud-action-popover${menuPosition.openAbove ? ' is-above' : ''}`}
+                        role="menu"
+                        aria-label={`Acciones para ${targetApp.name}`}
+                        style={{
+                          top: `${menuPosition.top}px`,
+                          right: `${menuPosition.right}px`,
+                        }}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="crud-popover-item"
+                          onClick={() => openAppWorkspace(targetApp.id, 'general')}
+                        >
+                          <SfIcon name={isAdmin ? 'gear' : 'eye'} size={14} />
+                          <span>{isAdmin ? 'Configurar' : 'Ver'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="crud-popover-item"
+                          onClick={() => openAppWorkspace(targetApp.id, 'secrets')}
+                        >
+                          <SfIcon name="lock" size={14} />
+                          <span>Secretos ({targetApp.secretCount})</span>
+                        </button>
+                        {isAdmin && (
+                          <>
+                            <div className="crud-popover-divider" role="separator" />
+                            {confirmDeleteRowId === targetApp.id ? (
+                              <div className="crud-popover-confirm">
+                                <span className="crud-popover-confirm-copy">¿Eliminar «{targetApp.name}»?</span>
+                                <div className="crud-popover-confirm-actions">
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="crud-popover-confirm-btn is-danger"
+                                    disabled={savingApp}
+                                    onClick={() => {
+                                      void handleDeleteApplicationById(targetApp.id)
+                                      closeRowMenu()
+                                    }}
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="crud-popover-confirm-btn"
+                                    disabled={savingApp}
+                                    onClick={() => setConfirmDeleteRowId(null)}
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="crud-popover-item is-danger"
+                                disabled={savingApp}
+                                onClick={() => setConfirmDeleteRowId(targetApp.id)}
+                              >
+                                <SfIcon name="trash" size={14} />
+                                <span>Eliminar</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>,
+                      document.body,
+                    )
+                  })()}
 
                   {filteredApps.length > appsPageSize && (
                     <div className="pagination">
@@ -1766,7 +1932,9 @@ export function SettingsPage() {
                             <td>{secret.description ?? '—'}</td>
                             <td><code>{secret.maskedPreview}</code></td>
                             <td>v{secret.keyVersion}</td>
-                            <td className="crud-date">{new Date(secret.updatedAt).toLocaleString()}</td>
+                            <td className="crud-date" title={formatSpanishRelativeDate(secret.updatedAt).full}>
+                              {formatSpanishRelativeDate(secret.updatedAt).label}
+                            </td>
                             {isAdmin && (
                               <td className="crud-table-actions">
                                 <div className="inline-actions">

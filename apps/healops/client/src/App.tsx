@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ActiveApplicationProvider } from './features/applications/ActiveApplicationContext'
-import { AuthProvider, useAuth } from './features/auth/AuthContext'
+import { AuthProvider, isAdminOrDev, isDeveloper, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
 import { GlobalErrorBoundary, HttpErrorScreen } from './shared/ui/ErrorState'
@@ -25,6 +25,9 @@ const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then
 const ServicesPage = lazy(() => import('./features/services/ServicesPage').then((module) => ({ default: module.ServicesPage })))
 const IncidentsPage = lazy(() => import('./features/incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })))
 const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage').then((module) => ({ default: module.IncidentDetailPage })))
+const LogsPage = lazy(() => import('./features/logs/LogsPage').then((module) => ({ default: module.LogsPage })))
+const AuditPage = lazy(() => import('./features/logs/AuditPage').then((module) => ({ default: module.AuditPage })))
+const ManagementPage = lazy(() => import('./features/management/ManagementPage').then((module) => ({ default: module.ManagementPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 
@@ -130,7 +133,12 @@ function LoginScreen({ restoring }: { restoring: boolean }) {
               <input id="remember-username" type="checkbox" checked={rememberMe} onChange={(event) => { const checked = event.target.checked; setRememberMe(checked); if (!checked) writeRememberedUsername(null) }} tabIndex={restoring ? -1 : 0} />
               <span>Recordar usuario</span>
             </label>
-            {(error || restoreError) && <p className="field-error" role="alert">{error || getApiErrorMessage(restoreError)}</p>}
+            {(error || restoreError) && (
+              <div className="login-error-alert" role="alert">
+                <SfIcon name="exclamation" size={16} className="login-error-icon" />
+                <span>{error || getApiErrorMessage(restoreError)}</span>
+              </div>
+            )}
             <button className="button button-primary login-submit" disabled={submitting || restoring} tabIndex={restoring ? -1 : 0}>
               {submitting ? 'Validando…' : 'Entrar'}
             </button>
@@ -183,6 +191,9 @@ function RouteSuspenseFallback() {
   const { pathname } = useLocation()
   if (pathname.startsWith('/training')) return <TrainingSkeleton />
   if (pathname.startsWith('/incidents')) return <IncidentsSkeleton />
+  if (pathname.startsWith('/logs')) return <SettingsSkeleton />
+  if (pathname.startsWith('/audit')) return <SettingsSkeleton />
+  if (pathname.startsWith('/management')) return <SettingsSkeleton />
   if (pathname.startsWith('/services')) return <ServicesSkeleton />
   if (pathname.startsWith('/rules')) return <RulesSkeleton />
   if (pathname.startsWith('/settings')) return <SettingsSkeleton />
@@ -198,16 +209,21 @@ function AuthenticatedRoutes() {
   if (normalizedPath === '/error/404') return <StatusErrorRoute code="404" />
   if (normalizedPath === '/error/500') return <StatusErrorRoute code="500" />
   if (normalizedPath === '/error/503') return <StatusErrorRoute code="503" />
-  const knownPath = ['/', '/services', '/incidents', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/services', '/incidents', '/logs', '/audit', '/management', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
   if (restoring || !session) return <LoginScreen restoring={restoring} />
+  const canAccessAudit = isAdminOrDev(session.role)
+  const canAccessManagement = isDeveloper(session.role)
   return <ActiveApplicationProvider><LiveEventsProvider><Suspense fallback={<RouteSuspenseFallback />}><Routes>
     <Route element={<AppShell />}>
       <Route index element={<OverviewPage />} />
       <Route path="services" element={<ServicesPage />} />
       <Route path="incidents" element={<IncidentsPage />} />
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
+      <Route path="logs" element={<LogsPage />} />
+      <Route path="audit" element={canAccessAudit ? <AuditPage /> : <Navigate to="/" replace />} />
+      <Route path="management" element={canAccessManagement ? <ManagementPage /> : <Navigate to="/" replace />} />
       <Route path="rules" element={<Navigate to="/settings?tab=rules" replace />} />
       <Route path="training" element={<Navigate to="/settings?tab=training" replace />} />
       <Route path="settings" element={<SettingsPage />} />

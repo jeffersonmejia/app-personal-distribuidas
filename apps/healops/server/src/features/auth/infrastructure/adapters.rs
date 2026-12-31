@@ -143,6 +143,7 @@ impl AccessTokenIssuer for Hs256AccessTokenIssuer {
             .ok_or(AuthError::Token)?;
         let role = match user.role {
             AioPsRole::Admin => "ADMIN",
+            AioPsRole::Desarrollador => "DESARROLLADOR",
             AioPsRole::Operador => "OPERADOR",
         };
         let subject = user.username.to_ascii_lowercase();

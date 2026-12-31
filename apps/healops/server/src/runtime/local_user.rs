@@ -83,7 +83,7 @@ pub async fn provision(pool: Pool) -> Result<(), Box<dyn std::error::Error>> {
         Ok(()) => {}
         Err(AuthError::BootstrapAlreadyUsed) => {
             let client = pool.get().await?;
-            let actor = client.query_opt("SELECT id FROM aiops.aiops_users WHERE role='ADMIN' AND active=TRUE ORDER BY created_at LIMIT 1", &[]).await?
+            let actor = client.query_opt("SELECT id FROM aiops.aiops_users WHERE role IN ('ADMIN', 'DESARROLLADOR') AND active=TRUE ORDER BY created_at LIMIT 1", &[]).await?
                 .ok_or("an active administrator is required to provision the local account")?.get::<_, Uuid>(0);
             repository.create_user(NewAioPsUser { user_id: id, username: username.clone(), normalized_username: username.to_lowercase(), password_hash: hash,
                 role: AioPsRole::Admin, actor_id: actor, correlation_id: Uuid::new_v4(), now_unix_ms: now }).await

@@ -8,7 +8,10 @@ const authState = vi.hoisted(() => ({
   signOut: vi.fn(),
 }))
 
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => authState }))
+vi.mock('../auth/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/AuthContext')>()
+  return { ...actual, useAuth: () => authState }
+})
 vi.mock('../../shared/api/client', () => ({
   getOverview: vi.fn().mockResolvedValue(null),
   getIncidents: vi.fn().mockResolvedValue({ items: [] }),

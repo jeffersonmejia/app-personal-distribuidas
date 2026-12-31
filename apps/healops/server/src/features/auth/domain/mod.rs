@@ -9,7 +9,26 @@ pub const MAX_BCRYPT_PASSWORD_BYTES: usize = 72;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AioPsRole {
     Admin,
+    Desarrollador,
     Operador,
+}
+
+impl AioPsRole {
+    pub fn is_admin_or_dev(self) -> bool {
+        matches!(self, Self::Admin | Self::Desarrollador)
+    }
+
+    pub fn is_developer(self) -> bool {
+        matches!(self, Self::Desarrollador)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "ADMIN",
+            Self::Desarrollador => "DESARROLLADOR",
+            Self::Operador => "OPERADOR",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,6 +42,7 @@ pub struct AuthenticatedUser {
 pub struct ManagedAioPsUser {
     pub id: Uuid,
     pub username: String,
+    pub display_name: Option<String>,
     pub role: AioPsRole,
     pub active: bool,
     pub created_at_unix_ms: u64,
@@ -70,6 +90,8 @@ pub enum AuthError {
     UserAlreadyExists,
     UserNotFound,
     LastActiveAdministrator,
+    LastActiveDeveloper,
+    CannotDeactivateSelf,
     Storage,
     Token,
 }

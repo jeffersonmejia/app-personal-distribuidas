@@ -11,7 +11,7 @@ import {
   applyAccentColorWithCircle,
   DEFAULT_ACCENT_COLOR,
 } from '../../shared/theme/initializeTheme'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 
 const SELECTED_APP_KEY = 'srap.selectedAppId'
 const DEFAULT_REFRESH_SECONDS = 3
@@ -103,7 +103,7 @@ export function ActiveApplicationProvider({ children }: { children: ReactNode })
   }, [apps])
 
   const setActiveAppAccentColor = useCallback(async (hex: string, origin?: HTMLElement | null) => {
-    if (!session || session.role !== 'ADMIN' || !activeApp || savingColor) return
+    if (!session || !isAdminOrDev(session.role) || !activeApp || savingColor) return
     const previousColor = activeApp.accentColor
     applyAccentColorWithCircle(hex, origin)
     setApps((prev) => prev.map((item) => (item.id === activeApp.id ? { ...item, accentColor: hex } : item)))
@@ -123,7 +123,7 @@ export function ActiveApplicationProvider({ children }: { children: ReactNode })
 
   const setActiveAppRefreshSeconds = useCallback(async (rawSeconds: number) => {
     const clamped = Math.min(Math.max(Math.round(rawSeconds), 1), 3600)
-    if (!session || session.role !== 'ADMIN' || !activeApp || savingRefresh) return
+    if (!session || !isAdminOrDev(session.role) || !activeApp || savingRefresh) return
     if (activeApp.scrapeIntervalSeconds === clamped) return
     const previousSeconds = activeApp.scrapeIntervalSeconds
     setApps((prev) => prev.map((item) => (

@@ -5,7 +5,7 @@ import type { RuleThresholds } from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 
 type FireCategory = 'k6' | 'chaos'
 type ResultTab = 'charts' | 'values' | 'advice'
@@ -440,7 +440,7 @@ export function FireTestPanel({
   onCompleted?: () => void
 }) {
   const { session, csrfToken } = useAuth()
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
   const [category, setCategory] = useState<FireCategory>('k6')
   const [scenarioId, setScenarioId] = useState<string>('smoke')
   const [serviceId, setServiceId] = useState<string>('microservices-products')

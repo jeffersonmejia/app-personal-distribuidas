@@ -30,7 +30,10 @@ vi.mock('../../shared/api/client', async (importOriginal) => {
     evaluateRules: vi.fn(),
   }
 })
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }))
+vi.mock('../auth/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/AuthContext')>()
+  return { ...actual, useAuth: () => auth }
+})
 
 afterEach(() => {
   cleanup()

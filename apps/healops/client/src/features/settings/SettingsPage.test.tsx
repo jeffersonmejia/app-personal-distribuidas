@@ -40,7 +40,10 @@ vi.mock('../../shared/api/client', async (importOriginal) => {
     deleteApplicationSecret: vi.fn(),
   }
 })
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }))
+vi.mock('../auth/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/AuthContext')>()
+  return { ...actual, useAuth: () => auth }
+})
 
 afterEach(() => {
   cleanup()
@@ -143,7 +146,7 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     render(<MemoryRouter><SettingsPage /></MemoryRouter>)
 
     expect(await screen.findByText('Microservices Lab')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Configurar' }))
+    fireEvent.click(screen.getByText('Microservices Lab'))
     fireEvent.click(await screen.findByRole('tab', { name: /Servicios/ }))
     expect(await screen.findByText('microservices-auth')).toBeTruthy()
     expect(screen.getAllByText('microservices-products')).toHaveLength(2)
@@ -271,7 +274,8 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
 
     const { container } = render(<MemoryRouter><SettingsPage /></MemoryRouter>)
     await screen.findByText('Microservices Lab')
-    fireEvent.click(screen.getByRole('button', { name: /Secretos \(1\)/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de Microservices Lab' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Secretos \(1\)/ }))
     await screen.findByText('LAB_AUTH_BOOTSTRAP_KEY')
 
     const secretInput = screen.getByLabelText('Valor secreto') as HTMLInputElement
@@ -311,7 +315,8 @@ describe('SettingsPage multi-app configuration and encrypted secrets', () => {
     expect(await screen.findByText(/Modo solo lectura \(OPERADOR\)/)).toBeTruthy()
     expect(await screen.findByText('Microservices Lab')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '+ Nueva aplicación' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de Microservices Lab' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver' }))
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull()
     expect((await screen.findByLabelText('Slug') as HTMLInputElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('tab', { name: /Secretos/ }))

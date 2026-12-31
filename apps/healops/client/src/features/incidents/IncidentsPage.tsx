@@ -8,7 +8,7 @@ import { EmptyState, localizeOperationalLabel, ResourceMessage } from '../../sha
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { IncidentsSkeleton, OverviewSectionSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
 import { useLiveEvents } from '../events/LiveEventsContext'
 
@@ -412,7 +412,7 @@ export function IncidentsPage() {
     const full = [profile.firstNames.trim(), profile.lastNames.trim()].filter(Boolean).join(' ')
     return full || getDisplayFirstName(profile, session?.username)
   }, [profile, session?.username])
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
   const { refreshMs, pollingPaused } = useActiveApplication()
   const { lastEvent, connection } = useLiveEvents()
   const [mainTab, setMainTab] = useState<IncidentsMainTab>('approvals')
@@ -596,13 +596,8 @@ export function IncidentsPage() {
   }
 
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>Incidentes</h2>
-          <p>Incidentes deduplicados con su cronología y causa probable.</p>
-        </div>
-      </div>
+    <div className="page-stack page-top-rhythm">
+      <h2 className="sr-only">Incidentes</h2>
 
       {initialSkeleton ? (
         <IncidentsSkeleton label="Cargando incidentes…" />

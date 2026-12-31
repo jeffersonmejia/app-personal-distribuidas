@@ -4,11 +4,11 @@ import type { DatabaseMetricsItem, MetricPoint, RuleThresholds, ServiceHistoryIt
 import { useResource } from '../../shared/api/useResource'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { MetricChart } from '../../shared/ui/MetricChart'
-import { EmptyState, ResourceMessage } from '../../shared/ui/ResourceMessage'
+import { ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, OverviewSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
 
 type HealthTone = 'accent' | 'blue' | 'red' | 'indigo' | 'cyan' | 'purple' | 'orange' | 'green' | 'teal' | 'pink' | 'gray'
@@ -734,7 +734,7 @@ const SECTION_SKELETON_MS = 220
 
 export function OverviewPage() {
   const { session, csrfToken } = useAuth()
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
   const { activeApp, refreshMs } = useActiveApplication()
   const { lastEvent } = useLiveEvents()
   const [scope, setScope] = useState<OverviewScope>('app')
@@ -984,13 +984,8 @@ export function OverviewPage() {
   }
 
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>Inicio</h2>
-          <p>Resumen de salud y telemetría de tus servicios.</p>
-        </div>
-      </div>
+    <div className="page-stack page-top-rhythm">
+      <h2 className="sr-only">Inicio</h2>
 
       {initialSkeleton ? (
         <OverviewSkeleton />
@@ -1294,12 +1289,11 @@ export function OverviewPage() {
                   })()}
                 </div>
 
-                {overview.collectionStatus === 'UNKNOWN' && (
-                  <EmptyState>
-                    La fuente de métricas aún no tiene una observación confiable. No se interpreta como saludable.
-                  </EmptyState>
-                )}
-
+                <div
+                  className={`overview-content-surface${overview.collectionStatus === 'UNKNOWN' ? ' is-warming-up' : ''}`}
+                  aria-disabled={overview.collectionStatus === 'UNKNOWN' || undefined}
+                  inert={overview.collectionStatus === 'UNKNOWN' || undefined}
+                >
                 {sectionLoading ? (
                   <OverviewSectionSkeleton cards={5} charts={2} />
                 ) : isDatabaseScope && activeDb ? (() => {
@@ -2032,6 +2026,7 @@ export function OverviewPage() {
                   </div>
                   )
                 })()}
+                </div>
               </>
             )
           }}

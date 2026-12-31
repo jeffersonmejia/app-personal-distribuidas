@@ -9,14 +9,13 @@ import {
 } from '../../shared/api/client'
 import type { ActiveSession } from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
-import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
+import { SfIcon } from '../../shared/ui/SfIcon'
 import { useDeviceLocation } from '../../shared/security/useDeviceLocation'
 import { ProfileSectionSkeleton } from '../../shared/ui/Skeleton'
-import { useAuth } from '../auth/AuthContext'
+import { formatRoleLabel, isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { getDisplayFirstName, useUserProfile } from '../auth/useUserProfile'
 
 type ProfileSection = 'personal' | 'security'
-type HealthTone = 'accent' | 'blue' | 'indigo' | 'green' | 'orange' | 'purple' | 'teal' | 'red'
 
 type PhoneCountryCode = 'EC' | 'CO' | 'PE' | 'MX' | 'ES' | 'US' | 'AR' | 'CL'
 
@@ -200,6 +199,18 @@ function parseDeviceFromUserAgent(ua: string | null): {
   return { browser, os, deviceType }
 }
 
+function formatDisplayIp(raw: string): string {
+  const ip = raw.trim()
+  if (ip.includes(':') && ip.length > 22) {
+    const parts = ip.split(':').filter(Boolean)
+    if (parts.length >= 3) {
+      return `${parts[0]}:${parts[1]}:…:${parts[parts.length - 1]}`
+    }
+    return `${ip.slice(0, 10)}…${ip.slice(-5)}`
+  }
+  return ip
+}
+
 function formatRelativeTime(iso: string): string {
   const diffSeconds = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1_000))
   if (!Number.isFinite(diffSeconds)) return 'Reciente'
@@ -217,7 +228,9 @@ interface GroupedDeviceSessions {
   browser: string
   os: string
   deviceType: string
-  clientIp: string
+  publicIp: string
+  isp: string | null
+  ipLocationLabel: string | null
   hasCurrent: boolean
   latestActiveAt: string
   earliestStartedAt: string
@@ -228,7 +241,7 @@ function groupSessionsByDevice(sessions: ActiveSession[]): GroupedDeviceSessions
   const map = new Map<string, GroupedDeviceSessions>()
   for (const item of sessions) {
     const parsed = parseDeviceFromUserAgent(item.userAgent)
-    const ip = item.clientIp || '127.0.0.1'
+    const ip = item.publicIp || item.clientIp || '127.0.0.1'
     const key = `${parsed.browser}|${parsed.os}|${parsed.deviceType}|${ip}`
     const existing = map.get(key)
     if (!existing) {
@@ -237,7 +250,9 @@ function groupSessionsByDevice(sessions: ActiveSession[]): GroupedDeviceSessions
         browser: parsed.browser,
         os: parsed.os,
         deviceType: parsed.deviceType,
-        clientIp: ip,
+        publicIp: ip,
+        isp: item.isp ?? null,
+        ipLocationLabel: item.locationLabel ?? null,
         hasCurrent: item.current,
         latestActiveAt: item.lastActiveAt,
         earliestStartedAt: item.startedAt,
@@ -245,6 +260,8 @@ function groupSessionsByDevice(sessions: ActiveSession[]): GroupedDeviceSessions
       })
     } else {
       existing.sessions.push(item)
+      if (!existing.isp && item.isp) existing.isp = item.isp
+      if (!existing.ipLocationLabel && item.locationLabel) existing.ipLocationLabel = item.locationLabel
       if (item.current) existing.hasCurrent = true
       if (new Date(item.lastActiveAt).getTime() > new Date(existing.latestActiveAt).getTime()) {
         existing.latestActiveAt = item.lastActiveAt
@@ -267,30 +284,6 @@ function groupSessionsByDevice(sessions: ActiveSession[]): GroupedDeviceSessions
       if (a.hasCurrent !== b.hasCurrent) return a.hasCurrent ? -1 : 1
       return new Date(b.latestActiveAt).getTime() - new Date(a.latestActiveAt).getTime()
     })
-}
-
-function ProfileStatCard({
-  label,
-  value,
-  icon,
-  tone,
-}: {
-  label: string
-  value: string
-  icon: SfIconName
-  tone: HealthTone
-}) {
-  return (
-    <article className={`metric-card health-card health-tone-${tone}`}>
-      <div className="health-card-top">
-        <span className="health-icon-badge" aria-hidden="true">
-          <SfIcon name={icon} size={15} />
-        </span>
-        <p>{label}</p>
-      </div>
-      <strong className="health-value profile-stat-value">{value}</strong>
-    </article>
-  )
 }
 
 export function ProfilePage() {
@@ -326,6 +319,7 @@ export function ProfilePage() {
   const [deviceSubPages, setDeviceSubPages] = useState<Record<string, number>>({})
   const [sessionsError, setSessionsError] = useState<string | null>(null)
   const [revokingId, setRevokingId] = useState<string | null>(null)
+  const [copiedIpId, setCopiedIpId] = useState<string | null>(null)
   const timerRef = useRef<number | null>(null)
 
   const loadSessions = useCallback(async () => {
@@ -505,22 +499,45 @@ export function ProfilePage() {
     setRememberedUsername('')
   }
 
+  const handleCopyIp = (sessionId: string, fullIp: string) => {
+    void navigator.clipboard?.writeText(fullIp).catch(() => undefined)
+    setCopiedIpId(sessionId)
+    window.setTimeout(() => {
+      setCopiedIpId((current) => (current === sessionId ? null : current))
+    }, 1500)
+  }
+
+  const cancelEditing = () => {
+    setFirstNames(profile.firstNames)
+    setLastNames(profile.lastNames)
+    setEmail(profile.email)
+    const parsed = parseStoredPhone(profile.phone)
+    setPhoneCountry(parsed.countryCode)
+    setPhoneDigits(parsed.nationalDigits)
+    setEditingRow(null)
+  }
+
+  const isNameDirty =
+    firstNames.trim() !== profile.firstNames.trim() ||
+    lastNames.trim() !== profile.lastNames.trim()
+  const isEmailDirty = email.trim() !== profile.email.trim()
+  const isPhoneDirty = formattedPhoneDisplay !== profile.phone.trim()
+
   const displayFirstName = getDisplayFirstName({ firstNames }, session?.username)
   const fullName = [firstNames.trim(), lastNames.trim()].filter(Boolean).join(' ') || displayFirstName
-  const roleLabel = session?.role === 'ADMIN' ? 'Administrador' : 'Operador'
-  const permissionsLabel = session?.role === 'ADMIN' ? 'Lectura y escritura' : 'Solo lectura'
+  const roleLabel = formatRoleLabel(session?.role)
+  const permissionsLabel =
+    session?.role === 'DESARROLLADOR'
+      ? 'Lectura, escritura y feedback'
+      : isAdminOrDev(session?.role)
+        ? 'Lectura y escritura'
+        : 'Solo lectura'
   const skeletonConfig = PROFILE_SKELETON_CONFIG[section]
   const currentTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local'
-  const currentScreen = `${window.screen.width}×${window.screen.height}`
 
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>Perfil</h2>
-          <p>Información personal y seguridad de tu cuenta.</p>
-        </div>
-      </div>
+    <div className="page-stack page-top-rhythm">
+      <h2 className="sr-only">Perfil</h2>
 
       <div className="overview-toolbar">
         <div className="ios-segmented-control" role="tablist" aria-label="Subsecciones de perfil">
@@ -550,7 +567,7 @@ export function ProfilePage() {
       ) : (
         <div key={section} className="section-fade-in">
           {section === 'personal' && (
-            <div className="gstack-wrap" aria-label="Información personal">
+            <div className="profile-matte-wrap" aria-label="Información personal">
               <input
                 ref={avatarInputRef}
                 type="file"
@@ -560,63 +577,63 @@ export function ProfilePage() {
                 onChange={(event) => void handleAvatarUpload(event.target.files?.[0] ?? null)}
               />
 
-              <div className="gstack-list">
-                <div className="gstack-item">
-                  <button
-                    type="button"
-                    className="gstack-row"
-                    disabled={uploadingAvatar}
-                    onClick={() => avatarInputRef.current?.click()}
-                  >
-                    <span className="gstack-icon" aria-hidden="true">
-                      <SfIcon name="camera" size={20} />
-                    </span>
-                    <span className="gstack-copy">
-                      <strong>Foto de perfil</strong>
-                      <span>{uploadingAvatar ? 'Subiendo foto…' : 'Toca para actualizar tu foto'}</span>
-                    </span>
-                    <span className="profile-avatar-preview gstack-avatar" aria-hidden="true">
-                      {profile.avatarUrl && !avatarBroken ? (
-                        <img
-                          src={profile.avatarUrl}
-                          alt=""
-                          onError={() => setAvatarBroken(true)}
-                        />
-                      ) : (
-                        <SfIcon name="personCircle" size={38} />
-                      )}
-                    </span>
-                  </button>
-                  {((profile.avatarUrl && !avatarBroken) || avatarFeedback) && (
-                    <div className="gstack-subbar">
-                      {avatarFeedback && (
-                        <p
-                          className={avatarFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}
-                          role={avatarFeedback.kind === 'error' ? 'alert' : 'status'}
-                        >
-                          {avatarFeedback.text}
-                        </p>
-                      )}
-                      {profile.avatarUrl && !avatarBroken && (
-                        <button
-                          type="button"
-                          className="button button-secondary gstack-mini-btn"
-                          disabled={uploadingAvatar}
-                          onClick={() => void handleAvatarRemove()}
-                        >
-                          Quitar foto
-                        </button>
-                      )}
+              <div className="profile-matte-group">
+                <div className="profile-matte-row-wrap">
+                  <div className="profile-matte-avatar-row">
+                    <button
+                      type="button"
+                      className="gstack-row profile-matte-row-btn"
+                      disabled={uploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                    >
+                      <span className="gstack-icon" aria-hidden="true">
+                        <SfIcon name="camera" size={18} />
+                      </span>
+                      <span className="gstack-copy">
+                        <strong>Foto de perfil</strong>
+                        <span>{uploadingAvatar ? 'Subiendo foto…' : 'Toca para actualizar tu foto'}</span>
+                      </span>
+                      <span className="profile-avatar-preview gstack-avatar" aria-hidden="true">
+                        {profile.avatarUrl && !avatarBroken ? (
+                          <img
+                            src={profile.avatarUrl}
+                            alt=""
+                            onError={() => setAvatarBroken(true)}
+                          />
+                        ) : (
+                          <SfIcon name="personCircle" size={38} />
+                        )}
+                      </span>
+                    </button>
+                    {profile.avatarUrl && !avatarBroken && (
+                      <button
+                        type="button"
+                        className="training-cfg-ghost-btn profile-remove-photo-btn"
+                        disabled={uploadingAvatar}
+                        onClick={() => void handleAvatarRemove()}
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                  {avatarFeedback && (
+                    <div className="profile-matte-feedback">
+                      <p
+                        className={avatarFeedback.kind === 'error' ? 'field-error' : 'feedback-success'}
+                        role={avatarFeedback.kind === 'error' ? 'alert' : 'status'}
+                      >
+                        {avatarFeedback.text}
+                      </p>
                     </div>
                   )}
                 </div>
 
-                <div className="gstack-item">
+                <div className="profile-matte-row-wrap">
                   <button
                     type="button"
-                    className="gstack-row"
+                    className="gstack-row profile-matte-row-btn"
                     aria-expanded={editingRow === 'name'}
-                    onClick={() => setEditingRow((cur) => (cur === 'name' ? null : 'name'))}
+                    onClick={() => (editingRow === 'name' ? cancelEditing() : setEditingRow('name'))}
                   >
                     <span className="gstack-icon" aria-hidden="true">
                       <SfIcon name="person" size={20} />
@@ -625,11 +642,14 @@ export function ProfilePage() {
                       <strong>Nombre</strong>
                       <span>{fullName}</span>
                     </span>
-                    <span className="gstack-action-hint">{editingRow === 'name' ? 'Cerrar' : 'Editar'}</span>
+                    {editingRow !== 'name' && <span className="gstack-action-hint">Editar</span>}
                   </button>
                   {editingRow === 'name' && (
                     <form
-                      className="gstack-editor section-fade-in"
+                      className="profile-inline-editor section-fade-in"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') cancelEditing()
+                      }}
                       onSubmit={(event) => {
                         handleSavePersonal(event)
                         setEditingRow(null)
@@ -638,58 +658,57 @@ export function ProfilePage() {
                       <div className="form-grid">
                         <div className="form-field">
                           <label htmlFor="profile-first-names">Nombres completos</label>
-                          <span className="profile-input-wrap">
-                            <SfIcon name="person" size={16} className="login-input-icon" />
-                            <input
-                              id="profile-first-names"
-                              className="glass-input"
-                              type="text"
-                              required
-                              placeholder="Tus nombres completos"
-                              value={firstNames}
-                              onChange={(event) => {
-                                setFirstNames(event.target.value)
-                                setFeedback(null)
-                              }}
-                            />
-                          </span>
+                          <input
+                            id="profile-first-names"
+                            className="profile-matte-input"
+                            type="text"
+                            required
+                            autoFocus
+                            placeholder="Tus nombres completos"
+                            value={firstNames}
+                            onChange={(event) => {
+                              setFirstNames(event.target.value)
+                              setFeedback(null)
+                            }}
+                          />
                         </div>
                         <div className="form-field">
                           <label htmlFor="profile-last-names">Apellidos completos</label>
-                          <span className="profile-input-wrap">
-                            <SfIcon name="person" size={16} className="login-input-icon" />
-                            <input
-                              id="profile-last-names"
-                              className="glass-input"
-                              type="text"
-                              placeholder="Tus apellidos completos"
-                              value={lastNames}
-                              onChange={(event) => {
-                                setLastNames(event.target.value)
-                                setFeedback(null)
-                              }}
-                            />
-                          </span>
+                          <input
+                            id="profile-last-names"
+                            className="profile-matte-input"
+                            type="text"
+                            placeholder="Tus apellidos completos"
+                            value={lastNames}
+                            onChange={(event) => {
+                              setLastNames(event.target.value)
+                              setFeedback(null)
+                            }}
+                          />
                         </div>
                       </div>
-                      <div className="inline-actions">
-                        <button type="submit" className="button button-primary profile-save-btn">
-                          Guardar
-                        </button>
-                        <button type="button" className="button button-secondary" onClick={() => setEditingRow(null)}>
+                      <div className="profile-editor-actions">
+                        <button type="button" className="training-cfg-ghost-btn" onClick={cancelEditing}>
                           Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="button button-primary profile-save-btn"
+                          disabled={!isNameDirty || !firstNames.trim()}
+                        >
+                          Guardar
                         </button>
                       </div>
                     </form>
                   )}
                 </div>
 
-                <div className="gstack-item">
+                <div className="profile-matte-row-wrap">
                   <button
                     type="button"
-                    className="gstack-row"
+                    className="gstack-row profile-matte-row-btn"
                     aria-expanded={editingRow === 'email'}
-                    onClick={() => setEditingRow((cur) => (cur === 'email' ? null : 'email'))}
+                    onClick={() => (editingRow === 'email' ? cancelEditing() : setEditingRow('email'))}
                   >
                     <span className="gstack-icon" aria-hidden="true">
                       <SfIcon name="mail" size={20} />
@@ -698,11 +717,14 @@ export function ProfilePage() {
                       <strong>Correo electrónico</strong>
                       <span>{email.trim() || 'No configurado'}</span>
                     </span>
-                    <span className="gstack-action-hint">{editingRow === 'email' ? 'Cerrar' : 'Editar'}</span>
+                    {editingRow !== 'email' && <span className="gstack-action-hint">Editar</span>}
                   </button>
                   {editingRow === 'email' && (
                     <form
-                      className="gstack-editor section-fade-in"
+                      className="profile-inline-editor section-fade-in"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') cancelEditing()
+                      }}
                       onSubmit={(event) => {
                         handleSaveContact(event)
                         setEditingRow(null)
@@ -710,32 +732,38 @@ export function ProfilePage() {
                     >
                       <div className="form-field">
                         <label htmlFor="gstack-email">Correo electrónico</label>
-                        <span className="profile-input-wrap">
-                          <SfIcon name="mail" size={16} className="login-input-icon" />
-                          <input
-                            id="gstack-email"
-                            className="glass-input"
-                            type="email"
-                            placeholder="tu@correo.com"
-                            value={email}
-                            onChange={(event) => setEmail(event.target.value)}
-                          />
-                        </span>
+                        <input
+                          id="gstack-email"
+                          className="profile-matte-input"
+                          type="email"
+                          autoFocus
+                          placeholder="tu@correo.com"
+                          value={email}
+                          onChange={(event) => setEmail(event.target.value)}
+                        />
                       </div>
-                      <div className="inline-actions">
-                        <button type="submit" className="button button-primary profile-save-btn">Guardar</button>
-                        <button type="button" className="button button-secondary" onClick={() => setEditingRow(null)}>Cancelar</button>
+                      <div className="profile-editor-actions">
+                        <button type="button" className="training-cfg-ghost-btn" onClick={cancelEditing}>
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="button button-primary profile-save-btn"
+                          disabled={!isEmailDirty}
+                        >
+                          Guardar
+                        </button>
                       </div>
                     </form>
                   )}
                 </div>
 
-                <div className="gstack-item">
+                <div className="profile-matte-row-wrap">
                   <button
                     type="button"
-                    className="gstack-row"
+                    className="gstack-row profile-matte-row-btn"
                     aria-expanded={editingRow === 'phone'}
-                    onClick={() => setEditingRow((cur) => (cur === 'phone' ? null : 'phone'))}
+                    onClick={() => (editingRow === 'phone' ? cancelEditing() : setEditingRow('phone'))}
                   >
                     <span className="gstack-icon" aria-hidden="true">
                       <SfIcon name="phone" size={20} />
@@ -744,11 +772,14 @@ export function ProfilePage() {
                       <strong>Teléfono</strong>
                       <span>{formattedPhoneDisplay || 'No configurado'}</span>
                     </span>
-                    <span className="gstack-action-hint">{editingRow === 'phone' ? 'Cerrar' : 'Editar'}</span>
+                    {editingRow !== 'phone' && <span className="gstack-action-hint">Editar</span>}
                   </button>
                   {editingRow === 'phone' && (
                     <form
-                      className="gstack-editor section-fade-in"
+                      className="profile-inline-editor section-fade-in"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') cancelEditing()
+                      }}
                       onSubmit={(event) => {
                         if (phoneDigits.length > 0 && phoneDigits.length < selectedPhoneCountry.maxDigits) {
                           event.preventDefault()
@@ -780,16 +811,17 @@ export function ProfilePage() {
                         </div>
                         <div className="form-field">
                           <label htmlFor="gstack-phone">Número</label>
-                          <span className="profile-input-wrap phone-input-wrap">
+                          <div className="profile-phone-input-group">
                             <span className="phone-prefix-pill" aria-hidden="true">
                               {selectedPhoneCountry.dialCode}
                             </span>
                             <input
                               id="gstack-phone"
-                              className="glass-input phone-number-input"
+                              className="profile-phone-raw-input"
                               type="tel"
                               inputMode="numeric"
                               autoComplete="tel-national"
+                              autoFocus
                               placeholder={selectedPhoneCountry.placeholder}
                               value={formatNationalDigits(phoneDigits, selectedPhoneCountry.groups)}
                               onChange={(event) => {
@@ -799,27 +831,32 @@ export function ProfilePage() {
                                 setPhoneDigits(onlyDigits)
                               }}
                             />
-                          </span>
+                          </div>
                         </div>
                       </div>
-                      <div className="inline-actions">
+                      <div className="profile-editor-actions">
+                        <button type="button" className="training-cfg-ghost-btn" onClick={cancelEditing}>
+                          Cancelar
+                        </button>
                         <button
                           type="submit"
                           className="button button-primary profile-save-btn"
-                          disabled={phoneDigits.length > 0 && phoneDigits.length < selectedPhoneCountry.maxDigits}
+                          disabled={
+                            !isPhoneDirty ||
+                            (phoneDigits.length > 0 && phoneDigits.length < selectedPhoneCountry.maxDigits)
+                          }
                         >
                           Guardar
                         </button>
-                        <button type="button" className="button button-secondary" onClick={() => setEditingRow(null)}>Cancelar</button>
                       </div>
                     </form>
                   )}
                 </div>
 
-                <div className="gstack-item">
-                  <div className="gstack-row is-static">
+                <div className="profile-matte-row-wrap">
+                  <div className="gstack-row profile-matte-row-btn is-static">
                     <span className="gstack-icon" aria-hidden="true">
-                      <SfIcon name="shieldCheck" size={20} />
+                      <SfIcon name="shieldCheck" size={18} />
                     </span>
                     <span className="gstack-copy">
                       <strong>Rol y permisos</strong>
@@ -828,10 +865,10 @@ export function ProfilePage() {
                   </div>
                 </div>
 
-                <div className="gstack-item">
-                  <div className="gstack-row is-static">
+                <div className="profile-matte-row-wrap">
+                  <div className="gstack-row profile-matte-row-btn is-static">
                     <span className="gstack-icon" aria-hidden="true">
-                      <SfIcon name="lock" size={20} />
+                      <SfIcon name="lock" size={18} />
                     </span>
                     <span className="gstack-copy">
                       <strong>Usuario de acceso</strong>
@@ -853,26 +890,18 @@ export function ProfilePage() {
             const pagedDevices = groupedDevices.slice(start, start + SESSIONS_PER_PAGE)
 
             return (
-              <>
-                <section className="health-section" aria-label="Resumen de sesiones">
-                  <div className="metric-grid">
-                    <ProfileStatCard label="Dispositivos activos" value={String(groupedDevices.length)} icon="shieldCheck" tone="accent" />
-                    <ProfileStatCard label="Sesiones totales" value={String(sessions.length)} icon="server" tone="accent" />
-                    <ProfileStatCard label="Zona horaria" value={currentTimeZone} icon="clock" tone="accent" />
-                  </div>
-                </section>
-
-                <section className="detail-card profile-glass-card" aria-label="Dónde iniciaste sesión">
-                  <div className="security-sessions-head" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem' }}>
+              <div className="profile-matte-wrap">
+                <section className="profile-matte-group" aria-label="Sesiones activas">
+                  <div className="profile-sec-head">
                     <div>
-                      <h3>Dónde iniciaste sesión</h3>
-                      <p className="settings-helper">
-                        Sesiones agrupadas por dispositivo, navegador, IP y ubicación autorizada.
+                      <h3>Sesiones activas</h3>
+                      <p>
+                        {groupedDevices.length} {groupedDevices.length === 1 ? 'dispositivo' : 'dispositivos'} · {sessions.length} {sessions.length === 1 ? 'sesión' : 'sesiones'} · {currentTimeZone}
                       </p>
                     </div>
                     <button
                       type="button"
-                      className="button button-secondary session-revoke-btn"
+                      className="training-cfg-ghost-btn"
                       disabled={locationStatus === 'requesting'}
                       onClick={() => void requestLocation()}
                     >
@@ -885,85 +914,54 @@ export function ProfilePage() {
                   </div>
 
                   {sessionsError && (
-                    <p className="field-error" role="alert">{sessionsError}</p>
+                    <div className="profile-matte-feedback">
+                      <p className="field-error" role="alert">{sessionsError}</p>
+                    </div>
                   )}
 
-                  <ul className="session-device-list">
+                  <ul className="profile-sec-list">
                     {pagedDevices.map((group) => {
                       const otherCount = group.sessions.filter((s) => !s.current).length
                       const expanded = Boolean(expandedDevices[group.key])
+                      const hasPrecise = group.hasCurrent && Boolean(deviceLocation?.label)
+                      const resolvedLocation = hasPrecise
+                        ? deviceLocation!.label
+                        : group.ipLocationLabel
+                      const summaryParts = [
+                        ...(resolvedLocation ? [resolvedLocation] : []),
+                        formatRelativeTime(group.latestActiveAt),
+                      ]
                       return (
-                        <li key={group.key} className={`session-device-group${group.hasCurrent ? ' is-current' : ''}`}>
-                          <div className="session-device-row-main">
-                            <div className="session-device-icon" aria-hidden="true">
-                              <SfIcon name={group.hasCurrent ? 'shieldCheck' : 'server'} size={18} />
-                            </div>
-                            <div className="session-device-info">
-                              <div className="session-device-title">
+                        <li key={group.key} className="profile-sec-row-wrap">
+                          <div className="profile-sec-row">
+                            <div className="profile-sec-copy">
+                              <div className="profile-sec-title">
                                 <strong>{group.browser} en {group.os}</strong>
                                 {group.hasCurrent && (
-                                  <span className="status-traffic-pill service-node-pill tone-green">
-                                    <i className="traffic-dot" aria-hidden="true" />
+                                  <span className="rules-status-inline profile-current-tag">
+                                    <span className="traffic-dot tone-green" aria-hidden="true" />
                                     <span>Este dispositivo</span>
                                   </span>
                                 )}
-                                {group.sessions.length > 1 && (
-                                  <span className="pill-tag">{group.sessions.length} sesiones</span>
-                                )}
                               </div>
-                              <div className="session-meta-grid">
-                                <span className="session-meta-tile">
-                                  <SfIcon name="server" size={13} />
-                                  <span>
-                                    <small>Dispositivo</small>
-                                    <strong>
-                                      {group.deviceType}
-                                      {group.hasCurrent ? `, ${currentScreen}, ${navigator.language}` : ''}
-                                    </strong>
-                                  </span>
-                                </span>
-                                <span className="session-meta-tile">
-                                  <SfIcon name="waveform" size={13} />
-                                  <span>
-                                    <small>Red</small>
-                                    <strong>IP {group.clientIp}</strong>
-                                  </span>
-                                </span>
-                                <span className="session-meta-tile">
-                                  <SfIcon name="pin" size={13} />
-                                  <span>
-                                    <small>Ubicación</small>
-                                    <strong>
-                                      {group.hasCurrent && deviceLocation
-                                        ? `${deviceLocation.label}${deviceLocation.accuracyMeters ? ` (±${deviceLocation.accuracyMeters} m)` : ''}`
-                                        : group.hasCurrent && locationStatus === 'denied'
-                                          ? 'No autorizada'
-                                          : 'Sin registro'}
-                                    </strong>
-                                  </span>
-                                </span>
-                                <span className="session-meta-tile">
-                                  <SfIcon name="clock" size={13} />
-                                  <span>
-                                    <small>Actividad</small>
-                                    <strong>{formatRelativeTime(group.latestActiveAt)}</strong>
-                                  </span>
-                                </span>
-                              </div>
+                              <span className="profile-sec-meta">{summaryParts.join(' · ')}</span>
                             </div>
-                            <div className="inline-actions">
-                              {group.sessions.length > 1 && (
-                                <button
-                                  type="button"
-                                  className="button button-secondary session-revoke-btn"
-                                  onClick={() => setExpandedDevices((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
-                                >
-                                  {expanded ? 'Ocultar' : `Ver (${group.sessions.length})`}
-                                </button>
-                              )}
+
+                            <div className="profile-sec-actions">
                               <button
                                 type="button"
-                                className="button button-secondary button-danger session-revoke-btn"
+                                className="training-cfg-ghost-btn"
+                                onClick={() => setExpandedDevices((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
+                              >
+                                {expanded
+                                  ? 'Ocultar'
+                                  : group.sessions.length > 1
+                                    ? `Ver (${group.sessions.length})`
+                                    : 'Ver'}
+                              </button>
+                              <button
+                                type="button"
+                                className="training-cfg-ghost-btn profile-danger-ghost"
                                 disabled={revokingId === group.key}
                                 onClick={() => void handleRevokeDeviceGroup(group)}
                               >
@@ -978,37 +976,59 @@ export function ProfilePage() {
                             </div>
                           </div>
 
-                          {expanded && group.sessions.length > 1 && (() => {
+                          {expanded && (() => {
                             const totalSubPages = Math.max(1, Math.ceil(group.sessions.length / SUB_SESSIONS_PER_PAGE))
                             const currentSubPage = Math.min(deviceSubPages[group.key] ?? 1, totalSubPages)
                             const subStart = (currentSubPage - 1) * SUB_SESSIONS_PER_PAGE
                             const pagedSubSessions = group.sessions.slice(subStart, subStart + SUB_SESSIONS_PER_PAGE)
                             return (
-                              <>
-                                <ul className="session-sublist">
-                                  {pagedSubSessions.map((item) => (
-                                    <li key={item.id} className="session-subitem">
-                                      <div className="session-device-meta">
-                                        <strong>{item.current ? 'Sesión actual' : 'Sesión anterior'}</strong>
-                                        <span>Inicio {new Date(item.startedAt).toLocaleString()}</span>
-                                        <span>{formatRelativeTime(item.lastActiveAt)}</span>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        className="button button-quiet button-danger session-revoke-btn"
-                                        disabled={revokingId === item.id}
-                                        onClick={() => void handleRevokeSession(item)}
-                                      >
-                                        {revokingId === item.id ? 'Cerrando…' : 'Cerrar'}
-                                      </button>
-                                    </li>
-                                  ))}
+                              <div className="profile-sec-subwrap">
+                                <ul className="profile-sec-sublist">
+                                  {pagedSubSessions.map((item) => {
+                                    const subPrecise = item.current && Boolean(deviceLocation?.label)
+                                    const subLoc = subPrecise ? deviceLocation!.label : (item.locationLabel ?? null)
+                                    const subSrc = subPrecise ? 'Precisa' : (item.locationLabel ? 'Aprox. por IP' : null)
+                                    const subIp = item.publicIp || item.clientIp || group.publicIp
+                                    const subIsp = item.isp || group.isp
+                                    const isCopied = copiedIpId === item.id
+                                    const subMeta = [
+                                      ...(subLoc ? [subLoc] : []),
+                                      ...(subSrc ? [subSrc] : []),
+                                      formatRelativeTime(item.lastActiveAt),
+                                    ]
+                                    return (
+                                      <li key={item.id} className="profile-sec-subitem">
+                                        <div className="profile-sec-subcopy">
+                                          <strong>{item.current ? 'Sesión actual' : 'Sesión anterior'}</strong>
+                                          <span className="profile-sec-meta">{subMeta.join(' · ')}</span>
+                                          <span className="profile-sec-network">
+                                            <button
+                                              type="button"
+                                              className="profile-sec-ip-btn"
+                                              title={`${subIp} (clic para copiar)`}
+                                              aria-label={`Copiar dirección IP ${subIp}`}
+                                              onClick={() => handleCopyIp(item.id, subIp)}
+                                            >
+                                              {isCopied ? 'IP copiada' : formatDisplayIp(subIp)}
+                                            </button>
+                                            {subIsp && <span>{' · '}{subIsp}</span>}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          className="training-cfg-ghost-btn profile-danger-ghost"
+                                          disabled={revokingId === item.id}
+                                          onClick={() => void handleRevokeSession(item)}
+                                        >
+                                          {revokingId === item.id ? 'Cerrando…' : 'Cerrar'}
+                                        </button>
+                                      </li>
+                                    )
+                                  })}
                                 </ul>
                                 {totalSubPages > 1 && (
                                   <div className="pagination">
-                                    <span>
-                                      Mostrando {subStart + 1}–{Math.min(subStart + SUB_SESSIONS_PER_PAGE, group.sessions.length)} de {group.sessions.length} sesiones, página {currentSubPage} de {totalSubPages}
-                                    </span>
+                                    <span>Página {currentSubPage} de {totalSubPages}</span>
                                     <div>
                                       <button
                                         type="button"
@@ -1029,7 +1049,7 @@ export function ProfilePage() {
                                     </div>
                                   </div>
                                 )}
-                              </>
+                              </div>
                             )
                           })()}
                         </li>
@@ -1038,45 +1058,45 @@ export function ProfilePage() {
                   </ul>
 
                   {totalDevicePages > 1 && (
-                    <div className="pagination">
-                      <span>
-                        Mostrando {start + 1}–{Math.min(start + SESSIONS_PER_PAGE, groupedDevices.length)} de {groupedDevices.length} dispositivos, página {safePage} de {totalDevicePages}
-                      </span>
-                      <div>
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          disabled={safePage <= 1}
-                          onClick={() => setSessionsPage((p) => Math.max(1, p - 1))}
-                        >
-                          Anterior
-                        </button>
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          disabled={safePage >= totalDevicePages}
-                          onClick={() => setSessionsPage((p) => Math.min(totalDevicePages, p + 1))}
-                        >
-                          Siguiente
-                        </button>
+                    <div className="profile-matte-feedback">
+                      <div className="pagination">
+                        <span>Página {safePage} de {totalDevicePages}</span>
+                        <div>
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            disabled={safePage <= 1}
+                            onClick={() => setSessionsPage((p) => Math.max(1, p - 1))}
+                          >
+                            Anterior
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            disabled={safePage >= totalDevicePages}
+                            onClick={() => setSessionsPage((p) => Math.min(totalDevicePages, p + 1))}
+                          >
+                            Siguiente
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
                 </section>
 
-                <section className="detail-card profile-glass-card" aria-label="Recordar usuario en este navegador">
-                  <div className="profile-pref-row">
+                <section className="profile-matte-group" aria-label="Recordar usuario en este navegador">
+                  <div className="profile-sec-head">
                     <div>
-                      <strong>Recordar usuario al iniciar sesión</strong>
-                      <p className="settings-helper">
+                      <h3>Recordar usuario al iniciar sesión</h3>
+                      <p>
                         {rememberedUsername
-                          ? `Actualmente se recuerda «${rememberedUsername}» en este navegador.`
+                          ? `Recordando «${rememberedUsername}» en este navegador.`
                           : 'No hay ningún usuario guardado en este navegador.'}
                       </p>
                     </div>
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="training-cfg-ghost-btn"
                       disabled={!rememberedUsername}
                       onClick={handleClearRemembered}
                     >
@@ -1084,7 +1104,7 @@ export function ProfilePage() {
                     </button>
                   </div>
                 </section>
-              </>
+              </div>
             )
           })()}
         </div>
