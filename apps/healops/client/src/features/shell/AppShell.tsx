@@ -314,7 +314,7 @@ export function AppShell() {
     canAccessModule(session, previewRole, item.moduleKey),
   )
   const canSwitchPreviewRole = actualRole === 'DESARROLLADOR'
-  const roleDisplayName = formatRoleLabel(actualRole ?? session?.role)
+  const roleDisplayName = formatRoleLabel(previewRole ?? session?.role)
   const previewRoleLabel = previewRole ? formatRoleLabel(previewRole) : null
   const islandStatus = formatIslandStatus(appStatus)
   const wsStatus = formatWsStatus(connection)
