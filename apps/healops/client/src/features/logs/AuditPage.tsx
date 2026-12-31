@@ -1,13 +1,60 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { listAuditLogs } from '../../shared/api/client'
 import type { AuditLogItem } from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
-import { EmptyState, getApiErrorMessage } from '../../shared/ui/ResourceMessage'
-import { SfIcon } from '../../shared/ui/SfIcon'
+import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
+import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
+import { EmptyState } from '../../shared/ui/ResourceMessage'
+import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { SkeletonBlock } from '../../shared/ui/Skeleton'
 import { formatRoleLabel, isAdminOrDev, useAuth } from '../auth/AuthContext'
 import './logs.css'
+
+function getUserInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+}
+
+function getRoleTierClass(role: string): 'role-dev' | 'role-admin' | 'role-operator' {
+  const upper = role.trim().toUpperCase()
+  if (upper === 'DESARROLLADOR' || upper === 'DEVELOPER') return 'role-dev'
+  if (upper === 'ADMIN' || upper === 'ADMINISTRADOR') return 'role-admin'
+  return 'role-operator'
+}
+
+function getActionBadgeMeta(action: string): {
+  icon: SfIconName
+  tone: 'is-create' | 'is-delete' | 'is-security' | 'is-update'
+} {
+  const upper = action.trim().toUpperCase()
+  if (upper.includes('DELETE') || upper.includes('REMOVE') || upper.includes('REVOKE')) {
+    return { icon: 'trash', tone: 'is-delete' }
+  }
+  if (
+    upper.startsWith('AUTH_')
+    || upper.includes('_ROLE_')
+    || upper.includes('_ACTIVE_')
+    || upper.includes('_SECRET_')
+  ) {
+    const icon: SfIconName =
+      upper.includes('LOGIN') || upper.includes('LOGOUT') || upper.includes('SECRET')
+        ? 'lock'
+        : 'shieldCheck'
+    return { icon, tone: 'is-security' }
+  }
+  if (upper.includes('CREATE') || upper.includes('ADD') || upper.includes('SUBMIT')) {
+    return { icon: 'plus', tone: 'is-create' }
+  }
+  const icon: SfIconName =
+    upper.startsWith('RECOVERY_') || upper.startsWith('SERVICE_') ? 'bolt' : 'sliders'
+  return { icon, tone: 'is-update' }
+}
 
 type AuditDateRange = '24h' | '7d' | '30d' | 'all'
 type AuditModuleFilter = 'ALL' | 'AUTH' | 'APPLICATIONS' | 'RULES' | 'USERS' | 'FEEDBACK' | 'SERVICES'
@@ -381,10 +428,43 @@ export function AuditPage() {
   const [auditActors, setAuditActors] = useState<string[]>([])
   const [auditActions, setAuditActions] = useState<string[]>([])
   const [auditLoading, setAuditLoading] = useState(true)
-  const [auditError, setAuditError] = useState<string | null>(null)
-  const [auditPage, setAuditPage] = useState(1)
-  const [auditPageSize, setAuditPageSize] = useState(10)
+  const [auditError, setAuditError] = useState<unknown>(null)
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null)
+  const [brokenAvatars, setBrokenAvatars] = useState<Record<string, boolean>>({})
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filtersRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!filtersOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (filtersRef.current && !filtersRef.current.contains(event.target as Node)) {
+        setFiltersOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFiltersOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [filtersOpen])
+
+  const activeSecondaryFilters =
+    (roleFilter !== 'ALL' ? 1 : 0)
+    + (moduleFilter !== 'ALL' ? 1 : 0)
+    + (actorFilter !== 'ALL' ? 1 : 0)
+    + (actionFilter !== 'ALL' ? 1 : 0)
+
+  const resetSecondaryFilters = () => {
+    setRoleFilter('ALL')
+    setModuleFilter('ALL')
+    setActorFilter('ALL')
+    setActionFilter('ALL')
+    auditPagination.resetPage()
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedAuditQuery(auditQuery), 220)
@@ -395,6 +475,7 @@ export function AuditPage() {
     if (!session || !canViewAudit) return
     setAuditLoading(true)
     try {
+      const startedAt = Date.now()
       const response = await listAuditLogs(session.accessToken, {
         q: debouncedAuditQuery.trim() || undefined,
         actor: actorFilter !== 'ALL' ? actorFilter : undefined,
@@ -404,13 +485,14 @@ export function AuditPage() {
         from: computeAuditFromIso(auditDateRange),
         limit: 200,
       })
+      const remaining = Math.max(0, 150 - (Date.now() - startedAt))
+      if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining))
       setAuditItems(response.items)
       setAuditActors(response.actors)
       setAuditActions(response.actions)
-      setAuditPage(1)
       setAuditError(null)
     } catch (error) {
-      setAuditError(getApiErrorMessage(error))
+      setAuditError(error)
     } finally {
       setAuditLoading(false)
     }
@@ -497,10 +579,8 @@ export function AuditPage() {
     return item.actorUsername
   }, [])
 
-  const totalAuditPages = Math.max(1, Math.ceil(auditItems.length / auditPageSize))
-  const safeAuditPage = Math.min(auditPage, totalAuditPages)
-  const auditStart = (safeAuditPage - 1) * auditPageSize
-  const pagedAuditItems = auditItems.slice(auditStart, auditStart + auditPageSize)
+  const auditPagination = usePagination(auditItems.length)
+  const pagedAuditItems = auditPagination.slice(auditItems)
 
   const hasAuditFilters =
     Boolean(auditQuery.trim())
@@ -536,63 +616,116 @@ export function AuditPage() {
               value={auditQuery}
               onChange={(event) => {
                 setAuditQuery(event.target.value)
-                setAuditPage(1)
+                auditPagination.resetPage()
               }}
             />
           </span>
 
-          <IosSelect
-            ariaLabel="Filtrar por rol"
-            value={roleFilter}
-            options={[
-              { value: 'ALL', label: 'Todos los roles' },
-              { value: 'DESARROLLADOR', label: 'Desarrollador' },
-              { value: 'ADMIN', label: 'Administrador' },
-              { value: 'OPERADOR', label: 'Operador' },
-            ]}
-            onChange={(next) => {
-              setRoleFilter(next)
-              setAuditPage(1)
-            }}
-          />
+          <div className="audit-filters-anchor" ref={filtersRef}>
+            <button
+              type="button"
+              className={`audit-filters-trigger${filtersOpen || activeSecondaryFilters > 0 ? ' is-active' : ''}`}
+              aria-expanded={filtersOpen}
+              aria-haspopup="dialog"
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <SfIcon name="sliders" size={14} />
+              <span>Filtros</span>
+              {activeSecondaryFilters > 0 && (
+                <span className="audit-filters-badge" aria-label={`${activeSecondaryFilters} filtros activos`}>
+                  {activeSecondaryFilters}
+                </span>
+              )}
+            </button>
 
-          <IosSelect
-            ariaLabel="Filtrar por módulo"
-            value={moduleFilter}
-            options={[
-              { value: 'ALL', label: 'Todos los módulos' },
-              { value: 'AUTH', label: 'Autenticación' },
-              { value: 'APPLICATIONS', label: 'Aplicaciones' },
-              { value: 'RULES', label: 'Reglas' },
-              { value: 'USERS', label: 'Usuarios' },
-              { value: 'FEEDBACK', label: 'Feedback' },
-              { value: 'SERVICES', label: 'Servicios' },
-            ]}
-            onChange={(next) => {
-              setModuleFilter(next as AuditModuleFilter)
-              setAuditPage(1)
-            }}
-          />
+            {filtersOpen && (
+              <div className="audit-filters-popover" role="dialog" aria-label="Filtros de auditoría">
+                <div className="audit-filters-head">
+                  <strong>Filtros</strong>
+                  {activeSecondaryFilters > 0 && (
+                    <button
+                      type="button"
+                      className="audit-filters-reset"
+                      onClick={resetSecondaryFilters}
+                    >
+                      Restablecer
+                    </button>
+                  )}
+                </div>
 
-          <IosSelect
-            ariaLabel="Filtrar por usuario"
-            value={actorFilter}
-            options={actorOptions}
-            onChange={(next) => {
-              setActorFilter(next)
-              setAuditPage(1)
-            }}
-          />
+                <div className="audit-filters-grid">
+                  <div className="audit-filter-field">
+                    <label>Rol</label>
+                    <IosSelect
+                      ariaLabel="Filtrar por rol"
+                      fullWidth
+                      value={roleFilter}
+                      options={[
+                        { value: 'ALL', label: 'Todos los roles' },
+                        { value: 'DESARROLLADOR', label: 'Desarrollador' },
+                        { value: 'ADMIN', label: 'Administrador' },
+                        { value: 'OPERADOR', label: 'Operador' },
+                      ]}
+                      onChange={(next) => {
+                        setRoleFilter(next)
+                        auditPagination.resetPage()
+                      }}
+                    />
+                  </div>
 
-          <IosSelect
-            ariaLabel="Filtrar por acción"
-            value={actionFilter}
-            options={actionOptions}
-            onChange={(next) => {
-              setActionFilter(next)
-              setAuditPage(1)
-            }}
-          />
+                  <div className="audit-filter-field">
+                    <label>Módulo</label>
+                    <IosSelect
+                      ariaLabel="Filtrar por módulo"
+                      fullWidth
+                      value={moduleFilter}
+                      options={[
+                        { value: 'ALL', label: 'Todos los módulos' },
+                        { value: 'AUTH', label: 'Autenticación' },
+                        { value: 'APPLICATIONS', label: 'Aplicaciones' },
+                        { value: 'RULES', label: 'Reglas' },
+                        { value: 'USERS', label: 'Usuarios' },
+                        { value: 'FEEDBACK', label: 'Feedback' },
+                        { value: 'SERVICES', label: 'Servicios' },
+                      ]}
+                      onChange={(next) => {
+                        setModuleFilter(next as AuditModuleFilter)
+                        auditPagination.resetPage()
+                      }}
+                    />
+                  </div>
+
+                  <div className="audit-filter-field">
+                    <label>Usuario</label>
+                    <IosSelect
+                      ariaLabel="Filtrar por usuario"
+                      fullWidth
+                      value={actorFilter}
+                      options={actorOptions}
+                      onChange={(next) => {
+                        setActorFilter(next)
+                        auditPagination.resetPage()
+                      }}
+                    />
+                  </div>
+
+                  <div className="audit-filter-field">
+                    <label>Acción</label>
+                    <IosSelect
+                      ariaLabel="Filtrar por acción"
+                      fullWidth
+                      value={actionFilter}
+                      options={actionOptions}
+                      onChange={(next) => {
+                        setActionFilter(next)
+                        auditPagination.resetPage()
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
 
           <IosSelect
             ariaLabel="Filtrar por rango de fechas"
@@ -605,25 +738,9 @@ export function AuditPage() {
             ]}
             onChange={(next) => {
               setAuditDateRange(next)
-              setAuditPage(1)
+              auditPagination.resetPage()
             }}
           />
-
-          {auditItems.length > auditPageSize && (
-            <IosSelect
-              ariaLabel="Filas por página"
-              value={String(auditPageSize)}
-              options={[
-                { value: '10', label: '10 por página' },
-                { value: '20', label: '20 por página' },
-                { value: '50', label: '50 por página' },
-              ]}
-              onChange={(next) => {
-                setAuditPageSize(Number(next))
-                setAuditPage(1)
-              }}
-            />
-          )}
 
           <button
             type="button"
@@ -637,13 +754,7 @@ export function AuditPage() {
           </button>
         </div>
 
-        {auditError && (
-          <p className="field-error" role="alert">
-            {auditError}
-          </p>
-        )}
-
-        {auditLoading && auditItems.length === 0 ? (
+        {auditLoading ? (
           <div className="settings-clean-table-wrap" role="status" aria-busy="true">
             <span className="sr-only">Cargando eventos de auditoría</span>
             <div className="logs-skeleton-list" aria-hidden="true">
@@ -657,6 +768,11 @@ export function AuditPage() {
               ))}
             </div>
           </div>
+        ) : auditError ? (
+          <GlassErrorCard
+            {...describeError(auditError)}
+            onAction={() => void fetchAudit()}
+          />
         ) : auditItems.length === 0 ? (
           <EmptyState>
             {hasAuditFilters
@@ -682,6 +798,10 @@ export function AuditPage() {
                   const resource = formatResourceSummary(item, parsed)
                   const self = isCurrentUser(item)
                   const hasOrigin = Boolean(item.clientIp || item.locationLabel)
+                  const displayName = resolveActorDisplayName(item)
+                  const initials = getUserInitials(displayName)
+                  const roleTier = getRoleTierClass(item.actorRole)
+                  const actionMeta = getActionBadgeMeta(item.action)
                   return (
                     <tr
                       key={item.id}
@@ -696,20 +816,47 @@ export function AuditPage() {
                       }}
                     >
                       <td>
-                        <div className="logs-audit-user">
-                          <strong>
-                            {resolveActorDisplayName(item)}
-                            {self && <span className="logs-audit-self-tag"> (Tú)</span>}
-                          </strong>
-                          <span className="logs-audit-role">
-                            @{item.actorUsername} — {formatRoleLabel(item.actorRole)}
+                        <div className="logs-audit-user-row">
+                          <span className={`logs-audit-avatar ${roleTier}`} aria-hidden="true">
+                            {item.actorId && !brokenAvatars[item.actorId] ? (
+                              <img
+                                src={`/api/v1/auth/profile/avatar/${item.actorId}`}
+                                alt=""
+                                className="logs-audit-avatar-img"
+                                loading="lazy"
+                                onError={() => {
+                                  if (!item.actorId) return
+                                  setBrokenAvatars((prev) =>
+                                    prev[item.actorId!] ? prev : { ...prev, [item.actorId!]: true },
+                                  )
+                                }}
+                              />
+                            ) : (
+                              initials
+                            )}
                           </span>
+                          <div className="logs-audit-user">
+                            <strong>
+                              {displayName}
+                              {self && <span className="logs-audit-self-tag"> (Tú)</span>}
+                            </strong>
+                            <span className="logs-audit-role">
+                              <span className={`logs-audit-role-chip ${roleTier}`}>
+                                {formatRoleLabel(item.actorRole)}
+                              </span>
+                            </span>
+                          </div>
                         </div>
                       </td>
                       <td>
-                        <div className="logs-audit-action-stack">
-                          <span className="logs-audit-action-label">{formatActionLabel(item.action)}</span>
-                          <span className="logs-audit-module">{formatModuleLabel(item.action)}</span>
+                        <div className="logs-audit-action-cell">
+                          <span className={`logs-audit-action-icon ${actionMeta.tone}`} aria-hidden="true">
+                            <SfIcon name={actionMeta.icon} size={13} />
+                          </span>
+                          <div className="logs-audit-action-stack">
+                            <span className="logs-audit-action-label">{formatActionLabel(item.action)}</span>
+                            <span className="logs-audit-module-pill">{formatModuleLabel(item.action)}</span>
+                          </div>
                         </div>
                       </td>
                       <td>
@@ -729,7 +876,10 @@ export function AuditPage() {
                               </span>
                             )}
                             {item.locationLabel && (
-                              <span className="logs-audit-location">{item.locationLabel}</span>
+                              <span className="logs-audit-location">
+                                <SfIcon name="pin" size={11} className="logs-audit-loc-icon" />
+                                <span>{item.locationLabel}</span>
+                              </span>
                             )}
                           </div>
                         ) : (
@@ -747,30 +897,8 @@ export function AuditPage() {
           </div>
         )}
 
-        {auditItems.length > auditPageSize && (
-          <div className="pagination" role="navigation" aria-label="Paginación de auditoría">
-            <span className="muted">
-              Mostrando {auditStart + 1}–{Math.min(auditStart + auditPageSize, auditItems.length)} de {auditItems.length}
-            </span>
-            <div>
-              <button
-                type="button"
-                className="training-cfg-ghost-btn"
-                disabled={safeAuditPage <= 1}
-                onClick={() => setAuditPage((current) => Math.max(1, current - 1))}
-              >
-                Anterior
-              </button>
-              <button
-                type="button"
-                className="training-cfg-ghost-btn"
-                disabled={safeAuditPage >= totalAuditPages}
-                onClick={() => setAuditPage((current) => Math.min(totalAuditPages, current + 1))}
-              >
-                Siguiente
-              </button>
-            </div>
-          </div>
+        {!auditLoading && !auditError && (
+          <PaginationBar pagination={auditPagination} ariaLabel="Paginación de auditoría" />
         )}
       </section>
 
@@ -824,36 +952,25 @@ export function AuditPage() {
                 <p className="feedback-detail-message">{selectedParsedDetails.summary}</p>
               )}
 
-              <dl className="feedback-inspector" aria-label="Evidencia técnica del evento de auditoría">
+              <dl className="feedback-inspector" aria-label="Detalle del evento de auditoría">
                 <div className="feedback-inspector-row">
                   <dt>Módulo</dt>
-                  <dd>{formatModuleLabel(selectedItem.action)}</dd>
+                  <dd>
+                    <span className="logs-audit-module-pill">{formatModuleLabel(selectedItem.action)}</span>
+                  </dd>
                 </div>
 
                 <div className="feedback-inspector-row">
                   <dt>Recurso</dt>
-                  <dd>{selectedResource.primary}</dd>
-                </div>
-
-                <div className="feedback-inspector-row">
-                  <dt>Código de acción</dt>
-                  <dd><code>{selectedItem.action}</code></dd>
-                </div>
-
-                <div className="feedback-inspector-row">
-                  <dt>Método y ruta</dt>
                   <dd>
-                    <code>
-                      {selectedParsedDetails.method
-                        ? `${selectedParsedDetails.method} ${selectedResource.technicalPath}`
-                        : selectedResource.technicalPath}
-                    </code>
+                    {selectedResource.primary}
+                    {selectedResource.secondary ? ` (${selectedResource.secondary})` : ''}
                   </dd>
                 </div>
 
                 {selectedParsedDetails.status !== null && (
                   <div className="feedback-inspector-row">
-                    <dt>Estado HTTP</dt>
+                    <dt>Resultado</dt>
                     <dd>
                       <span className="logs-audit-http-status is-ok">
                         {selectedParsedDetails.status}
@@ -866,7 +983,7 @@ export function AuditPage() {
                 )}
 
                 <div className="feedback-inspector-row">
-                  <dt>Dispositivo / Navegador</dt>
+                  <dt>Dispositivo</dt>
                   <dd title={selectedParsedDetails.userAgent || undefined}>
                     {formatUserAgentSummary(selectedParsedDetails.userAgent)}
                   </dd>
@@ -889,8 +1006,14 @@ export function AuditPage() {
                 </div>
 
                 <div className="feedback-inspector-row">
-                  <dt>ID de evento</dt>
-                  <dd><code>{selectedItem.id}</code></dd>
+                  <dt>Referencia</dt>
+                  <dd>
+                    <code title={selectedResource.technicalPath}>
+                      {selectedParsedDetails.method
+                        ? `${selectedParsedDetails.method} ${selectedResource.technicalPath}`
+                        : selectedItem.id}
+                    </code>
+                  </dd>
                 </div>
               </dl>
             </div>

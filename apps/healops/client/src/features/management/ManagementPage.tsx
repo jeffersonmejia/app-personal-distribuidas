@@ -11,6 +11,8 @@ import {
 } from '../../shared/api/client'
 import type { ManagedUserItem, ManagedUserRole } from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
+import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
+import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
 import { EmptyState, getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { SkeletonBlock } from '../../shared/ui/Skeleton'
@@ -66,14 +68,12 @@ export function ManagementPage() {
   // --- Users state ---
   const [users, setUsers] = useState<ManagedUserItem[]>([])
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [mutatingUserId, setMutatingUserId] = useState<string | null>(null)
 
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState<'ALL' | ManagedUserRole>('ALL')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(8)
 
   // Row actions menu popover
   const [openMenuUserId, setOpenMenuUserId] = useState<string | null>(null)
@@ -99,7 +99,7 @@ export function ManagementPage() {
       setUsers(response.items)
       setLoadError(null)
     } catch (error) {
-      setLoadError(getApiErrorMessage(error))
+      setLoadError(error)
     } finally {
       setLoading(false)
     }
@@ -266,10 +266,8 @@ export function ManagementPage() {
     })
   }, [users, query, roleFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize))
-  const safePage = Math.min(page, totalPages)
-  const start = (safePage - 1) * pageSize
-  const pagedUsers = filteredUsers.slice(start, start + pageSize)
+  const usersPagination = usePagination(filteredUsers.length)
+  const pagedUsers = usersPagination.slice(filteredUsers)
 
   const activeMenuUser = openMenuUserId
     ? pagedUsers.find((item) => item.id === openMenuUserId) ?? null
@@ -327,19 +325,6 @@ export function ManagementPage() {
             </p>
           )}
 
-          {loadError && (
-            <div className="notice notice-error" role="alert">
-              <p>{loadError}</p>
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => void fetchUsers()}
-              >
-                Reintentar
-              </button>
-            </div>
-          )}
-
           <div className="crud-toolbar settings-glass-toolbar">
             <span className="crud-search-wrap">
               <SfIcon name="search" size={14} className="navbar-app-icon" />
@@ -351,7 +336,7 @@ export function ManagementPage() {
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value)
-                  setPage(1)
+                  usersPagination.resetPage()
                 }}
               />
             </span>
@@ -366,25 +351,9 @@ export function ManagementPage() {
               ]}
               onChange={(next) => {
                 setRoleFilter(next)
-                setPage(1)
+                usersPagination.resetPage()
               }}
             />
-
-            {filteredUsers.length > pageSize && (
-              <IosSelect
-                ariaLabel="Filas por página"
-                value={String(pageSize)}
-                options={[
-                  { value: '8', label: '8 por página' },
-                  { value: '15', label: '15 por página' },
-                  { value: '30', label: '30 por página' },
-                ]}
-                onChange={(next) => {
-                  setPageSize(Number(next))
-                  setPage(1)
-                }}
-              />
-            )}
           </div>
 
           {loading && users.length === 0 ? (
@@ -401,6 +370,11 @@ export function ManagementPage() {
                 ))}
               </div>
             </div>
+          ) : loadError ? (
+            <GlassErrorCard
+              {...describeError(loadError)}
+              onAction={() => void fetchUsers()}
+            />
           ) : filteredUsers.length === 0 ? (
             <EmptyState>
               {users.length === 0
@@ -524,31 +498,7 @@ export function ManagementPage() {
                 document.body,
               )}
 
-              {filteredUsers.length > pageSize && (
-                <div className="pagination" role="navigation" aria-label="Paginación de usuarios">
-                  <span className="muted">
-                    Mostrando {start + 1}–{Math.min(start + pageSize, filteredUsers.length)} de {filteredUsers.length}
-                  </span>
-                  <div>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      disabled={safePage <= 1}
-                      onClick={() => setPage((current) => Math.max(1, current - 1))}
-                    >
-                      Anterior
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      disabled={safePage >= totalPages}
-                      onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                    >
-                      Siguiente
-                    </button>
-                  </div>
-                </div>
-              )}
+              <PaginationBar pagination={usersPagination} ariaLabel="Paginación de usuarios" />
             </>
           )}
         </section>

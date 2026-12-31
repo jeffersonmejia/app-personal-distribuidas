@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   listLokiLabelValues,
   queryLokiLogs,
@@ -9,45 +9,137 @@ import type {
   LokiQueryResponse,
 } from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
-import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
+import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
+import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { SkeletonBlock } from '../../shared/ui/Skeleton'
 import { useAuth } from '../auth/AuthContext'
 import './logs.css'
 
 type TimeRange = '15m' | '1h' | '6h' | '24h'
-type LogqlCategory = 'Diagnóstico' | 'Servicios' | 'Auditoría y seguridad' | 'Sistema HealOps'
+type LogqlCategory = 'Diagnóstico' | 'Servicios' | 'Auditoría y seguridad'
+
+const INTERNAL_LOG_SERVICES = new Set(['healops-server', 'aiops-app', 'prometheus', 'loki'])
 
 const LOGQL_CATEGORIES: readonly LogqlCategory[] = [
   'Diagnóstico',
   'Servicios',
   'Auditoría y seguridad',
-  'Sistema HealOps',
 ]
 
 const LOGQL_TEMPLATES: Record<LogqlCategory, ReadonlyArray<{ id: string; label: string; query: string }>> = {
   Diagnóstico: [
-    { id: 'diag-all', label: 'Todos los eventos', query: '{job=~".+"}' },
-    { id: 'diag-err', label: 'Errores recientes', query: '{job=~".+"} |~ "(?i)(error|fail|exception|panic)"' },
-    { id: 'diag-warn', label: 'Advertencias y latencia', query: '{job=~".+"} |~ "(?i)(warn|slow|timeout|latency)"' },
-    { id: 'diag-probe', label: 'Sondas de salud', query: '{job=~".+"} |= "health_probe"' },
+    { id: 'diag-all', label: 'Todos los eventos', query: '{job=~".+",service!="healops-server"}' },
+    { id: 'diag-err', label: 'Errores recientes', query: '{job=~".+",service!="healops-server"} |~ "(?i)(error|fail|exception|panic)"' },
+    { id: 'diag-warn', label: 'Advertencias y latencia', query: '{job=~".+",service!="healops-server"} |~ "(?i)(warn|slow|timeout|latency)"' },
+    { id: 'diag-probe', label: 'Sondas de salud', query: '{job=~".+",service!="healops-server"} |= "health_probe"' },
   ],
   Servicios: [
     { id: 'svc-auth', label: 'Auth (autenticación)', query: '{service="auth"}' },
     { id: 'svc-products', label: 'Products (productos)', query: '{service="products"}' },
     { id: 'svc-orders', label: 'Orders (pedidos)', query: '{service="orders"}' },
-    { id: 'svc-healops', label: 'HealOps Server', query: '{service="healops-server"}' },
   ],
   'Auditoría y seguridad': [
     { id: 'aud-auth', label: 'Inicios y cierres de sesión', query: '{job=~".+"} |~ "(?i)(AUTH_LOGIN|AUTH_LOGOUT)"' },
     { id: 'aud-cfg', label: 'Cambios en apps y reglas', query: '{job=~".+"} |~ "(?i)(APPLICATION_|RULE_)"' },
     { id: 'aud-fb', label: 'Gestión de feedback', query: '{job=~".+"} |~ "(?i)(FEEDBACK_)"' },
   ],
-  'Sistema HealOps': [
-    { id: 'sys-hb', label: 'Ciclos de observabilidad', query: '{service="healops-server"} |= "observability_heartbeat"' },
-    { id: 'sys-boot', label: 'Arranque y conexión Loki', query: '{service="healops-server"} |~ "(?i)(server_ready|loki_ready)"' },
-    { id: 'sys-json', label: 'Solo nivel JSON info', query: '{job=~".+"} | json | level="info"' },
-  ],
+}
+
+function extractReadableLogMessage(entry: LokiLogEntry): string {
+  const fromObj = (obj: unknown): string | null => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null
+    const record = obj as Record<string, unknown>
+    for (const key of ['message', 'msg', 'summary', 'detail', 'error']) {
+      const value = record[key]
+      if (typeof value === 'string' && value.trim().length > 0) {
+        return value.trim()
+      }
+    }
+    return null
+  }
+
+  const fromStructured = fromObj(entry.structuredJson)
+  if (fromStructured) return fromStructured
+
+  const trimmed = entry.message.trim()
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown
+      const extracted = fromObj(parsed)
+      if (extracted) return extracted
+    } catch {
+      // Fall back to original message
+    }
+  }
+  return entry.message
+}
+
+function filterDisplayLabels(labels: Record<string, string>): Array<[string, string]> {
+  const keysLower = new Set(Object.keys(labels).map((k) => k.toLowerCase()))
+  const hasLevel = keysLower.has('level')
+  const hasService = keysLower.has('service')
+  return Object.entries(labels).filter(([key]) => {
+    const lower = key.toLowerCase()
+    if (hasLevel && lower === 'detected_level') return false
+    if (hasService && lower === 'service_name') return false
+    return true
+  })
+}
+
+function renderHighlightedJson(value: unknown): ReactNode[] {
+  const formatted = JSON.stringify(value, null, 2)
+  if (!formatted) return []
+  const tokenRegex =
+    /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|[{}\[\],:])/g
+  const nodes: ReactNode[] = []
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  let keyIdx = 0
+
+  while ((match = tokenRegex.exec(formatted)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(formatted.slice(lastIndex, match.index))
+    }
+    const token = match[0]
+    if (token.startsWith('"')) {
+      if (match[2]) {
+        const colonIdx = token.lastIndexOf(':')
+        const keyPart = token.slice(0, colonIdx)
+        const colonPart = token.slice(colonIdx)
+        nodes.push(
+          <span key={`k-${keyIdx++}`} className="json-key">{keyPart}</span>,
+          <span key={`p-${keyIdx++}`} className="json-punct">{colonPart}</span>,
+        )
+      } else {
+        const inner = token.slice(1, -1).toLowerCase()
+        const semanticClass =
+          inner === 'healthy' || inner === 'ok' || inner === 'up'
+            ? ' json-str is-healthy'
+            : inner === 'degraded' || inner === 'warn' || inner === 'warning'
+              ? ' json-str is-warn'
+              : inner === 'error' || inner === 'unhealthy' || inner === 'down' || inner === 'critical'
+                ? ' json-str is-error'
+                : ' json-str'
+        nodes.push(
+          <span key={`s-${keyIdx++}`} className={semanticClass.trim()}>{token}</span>,
+        )
+      }
+    } else if (token === 'true' || token === 'false') {
+      nodes.push(<span key={`b-${keyIdx++}`} className="json-bool">{token}</span>)
+    } else if (token === 'null') {
+      nodes.push(<span key={`n-${keyIdx++}`} className="json-null">{token}</span>)
+    } else if (/^[{}\[\],:]$/.test(token)) {
+      nodes.push(<span key={`p-${keyIdx++}`} className="json-punct">{token}</span>)
+    } else {
+      nodes.push(<span key={`d-${keyIdx++}`} className="json-num">{token}</span>)
+    }
+    lastIndex = tokenRegex.lastIndex
+  }
+  if (lastIndex < formatted.length) {
+    nodes.push(formatted.slice(lastIndex))
+  }
+  return nodes
 }
 
 function formatLogTimestamp(iso: string): { short: string; full: string } {
@@ -104,10 +196,9 @@ export function LogsPage() {
   const [logResponse, setLogResponse] = useState<LokiQueryResponse | null>(null)
   const [logsLoading, setLogsLoading] = useState(true)
   const [logsRefreshing, setLogsRefreshing] = useState(false)
-  const [logsError, setLogsError] = useState<string | null>(null)
+  const [logsError, setLogsError] = useState<unknown>(null)
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
-  const [logsPage, setLogsPage] = useState(1)
-  const [logsPageSize, setLogsPageSize] = useState(12)
+  const [copiedJsonId, setCopiedJsonId] = useState<string | null>(null)
 
   // Debounce text filters
   useEffect(() => {
@@ -128,7 +219,9 @@ export function LogsPage() {
       try {
         const res = await listLokiLabelValues(session.accessToken, 'service')
         if (active && res.connected) {
-          setAvailableServices(res.values)
+          setAvailableServices(
+            res.values.filter((svc) => !INTERNAL_LOG_SERVICES.has(svc.trim().toLowerCase())),
+          )
         }
       } catch {
         // Fallback to "Todos los servicios" silently
@@ -142,6 +235,7 @@ export function LogsPage() {
   const fetchLogs = useCallback(
     async (silent = false) => {
       if (!session) return
+      const startedAt = Date.now()
       if (silent) {
         setLogsRefreshing(true)
       } else {
@@ -159,11 +253,14 @@ export function LogsPage() {
                 level: levelFilter !== 'ALL' ? levelFilter : undefined,
               }),
         })
+        if (!silent) {
+          const remaining = Math.max(0, 150 - (Date.now() - startedAt))
+          if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining))
+        }
         setLogResponse(response)
-        if (!silent) setLogsPage(1)
         setLogsError(null)
       } catch (error) {
-        setLogsError(getApiErrorMessage(error))
+        setLogsError(error)
       } finally {
         setLogsLoading(false)
         setLogsRefreshing(false)
@@ -196,7 +293,13 @@ export function LogsPage() {
     setExpandedIds((current) => ({ ...current, [id]: !current[id] }))
   }
 
-  const logEntries: LokiLogEntry[] = logResponse?.entries ?? []
+  const logEntries: LokiLogEntry[] = useMemo(() => {
+    const raw = logResponse?.entries ?? []
+    if (logqlMode) return raw
+    return raw.filter((entry) => !INTERNAL_LOG_SERVICES.has((entry.service || '').trim().toLowerCase()))
+  }, [logResponse?.entries, logqlMode])
+  const logsPagination = usePagination(logEntries.length)
+  const pagedLogEntries = logsPagination.slice(logEntries)
   const isLogsDisconnected = Boolean(logResponse && !logResponse.connected)
 
   return (
@@ -353,13 +456,7 @@ export function LogsPage() {
             </div>
           </div>
 
-          {logsError && (
-            <p className="field-error" role="alert">
-              {logsError}
-            </p>
-          )}
-
-          {logsLoading && !logResponse ? (
+          {logsLoading ? (
             <div className="logs-stream-surface" role="status" aria-busy="true">
               <span className="sr-only">Cargando registros</span>
               <div className="logs-skeleton-list" aria-hidden="true">
@@ -373,6 +470,11 @@ export function LogsPage() {
                 ))}
               </div>
             </div>
+          ) : logsError ? (
+            <GlassErrorCard
+              {...describeError(logsError)}
+              onAction={() => void fetchLogs(false)}
+            />
           ) : isLogsDisconnected ? (
             <div className="logs-empty-state" role="status">
               <span className="logs-empty-icon" aria-hidden="true">
@@ -426,17 +528,14 @@ export function LogsPage() {
               </div>
 
               <ul className="logs-entry-list" aria-label="Lista de registros">
-                {(() => {
-                  const totalLogPages = Math.max(1, Math.ceil(logEntries.length / logsPageSize))
-                  const safeLogPage = Math.min(logsPage, totalLogPages)
-                  const logStart = (safeLogPage - 1) * logsPageSize
-                  const pagedLogEntries = logEntries.slice(logStart, logStart + logsPageSize)
-                  return pagedLogEntries.map((entry) => {
+                {pagedLogEntries.map((entry) => {
                   const isExpanded = Boolean(expandedIds[entry.id])
                   const ts = formatLogTimestamp(entry.timestamp)
-                  const labelPairs = Object.entries(entry.labels)
+                  const readableMessage = extractReadableLogMessage(entry)
+                  const labelPairs = filterDisplayLabels(entry.labels)
                   const hasStructuredJson =
                     entry.structuredJson !== null && entry.structuredJson !== undefined
+                  const isCopied = copiedJsonId === entry.id
 
                   return (
                     <li
@@ -459,8 +558,8 @@ export function LogsPage() {
                         <span className="logs-entry-service" title={entry.service}>
                           {entry.service || 'sistema'}
                         </span>
-                        <span className="logs-entry-message" title={entry.message}>
-                          {entry.message}
+                        <span className="logs-entry-message" title={readableMessage}>
+                          {readableMessage}
                         </span>
                       </button>
 
@@ -470,15 +569,33 @@ export function LogsPage() {
                             <div className="logs-entry-detail">
                               <div className="logs-detail-section">
                                 <span className="logs-detail-label">Mensaje</span>
-                                <p className="logs-detail-full-msg">{entry.message}</p>
+                                <p className="logs-detail-full-msg">{readableMessage}</p>
                               </div>
 
                               {hasStructuredJson && (
                                 <div className="logs-detail-section">
                                   <span className="logs-detail-label">JSON estructurado</span>
-                                  <pre className="logs-json-pre">
-                                    {JSON.stringify(entry.structuredJson, null, 2)}
-                                  </pre>
+                                  <div className="logs-json-wrap">
+                                    <button
+                                      type="button"
+                                      className={`logs-json-copy-btn${isCopied ? ' is-copied' : ''}`}
+                                      aria-label="Copiar JSON estructurado"
+                                      onClick={() => {
+                                        const text = JSON.stringify(entry.structuredJson, null, 2)
+                                        void navigator.clipboard?.writeText(text).then(() => {
+                                          setCopiedJsonId(entry.id)
+                                          window.setTimeout(() => {
+                                            setCopiedJsonId((prev) => (prev === entry.id ? null : prev))
+                                          }, 1500)
+                                        })
+                                      }}
+                                    >
+                                      {isCopied ? 'Copiado' : 'Copiar'}
+                                    </button>
+                                    <pre className="logs-json-pre">
+                                      <code>{renderHighlightedJson(entry.structuredJson)}</code>
+                                    </pre>
+                                  </div>
                                 </div>
                               )}
 
@@ -488,8 +605,9 @@ export function LogsPage() {
                                   <div className="logs-labels-grid">
                                     {labelPairs.map(([key, value]) => (
                                       <span key={key} className="logs-label-chip">
-                                        <span className="logs-label-chip-key">{key}=</span>
-                                        <span>{value}</span>
+                                        <span className="logs-label-chip-key">{key}</span>
+                                        <span className="logs-label-chip-sep" aria-hidden="true">=</span>
+                                        <span className="logs-label-chip-val">{value}</span>
                                       </span>
                                     ))}
                                   </div>
@@ -501,58 +619,14 @@ export function LogsPage() {
                       </div>
                     </li>
                   )
-                })
-                })()}
+                })}
               </ul>
             </div>
           )}
 
-          {!isLogsDisconnected && logEntries.length > logsPageSize && (() => {
-            const totalLogPages = Math.max(1, Math.ceil(logEntries.length / logsPageSize))
-            const safeLogPage = Math.min(logsPage, totalLogPages)
-            const logStart = (safeLogPage - 1) * logsPageSize
-            return (
-              <div className="pagination" role="navigation" aria-label="Paginación de logs">
-                <span className="muted">
-                  Mostrando {logStart + 1}–{Math.min(logStart + logsPageSize, logEntries.length)} de {logEntries.length}
-                </span>
-                <div>
-                  <IosSelect
-                    ariaLabel="Registros por página"
-                    value={String(logsPageSize)}
-                    options={[
-                      { value: '12', label: '12 por página' },
-                      { value: '25', label: '25 por página' },
-                      { value: '50', label: '50 por página' },
-                    ]}
-                    onChange={(next) => {
-                      setLogsPageSize(Number(next))
-                      setLogsPage(1)
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="training-cfg-ghost-btn"
-                    disabled={safeLogPage <= 1}
-                    onClick={() => setLogsPage((p) => Math.max(1, p - 1))}
-                  >
-                    Anterior
-                  </button>
-                  <span className="muted">
-                    Página {safeLogPage} de {totalLogPages}
-                  </span>
-                  <button
-                    type="button"
-                    className="training-cfg-ghost-btn"
-                    disabled={safeLogPage >= totalLogPages}
-                    onClick={() => setLogsPage((p) => Math.min(totalLogPages, p + 1))}
-                  >
-                    Siguiente
-                  </button>
-                </div>
-              </div>
-            )
-          })()}
+          {!logsLoading && !logsError && !isLogsDisconnected && (
+            <PaginationBar pagination={logsPagination} ariaLabel="Paginación de logs" />
+          )}
         </section>
     </div>
   )

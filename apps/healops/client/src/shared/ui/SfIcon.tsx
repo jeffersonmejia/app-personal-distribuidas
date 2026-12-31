@@ -44,6 +44,7 @@ export type SfIconName =
   | 'cloudSlash'
   | 'docText'
   | 'map'
+  | 'flask'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -398,6 +399,15 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
         <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3.5 6.2 9 4l6 2.2 5.5-2.2v13.8L15 20l-6-2.2-5.5 2.2V6.2Z" />
           <path d="M9 4v13.8M15 6.2V20" />
+        </svg>
+      )
+    // SF Symbol: flask
+    case 'flask':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9.25 3.75h5.5" />
+          <path d="M10.25 3.75v5.1L5.7 16.9a2.1 2.1 0 0 0 1.82 3.15h8.96a2.1 2.1 0 0 0 1.82-3.15l-4.55-8.05v-5.1" />
+          <path d="M7.8 14.75h8.4" />
         </svg>
       )
   }

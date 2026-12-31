@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const PROMETHEUS_CONTAINER: &str = "healops-prometheus";
-const PROMETHEUS_IMAGE: &str = "prom/prometheus:v3.13.6";
+const PROMETHEUS_IMAGE: &str = "prom/prometheus:latest";
 const PROMETHEUS_VOLUME: &str = "healops_prometheus_data";
 const PROMETHEUS_READY_URL: &str = "http://127.0.0.1:9090/-/ready";
 

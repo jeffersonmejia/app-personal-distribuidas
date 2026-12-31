@@ -487,12 +487,28 @@ struct ErrorBody {
     error: String,
 }
 
+fn resolve_default_artifacts_dir() -> PathBuf {
+    let rel = PathBuf::from(".local").join("training-artifacts");
+    if let Ok(cwd) = std::env::current_dir() {
+        // Prefer an existing `.local/training-artifacts` or the repository root (`compose.yaml`).
+        let mut cursor = Some(cwd.as_path());
+        while let Some(dir) = cursor {
+            let candidate = dir.join(&rel);
+            if candidate.is_dir() || dir.join("compose.yaml").is_file() {
+                return candidate;
+            }
+            cursor = dir.parent();
+        }
+    }
+    rel
+}
+
 impl TrainingHttpState {
     pub fn new(telemetry: Arc<dyn TelemetrySnapshotSource>) -> Self {
         let artifacts_dir = std::env::var_os("AIOPS_TRAINING_STATE_DIR")
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| PathBuf::from(".local").join("training-artifacts"));
+            .unwrap_or_else(resolve_default_artifacts_dir);
         let _ = fs::create_dir_all(&artifacts_dir);
         let state_file = artifacts_dir.join("training_state.json");
         let store = load_store(&state_file).unwrap_or_else(|| {
@@ -2621,13 +2637,54 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
 
     let target_seed = (INITIAL_SYNTHETIC_PER_CLASS * 8) as i64;
     if seed_count < target_seed {
-        let missing_per_class = ((target_seed - seed_count) as usize).div_ceil(8);
-        let rows = generate_synthetic_seed_rows(missing_per_class);
-        if insert_ml_sample_batch(pool, &rows).await {
-            tracing::info!(
-                inserted = rows.len(),
-                "Seeded initial 50,000 synthetic ML training samples into PostgreSQL"
-            );
+        let mut rehydrated_from_csv = false;
+        let seed_csv_path = state.artifacts_dir.join("initial_synthetic_seed.csv");
+        if seed_count == 0
+            && let Ok(csv) = fs::read_to_string(&seed_csv_path)
+        {
+            let mut rows = Vec::new();
+            for line in csv.lines().skip(1) {
+                let cols: Vec<&str> = line.trim().split(',').collect();
+                if cols.len() < 15 {
+                    continue;
+                }
+                rows.push(MlSampleRow {
+                    captured_at_iso: cols[0].trim().to_owned(),
+                    service_id: cols[1].trim().to_owned(),
+                    source: "synthetic_seed".to_owned(),
+                    rps: cols[2].trim().parse().unwrap_or(0.0),
+                    err: cols[3].trim().parse().unwrap_or(0.0),
+                    p50: cols[4].trim().parse().unwrap_or(0.0),
+                    p95: cols[5].trim().parse().unwrap_or(0.0),
+                    p99: cols[6].trim().parse().unwrap_or(0.0),
+                    cpu: cols[7].trim().parse().unwrap_or(0.0),
+                    mem: cols[8].trim().parse().unwrap_or(0.0),
+                    heap: cols[9].trim().parse().unwrap_or(0.0),
+                    hikari: cols[10].trim().parse().unwrap_or(0.0),
+                    dep_fail: cols[11].trim().parse().unwrap_or(0.0),
+                    running: cols[12].trim().parse().unwrap_or(1.0),
+                    label: cols[13].trim().to_owned(),
+                    inc60: cols[14].trim().parse().unwrap_or(0),
+                });
+            }
+            if !rows.is_empty() && insert_ml_sample_batch(pool, &rows).await {
+                tracing::info!(
+                    inserted = rows.len(),
+                    path = %seed_csv_path.display(),
+                    "Rehydrated ML synthetic seed samples into PostgreSQL from persisted CSV"
+                );
+                rehydrated_from_csv = true;
+            }
+        }
+        if !rehydrated_from_csv {
+            let missing_per_class = ((target_seed - seed_count) as usize).div_ceil(8);
+            let rows = generate_synthetic_seed_rows(missing_per_class);
+            if insert_ml_sample_batch(pool, &rows).await {
+                tracing::info!(
+                    inserted = rows.len(),
+                    "Seeded initial 50,000 synthetic ML training samples into PostgreSQL"
+                );
+            }
         }
     }
 

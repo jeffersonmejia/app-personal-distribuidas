@@ -583,7 +583,7 @@ function ErrorMiniBars({
   )
 }
 
-function ServiceTechGlyph({ name }: { name: string }) {
+function ServiceTechGlyph({ name, inheritColor = false }: { name: string; inheritColor?: boolean }) {
   const lower = name.toLowerCase()
   const baseProps = {
     width: 14,
@@ -618,7 +618,7 @@ function ServiceTechGlyph({ name }: { name: string }) {
   }
   if (lower.includes('postgres')) {
     return (
-      <svg {...baseProps} style={{ color: '#4169E1' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <svg {...baseProps} style={inheritColor ? undefined : { color: '#4169E1' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
         <path d="M4.5 5.5v13c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-13" />
         <path d="M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3" />
@@ -1339,7 +1339,7 @@ export function OverviewPage() {
                           >
                             <div className="health-card-top">
                               <span className="health-icon-badge" aria-hidden="true">
-                                <ServiceTechGlyph name={activeDb.engine} />
+                                <ServiceTechGlyph name={activeDb.engine} inheritColor />
                               </span>
                               <p>Pool de conexiones</p>
                               {!isComparingDb && (

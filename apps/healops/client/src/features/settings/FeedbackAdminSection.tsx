@@ -15,6 +15,8 @@ import {
   type FeedbackSection,
 } from '../../shared/api/contracts'
 import { IosSelect } from '../../shared/ui/IosSelect'
+import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
+import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
 import { EmptyState } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { isDeveloper as checkIsDeveloper, useAuth } from '../auth/AuthContext'
@@ -84,15 +86,13 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
   const [items, setItems] = useState<AppFeedbackItem[]>([])
   const [viewMode, setViewMode] = useState<'table' | 'map'>('table')
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [mutatingId, setMutatingId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<'ALL' | AppFeedbackType>('ALL')
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | FeedbackSection>('ALL')
   const [statusFilter, setStatusFilter] = useState<'ALL' | AppFeedbackStatus>('ALL')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(5)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [quickLookSrc, setQuickLookSrc] = useState<string | null>(null)
   const [quickLookZoomed, setQuickLookZoomed] = useState(false)
@@ -116,10 +116,9 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
         status: statusFilter,
       })
       setItems(response.items)
-      setPage(1)
       setLoadError(null)
-    } catch {
-      setLoadError('No se pudo cargar el listado de feedback desde el servidor.')
+    } catch (error) {
+      setLoadError(error)
     } finally {
       setLoading(false)
     }
@@ -268,10 +267,8 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
   const hasActiveFilters =
     Boolean(query.trim()) || typeFilter !== 'ALL' || categoryFilter !== 'ALL' || statusFilter !== 'ALL'
 
-  const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
-  const safePage = Math.min(page, totalPages)
-  const pageStart = (safePage - 1) * pageSize
-  const pagedItems = items.slice(pageStart, pageStart + pageSize)
+  const feedbackPagination = usePagination(items.length)
+  const pagedItems = feedbackPagination.slice(items)
 
   return (
     <section className="page-stack" aria-label="Feedback de HealOps">
@@ -286,7 +283,7 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
-              setPage(1)
+              feedbackPagination.resetPage()
             }}
           />
         </span>
@@ -301,7 +298,7 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
           ]}
           onChange={(next) => {
             setTypeFilter(next)
-            setPage(1)
+            feedbackPagination.resetPage()
           }}
         />
 
@@ -314,7 +311,7 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
           ]}
           onChange={(next) => {
             setCategoryFilter(next)
-            setPage(1)
+            feedbackPagination.resetPage()
           }}
         />
 
@@ -329,25 +326,9 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
           ]}
           onChange={(next) => {
             setStatusFilter(next)
-            setPage(1)
+            feedbackPagination.resetPage()
           }}
         />
-
-        {viewMode === 'table' && items.length > pageSize && (
-          <IosSelect
-            ariaLabel="Filas por página"
-            value={String(pageSize)}
-            options={[
-              { value: '5', label: '5 por página' },
-              { value: '10', label: '10 por página' },
-              { value: '20', label: '20 por página' },
-            ]}
-            onChange={(next) => {
-              setPageSize(Number(next))
-              setPage(1)
-            }}
-          />
-        )}
 
         <button
           type="button"
@@ -361,14 +342,13 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
         </button>
       </div>
 
-      {loadError && (
-        <p className="field-error" role="alert">
-          {loadError}
-        </p>
-      )}
-
       {loading && items.length === 0 ? (
         <EmptyState>Cargando comentarios…</EmptyState>
+      ) : loadError ? (
+        <GlassErrorCard
+          {...describeError(loadError)}
+          onAction={() => void fetchFeedback()}
+        />
       ) : viewMode === 'map' ? (
         <FeedbackMapView
           items={items}
@@ -487,33 +467,8 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
         </div>
       )}
 
-      {viewMode === 'table' && items.length > pageSize && (
-        <div className="pagination" role="navigation" aria-label="Paginación de feedback">
-          <span className="muted">
-            Mostrando {pageStart + 1}–{Math.min(pageStart + pageSize, items.length)} de {items.length}
-          </span>
-          <div>
-            <button
-              type="button"
-              className="training-cfg-ghost-btn"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Anterior
-            </button>
-            <span className="muted">
-              Página {safePage} de {totalPages}
-            </span>
-            <button
-              type="button"
-              className="training-cfg-ghost-btn"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Siguiente
-            </button>
-          </div>
-        </div>
+      {viewMode === 'table' && !loadError && (
+        <PaginationBar pagination={feedbackPagination} ariaLabel="Paginación de feedback" />
       )}
 
       {openMenuItem && menuPosition && createPortal(

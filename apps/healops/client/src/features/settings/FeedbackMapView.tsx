@@ -13,7 +13,7 @@ import './feedback-map.css'
 
 export interface FeedbackMapViewProps {
   items: AppFeedbackItem[]
-  mode?: 'feedback' | 'traffic'
+  mode?: 'feedback' | 'services'
   onSelectItem: (item: AppFeedbackItem) => void
   onOpenQuickLook: (src: string) => void
 }
@@ -247,12 +247,13 @@ export function FeedbackMapView({
   onSelectItem,
   onOpenQuickLook,
 }: FeedbackMapViewProps) {
-  const unitSingular = mode === 'traffic' ? 'sesión' : 'reporte'
-  const unitPlural = mode === 'traffic' ? 'sesiones' : 'reportes'
+  const unitSingular = mode === 'services' ? 'servicio' : 'reporte'
+  const unitPlural = mode === 'services' ? 'servicios' : 'reportes'
   const [mapLevel, setMapLevel] = useState<'world' | 'ecuador'>('world')
   const [selectedCountryId, setSelectedCountryId] = useState<string | null>(null)
   const [selectedProvinceId, setSelectedProvinceId] = useState<string | null>(null)
   const [selectedCity, setSelectedCity] = useState<string | null>(null)
+  const [serviceGroupFilter, setServiceGroupFilter] = useState<'all' | 'services' | 'databases'>('all')
   const [showUnlocated, setShowUnlocated] = useState(false)
   const [inspectorPage, setInspectorPage] = useState(1)
   const [hoverTip, setHoverTip] = useState<{ label: string; count: number; x: number; y: number } | null>(null)
@@ -505,16 +506,24 @@ export function FeedbackMapView({
           onClick={() => onSelectItem(item)}
         >
           <div className="fmap-report-top">
-            <span className="fmap-report-type">{mode === 'traffic' ? item.category : item.type}</span>
+            <span className="fmap-report-type">{mode === 'services' ? item.category : item.type}</span>
             <span className={`status-traffic-pill service-node-pill ${statusTone(item.status)}`}>
               <i className="traffic-dot" aria-hidden="true" />
-              <span>{mode === 'traffic' ? 'Activa' : item.status}</span>
+              <span>
+                {mode === 'services'
+                  ? item.status === 'Resuelto'
+                    ? 'Saludable'
+                    : item.status === 'En revisión'
+                      ? 'Degradado'
+                      : 'Caído'
+                  : item.status}
+              </span>
             </span>
           </div>
           <p className="fmap-report-msg">{item.message}</p>
           <div className="fmap-report-meta">
             <span>{item.authorName}</span>
-            <span>{parsed.section}</span>
+            <span>{mode === 'services' ? item.authorUsername : parsed.section}</span>
           </div>
         </button>
         {item.screenshot && (
@@ -736,22 +745,24 @@ export function FeedbackMapView({
           )}
         </div>
 
-        <div className="fmap-footer">
-          <div className="fmap-legend" aria-label="Escala de intensidad">
-            <span>Menor</span>
-            <i className="fmap-swatch s0" />
-            <i className="fmap-swatch s1" />
-            <i className="fmap-swatch s2" />
-            <i className="fmap-swatch s3" />
-            <i className="fmap-swatch s4" />
-            <span>Mayor</span>
+        {mode !== 'services' && (
+          <div className="fmap-footer">
+            <div className="fmap-legend" aria-label="Escala de intensidad">
+              <span>Menor</span>
+              <i className="fmap-swatch s0" />
+              <i className="fmap-swatch s1" />
+              <i className="fmap-swatch s2" />
+              <i className="fmap-swatch s3" />
+              <i className="fmap-swatch s4" />
+              <span>Mayor</span>
+            </div>
+            <span className="fmap-footnote">
+              {mapLevel === 'world'
+                ? 'Natural Earth · Detalle provincial disponible para Ecuador'
+                : 'INEC Ecuador · 24 provincias'}
+            </span>
           </div>
-          <span className="fmap-footnote">
-            {mapLevel === 'world'
-              ? 'Natural Earth · Detalle provincial disponible para Ecuador'
-              : 'INEC Ecuador · 24 provincias'}
-          </span>
-        </div>
+        )}
       </div>
 
       <aside className="fmap-inspector-card" aria-label="Detalle geográfico de feedback">
@@ -774,7 +785,19 @@ export function FeedbackMapView({
           )
         })() : mapLevel === 'world' ? (
           selectedCountry ? (() => {
-            const paged = paginate(inspectorItems)
+            const isDb = (it: AppFeedbackItem) => it.authorName.toLowerCase().includes('base de datos')
+            const serviceOnly = inspectorItems.filter((it) => !isDb(it))
+            const dbOnly = inspectorItems.filter((it) => isDb(it))
+            const filteredItems =
+              mode === 'services'
+                ? serviceGroupFilter === 'services'
+                  ? serviceOnly
+                  : serviceGroupFilter === 'databases'
+                    ? dbOnly
+                    : inspectorItems
+                : inspectorItems
+            const paged = paginate(filteredItems)
+            const showServiceGroups = mode === 'services' && serviceGroupFilter === 'all' && serviceOnly.length > 0 && dbOnly.length > 0
             return (
               <>
                 <div className="fmap-inspector-head">
@@ -785,6 +808,7 @@ export function FeedbackMapView({
                       className="fmap-back-link"
                       onClick={() => {
                         setSelectedCountryId(null)
+                        setServiceGroupFilter('all')
                         setInspectorPage(1)
                       }}
                     >
@@ -793,13 +817,70 @@ export function FeedbackMapView({
                   </div>
                   <p>
                     {selectedCountry.items.length}{' '}
-                    {selectedCountry.items.length === 1 ? 'reporte' : 'reportes'}
+                    {selectedCountry.items.length === 1 ? unitSingular : unitPlural}
                   </p>
                 </div>
-                <ul className="fmap-report-list">
-                  {paged.slice.map(renderReportCard)}
-                </ul>
-                {renderInspectorPager(paged.safePage, paged.totalPages)}
+                {mode === 'services' && (serviceOnly.length > 0 || dbOnly.length > 0) && (
+                  <div className="fmap-city-chips" role="group" aria-label="Tipo de componente">
+                    <button
+                      type="button"
+                      className={`fmap-city-chip${serviceGroupFilter === 'all' ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setServiceGroupFilter('all')
+                        setInspectorPage(1)
+                      }}
+                    >
+                      Todos ({inspectorItems.length})
+                    </button>
+                    {serviceOnly.length > 0 && (
+                      <button
+                        type="button"
+                        className={`fmap-city-chip${serviceGroupFilter === 'services' ? ' is-active' : ''}`}
+                        onClick={() => {
+                          setServiceGroupFilter('services')
+                          setInspectorPage(1)
+                        }}
+                      >
+                        Servicios ({serviceOnly.length})
+                      </button>
+                    )}
+                    {dbOnly.length > 0 && (
+                      <button
+                        type="button"
+                        className={`fmap-city-chip${serviceGroupFilter === 'databases' ? ' is-active' : ''}`}
+                        onClick={() => {
+                          setServiceGroupFilter('databases')
+                          setInspectorPage(1)
+                        }}
+                      >
+                        Bases de datos ({dbOnly.length})
+                      </button>
+                    )}
+                  </div>
+                )}
+                {showServiceGroups ? (
+                  <div className="fmap-grouped-lists">
+                    <div className="fmap-group-section">
+                      <span className="fmap-group-heading">Servicios ({serviceOnly.length})</span>
+                      <ul className="fmap-report-list">
+                        {serviceOnly.map(renderReportCard)}
+                      </ul>
+                    </div>
+                    <div className="fmap-group-section">
+                      <span className="fmap-group-heading">Bases de datos ({dbOnly.length})</span>
+                      <ul className="fmap-report-list">
+                        {dbOnly.map(renderReportCard)}
+                      </ul>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <ul className="fmap-report-list">
+                      {paged.slice.map(renderReportCard)}
+                    </ul>
+                    {renderInspectorPager(paged.safePage, paged.totalPages)}
+                  </>
+                )}
               </>
             )
           })() : (() => {
@@ -807,7 +888,7 @@ export function FeedbackMapView({
             return (
               <>
                 <div className="fmap-inspector-head">
-                  <h3>{mode === 'traffic' ? 'Países con tráfico activo' : 'Países con actividad'}</h3>
+                  <h3>{mode === 'services' ? 'Países con servicios' : 'Países con actividad'}</h3>
                   <p>
                     {geoStats.countryList.length}{' '}
                     {geoStats.countryList.length === 1 ? `país con ${unitPlural}` : `países con ${unitPlural}`}
@@ -815,8 +896,8 @@ export function FeedbackMapView({
                 </div>
                 {geoStats.countryList.length === 0 ? (
                   <p className="fmap-empty">
-                    {mode === 'traffic'
-                      ? 'No hay sesiones activas con ubicación registrada todavía.'
+                    {mode === 'services'
+                      ? 'No hay servicios con ubicación registrada todavía.'
                       : 'No hay reportes con ubicación registrada todavía.'}
                   </p>
                 ) : (
@@ -841,7 +922,9 @@ export function FeedbackMapView({
                               <small>
                                 {entry.isoId === ECUADOR_ISO_ID
                                   ? 'Ver detalle por provincia y ciudad'
-                                  : 'Ver reportes del país'}
+                                  : mode === 'services'
+                                    ? 'Ver servicios del país'
+                                    : 'Ver reportes del país'}
                               </small>
                             </span>
                             <span className="fmap-area-count">{entry.items.length}</span>
@@ -857,7 +940,19 @@ export function FeedbackMapView({
             )
           })()
         ) : selectedProvince ? (() => {
-          const paged = paginate(inspectorItems)
+          const isDb = (it: AppFeedbackItem) => it.authorName.toLowerCase().includes('base de datos')
+          const serviceOnly = inspectorItems.filter((it) => !isDb(it))
+          const dbOnly = inspectorItems.filter((it) => isDb(it))
+          const filteredItems =
+            mode === 'services'
+              ? serviceGroupFilter === 'services'
+                ? serviceOnly
+                : serviceGroupFilter === 'databases'
+                  ? dbOnly
+                  : inspectorItems
+              : inspectorItems
+          const paged = paginate(filteredItems)
+          const showServiceGroups = mode === 'services' && serviceGroupFilter === 'all' && serviceOnly.length > 0 && dbOnly.length > 0
           return (
             <>
               <div className="fmap-inspector-head">
@@ -869,6 +964,7 @@ export function FeedbackMapView({
                     onClick={() => {
                       setSelectedProvinceId(null)
                       setSelectedCity(null)
+                      setServiceGroupFilter('all')
                       setInspectorPage(1)
                     }}
                   >
@@ -877,13 +973,16 @@ export function FeedbackMapView({
                 </div>
                 <p>
                   {selectedProvince.items.length}{' '}
-                  {selectedProvince.items.length === 1 ? unitSingular : unitPlural} en{' '}
-                  {activeProvinceCities.length}{' '}
-                  {activeProvinceCities.length === 1 ? 'ciudad' : 'ciudades'}
+                  {selectedProvince.items.length === 1 ? unitSingular : unitPlural}
+                  {activeProvinceCities.length > 1
+                    ? ` en ${activeProvinceCities.length} ciudades`
+                    : activeProvinceCities.length === 1
+                      ? ` en ${activeProvinceCities[0].city}`
+                      : ''}
                 </p>
               </div>
 
-              {activeProvinceCities.length > 0 && (
+              {activeProvinceCities.length > 1 && (
                 <div className="fmap-city-chips" role="group" aria-label="Ciudades de la provincia">
                   <button
                     type="button"
@@ -911,10 +1010,68 @@ export function FeedbackMapView({
                 </div>
               )}
 
-              <ul className="fmap-report-list">
-                {paged.slice.map(renderReportCard)}
-              </ul>
-              {renderInspectorPager(paged.safePage, paged.totalPages)}
+              {mode === 'services' && (serviceOnly.length > 0 || dbOnly.length > 0) && (
+                <div className="fmap-city-chips" role="group" aria-label="Tipo de componente">
+                  <button
+                    type="button"
+                    className={`fmap-city-chip${serviceGroupFilter === 'all' ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setServiceGroupFilter('all')
+                      setInspectorPage(1)
+                    }}
+                  >
+                    Todos ({inspectorItems.length})
+                  </button>
+                  {serviceOnly.length > 0 && (
+                    <button
+                      type="button"
+                      className={`fmap-city-chip${serviceGroupFilter === 'services' ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setServiceGroupFilter('services')
+                        setInspectorPage(1)
+                      }}
+                    >
+                      Servicios ({serviceOnly.length})
+                    </button>
+                  )}
+                  {dbOnly.length > 0 && (
+                    <button
+                      type="button"
+                      className={`fmap-city-chip${serviceGroupFilter === 'databases' ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setServiceGroupFilter('databases')
+                        setInspectorPage(1)
+                      }}
+                    >
+                      Bases de datos ({dbOnly.length})
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showServiceGroups ? (
+                <div className="fmap-grouped-lists">
+                  <div className="fmap-group-section">
+                    <span className="fmap-group-heading">Servicios ({serviceOnly.length})</span>
+                    <ul className="fmap-report-list">
+                      {serviceOnly.map(renderReportCard)}
+                    </ul>
+                  </div>
+                  <div className="fmap-group-section">
+                    <span className="fmap-group-heading">Bases de datos ({dbOnly.length})</span>
+                    <ul className="fmap-report-list">
+                      {dbOnly.map(renderReportCard)}
+                    </ul>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <ul className="fmap-report-list">
+                    {paged.slice.map(renderReportCard)}
+                  </ul>
+                  {renderInspectorPager(paged.safePage, paged.totalPages)}
+                </>
+              )}
             </>
           )
         })() : (() => {

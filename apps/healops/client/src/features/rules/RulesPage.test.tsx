@@ -7,7 +7,7 @@ import type {
   RuleEvaluationResult,
   SupervisedApplicationList,
 } from '../../shared/api/contracts'
-import { RulesPage } from './RulesPage'
+import { RulesPage, RuleSimulatorPanel } from './RulesPage'
 
 const auth = vi.hoisted(() => ({
   session: {
@@ -157,11 +157,7 @@ describe('RulesPage deterministic rule assessment and evaluator', () => {
     }
     vi.mocked(evaluateRules).mockResolvedValueOnce(evalResponse)
 
-    render(<RulesPage />)
-
-    await screen.findByText('12.0%')
-    fireEvent.click(screen.getByRole('button', { name: /Pruebas y caos/ }))
-    fireEvent.click(screen.getByRole('tab', { name: /Simulador/ }))
+    render(<RuleSimulatorPanel />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Evaluar reglas' }))
 

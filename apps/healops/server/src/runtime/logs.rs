@@ -414,7 +414,7 @@ fn build_logql(params: &LogsQueryParams) -> String {
         .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("ALL"))
     {
         Some(service) => format!("{{service=\"{}\"}}", escape_logql_double_quoted(service)),
-        None => "{job=~\".+\"}".to_owned(),
+        None => "{job=~\".+\",service!=\"healops-server\"}".to_owned(),
     };
 
     if let Some(level) = params.level.as_deref().map(str::trim) {
@@ -604,15 +604,31 @@ async fn list_label_values(State(state): State<LogsState>, Path(name): Path<Stri
     let url = format!("{}/loki/api/v1/label/{name}/values", state.base_url);
     match state.client.get(&url).send().await {
         Ok(resp) if resp.status().is_success() => match resp.json::<LokiStringsEnvelope>().await {
-            Ok(envelope) => (
-                StatusCode::OK,
-                Json(LabelValuesResponse {
-                    connected: true,
-                    values: envelope.data,
-                    error: None,
-                }),
-            )
-                .into_response(),
+            Ok(envelope) => {
+                let values = if name.eq_ignore_ascii_case("service") {
+                    envelope
+                        .data
+                        .into_iter()
+                        .filter(|v| {
+                            !matches!(
+                                v.trim().to_ascii_lowercase().as_str(),
+                                "healops-server" | "aiops-app" | "prometheus" | "loki"
+                            )
+                        })
+                        .collect()
+                } else {
+                    envelope.data
+                };
+                (
+                    StatusCode::OK,
+                    Json(LabelValuesResponse {
+                        connected: true,
+                        values,
+                        error: None,
+                    }),
+                )
+                    .into_response()
+            }
             Err(error) => {
                 tracing::warn!(error = %error, "Failed to parse Loki label values response");
                 (

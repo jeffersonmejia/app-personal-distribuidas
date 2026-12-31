@@ -573,19 +573,19 @@ export function FireTestPanel({
         : []
 
   return (
-    <section className="detail-card">
-      <div className="matched-rule-header">
-        <div>
+    <section className="training-cfg-card lab-panel-card">
+      <div className="lab-panel-header">
+        <div className="lab-panel-heading">
           <h3>Pruebas de carga y caos</h3>
           <p>Ejecuta pruebas de rendimiento estilo k6 e ingeniería del caos directamente contra los microservicios activos.</p>
         </div>
-        <span className="pill-badge">
+        <span className="pill-badge lab-test-only-badge">
           <SfIcon name="exclamation" size={12} />
           <span>Solo pruebas</span>
         </span>
       </div>
 
-      <div className="form-grid">
+      <div className="lab-grid-3">
         <div className="form-field">
           <label htmlFor="fire-category">Familia de prueba</label>
           <IosSelect
@@ -627,67 +627,67 @@ export function FireTestPanel({
             onChange={setServiceId}
           />
         </div>
-
-        {activeScenario.id !== 'chaos_service_down' && (
-          <>
-            <div className="form-field">
-              <label htmlFor="fire-vus">Usuarios virtuales</label>
-              <IosSelect
-                id="fire-vus"
-                ariaLabel="Usuarios virtuales"
-                icon="person"
-                fullWidth
-                value={vus}
-                options={[
-                  { value: '2', label: '2 usuarios' },
-                  { value: '25', label: '25 usuarios' },
-                  { value: '100', label: '100 usuarios' },
-                  { value: '500', label: '500 usuarios' },
-                  { value: '5000', label: '5 000 usuarios' },
-                  { value: '25000', label: '25 000 usuarios' },
-                  { value: '__custom__', label: 'Personalizado' },
-                ]}
-                onChange={setVus}
-              />
-            </div>
-
-            {vus === '__custom__' && (
-              <div className="form-field">
-                <label htmlFor="fire-vus-custom">Cantidad personalizada</label>
-                <input
-                  id="fire-vus-custom"
-                  type="number"
-                  min={1}
-                  max={1000000}
-                  step={1}
-                  value={customVus}
-                  onChange={(event) => setCustomVus(event.target.value)}
-                  placeholder="Ej. 50000"
-                />
-                <span className="field-hint">Permitido: 1 a 1 000 000 usuarios virtuales (doble confirmación sobre 500).</span>
-              </div>
-            )}
-
-            <div className="form-field">
-              <label htmlFor="fire-duration">Duración</label>
-              <IosSelect
-                id="fire-duration"
-                ariaLabel="Duración de la prueba"
-                icon="clock"
-                fullWidth
-                value={duration}
-                options={[
-                  { value: '5', label: '5 segundos' },
-                  { value: '8', label: '8 segundos' },
-                  { value: '10', label: '10 segundos' },
-                  { value: '18', label: '18 segundos' },
-                ]}
-                onChange={setDuration}
-              />
-            </div>
-          </>
-        )}
       </div>
+
+      {activeScenario.id !== 'chaos_service_down' && (
+        <div className={vus === '__custom__' ? 'lab-grid-3' : 'lab-grid-2'}>
+          <div className="form-field">
+            <label htmlFor="fire-vus">Usuarios virtuales</label>
+            <IosSelect
+              id="fire-vus"
+              ariaLabel="Usuarios virtuales"
+              icon="person"
+              fullWidth
+              value={vus}
+              options={[
+                { value: '2', label: '2 usuarios' },
+                { value: '25', label: '25 usuarios' },
+                { value: '100', label: '100 usuarios' },
+                { value: '500', label: '500 usuarios' },
+                { value: '5000', label: '5 000 usuarios' },
+                { value: '25000', label: '25 000 usuarios' },
+                { value: '__custom__', label: 'Personalizado' },
+              ]}
+              onChange={setVus}
+            />
+          </div>
+
+          {vus === '__custom__' && (
+            <div className="form-field">
+              <label htmlFor="fire-vus-custom">Cantidad personalizada</label>
+              <input
+                id="fire-vus-custom"
+                type="number"
+                min={1}
+                max={1000000}
+                step={1}
+                value={customVus}
+                onChange={(event) => setCustomVus(event.target.value)}
+                placeholder="Ej. 50000"
+              />
+              <span className="field-hint">1 a 1 000 000 usuarios virtuales (doble confirmación sobre 500).</span>
+            </div>
+          )}
+
+          <div className="form-field">
+            <label htmlFor="fire-duration">Duración</label>
+            <IosSelect
+              id="fire-duration"
+              ariaLabel="Duración de la prueba"
+              icon="clock"
+              fullWidth
+              value={duration}
+              options={[
+                { value: '5', label: '5 segundos' },
+                { value: '8', label: '8 segundos' },
+                { value: '10', label: '10 segundos' },
+                { value: '18', label: '18 segundos' },
+              ]}
+              onChange={setDuration}
+            />
+          </div>
+        </div>
+      )}
 
       <aside className="docc-callout">
         <span className="docc-callout-title">
@@ -699,7 +699,10 @@ export function FireTestPanel({
 
       {error && <p className="field-error" role="alert">{error}</p>}
 
-      <div className="inline-actions">
+      <div className="lab-form-footer">
+        {!isAdmin && (
+          <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
+        )}
         <button
           type="button"
           className="button button-primary profile-save-btn"
@@ -709,9 +712,6 @@ export function FireTestPanel({
           <SfIcon name="play" size={14} />
           <span>{running ? 'Ejecutando prueba…' : 'Ejecutar prueba'}</span>
         </button>
-        {!isAdmin && (
-          <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
-        )}
       </div>
 
       {result && advice && (

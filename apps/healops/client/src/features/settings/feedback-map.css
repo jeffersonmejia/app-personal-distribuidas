@@ -585,3 +585,25 @@ html[data-color-scheme='dark'] .fmap-pager-btn:hover:not(:disabled) {
 html[data-color-scheme='dark'] .fmap-pager-meta {
   color: #94a3b8;
 }
+
+.fmap-grouped-lists {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.fmap-group-section {
+  display: grid;
+  gap: 0.42rem;
+}
+
+.fmap-group-heading {
+  font-size: 0.71rem;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  color: #64748b;
+  padding-left: 0.15rem;
+}
+
+html[data-color-scheme='dark'] .fmap-group-heading {
+  color: #94a3b8;
+}

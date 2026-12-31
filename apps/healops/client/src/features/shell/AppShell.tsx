@@ -101,21 +101,31 @@ function detectMacPlatform(): boolean {
 const IS_MAC_PLATFORM = detectMacPlatform()
 const ISLAND_SHORTCUT_LABEL = IS_MAC_PLATFORM ? '⌘K' : 'Ctrl K'
 
+type NavGroupKey = 'observability' | 'control' | 'admin'
+
+const NAV_GROUPS: ReadonlyArray<{ key: NavGroupKey; label: string }> = [
+  { key: 'observability', label: 'Observabilidad' },
+  { key: 'control', label: 'Control' },
+  { key: 'admin', label: 'Administración' },
+]
+
 const destinations: Array<{
   to: string
   label: string
   icon: SfIconName
+  group: NavGroupKey
   end?: boolean
   requiresAdmin?: boolean
   requiresDeveloper?: boolean
 }> = [
-  { to: '/', label: 'Inicio', icon: 'house', end: true },
-  { to: '/services', label: 'Topología', icon: 'server' },
-  { to: '/incidents', label: 'Incidentes', icon: 'clock' },
-  { to: '/logs', label: 'Registros', icon: 'docText' },
-  { to: '/audit', label: 'Auditoría', icon: 'lock', requiresAdmin: true },
-  { to: '/management', label: 'Gestión', icon: 'shieldCheck', requiresDeveloper: true },
-  { to: '/settings', label: 'Ajustes', icon: 'gear' },
+  { to: '/', label: 'Resumen', icon: 'waveform', group: 'observability', end: true },
+  { to: '/services', label: 'Topología', icon: 'server', group: 'observability' },
+  { to: '/incidents', label: 'Incidentes', icon: 'clock', group: 'observability' },
+  { to: '/logs', label: 'Registros', icon: 'docText', group: 'observability' },
+  { to: '/audit', label: 'Auditoría', icon: 'lock', group: 'control', requiresAdmin: true },
+  { to: '/lab', label: 'Laboratorio', icon: 'flask', group: 'control', requiresAdmin: true },
+  { to: '/management', label: 'Gestión', icon: 'shieldCheck', group: 'admin', requiresDeveloper: true },
+  { to: '/settings', label: 'Ajustes', icon: 'gear', group: 'admin' },
 ]
 
 function ColorSchemeToggle({ tabIndex = 0 }: { tabIndex?: number }) {
@@ -1246,38 +1256,54 @@ export function AppShell() {
           </div>
           <div className="aside-profile-divider" role="separator" />
           <div className="aside-nav-group">
-            {visibleDestinations.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                data-tooltip={item.label}
-                aria-label={item.label}
-                className={({ isActive }) => `nav-link${isActive ? ' nav-active' : ''}`}
-              >
-                <span className="nav-icon" aria-hidden="true">
-                  <SfIcon name={item.icon} size={18} />
-                </span>
-                <span className="nav-link-label">{item.label}</span>
-                {item.to === '/incidents' && !location.pathname.startsWith('/incidents') && (incidentBadgeCount > 0 || unreadIncidentDot || appStatus === 'DEGRADED' || appStatus === 'DOWN') && (
-                  incidentBadgeCount > 0 && !sidebarCollapsed ? (
-                    <span
-                      className="nav-incident-badge"
-                      aria-label={`${incidentBadgeCount} incidentes activos`}
-                      title={`${incidentBadgeCount} incidentes activos`}
+            {NAV_GROUPS.map((group) => {
+              const items = visibleDestinations.filter((item) => item.group === group.key)
+              if (items.length === 0) return null
+              return { group, items }
+            })
+              .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+              .map(({ group, items }, groupIndex) => (
+                <div key={group.key} className="aside-nav-section">
+                  {groupIndex > 0 && (
+                    <div className="aside-section-divider" role="separator" />
+                  )}
+                  {!sidebarCollapsed && (
+                    <span className="aside-section-label">{group.label}</span>
+                  )}
+                  {items.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      data-tooltip={item.label}
+                      aria-label={item.label}
+                      className={({ isActive }) => `nav-link${isActive ? ' nav-active' : ''}`}
                     >
-                      {incidentBadgeCount > 99 ? '99+' : incidentBadgeCount}
-                    </span>
-                  ) : (
-                    <span
-                      className="nav-incident-dot"
-                      aria-label="Incidente detectado"
-                      title="Incidente detectado"
-                    />
-                  )
-                )}
-              </NavLink>
-            ))}
+                      <span className="nav-icon" aria-hidden="true">
+                        <SfIcon name={item.icon} size={18} />
+                      </span>
+                      <span className="nav-link-label">{item.label}</span>
+                      {item.to === '/incidents' && !location.pathname.startsWith('/incidents') && (incidentBadgeCount > 0 || unreadIncidentDot || appStatus === 'DEGRADED' || appStatus === 'DOWN') && (
+                        incidentBadgeCount > 0 && !sidebarCollapsed ? (
+                          <span
+                            className="nav-incident-badge"
+                            aria-label={`${incidentBadgeCount} incidentes activos`}
+                            title={`${incidentBadgeCount} incidentes activos`}
+                          >
+                            {incidentBadgeCount > 99 ? '99+' : incidentBadgeCount}
+                          </span>
+                        ) : (
+                          <span
+                            className="nav-incident-dot"
+                            aria-label="Incidente detectado"
+                            title="Incidente detectado"
+                          />
+                        )
+                      )}
+                    </NavLink>
+                  ))}
+                </div>
+              ))}
           </div>
           {session && (
             <>

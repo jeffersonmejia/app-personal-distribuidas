@@ -562,6 +562,12 @@ pub fn start_healops(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
         "AIOPS_JWT_SIGNING_KEY_FILE",
         root.join(".secrets/aiops-jwt-signing-key"),
     );
+    if std::env::var_os("AIOPS_TRAINING_STATE_DIR").is_none() {
+        set(
+            "AIOPS_TRAINING_STATE_DIR",
+            root.join(".local/training-artifacts"),
+        );
+    }
     let port = port_env("AIOPS_POSTGRES_PORT", 55432)?;
     let url = std::env::var("AIOPS_DATABASE_URL")
         .unwrap_or_else(|_| "postgres://aiops_app@127.0.0.1:55432/aiops_db".into());
