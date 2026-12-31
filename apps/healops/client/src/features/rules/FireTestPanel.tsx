@@ -295,6 +295,8 @@ export function LineSeriesChart({
   points,
   threshold,
   thresholdLabel,
+  summaryAvg,
+  summaryPeak,
 }: {
   title: string
   subtitle: string
@@ -303,6 +305,8 @@ export function LineSeriesChart({
   points: Array<{ label: string; value: number }>
   threshold?: number
   thresholdLabel?: string
+  summaryAvg?: number
+  summaryPeak?: number
 }) {
   const safePoints = points.length >= 2
     ? points
@@ -313,8 +317,8 @@ export function LineSeriesChart({
   const values = safePoints.map((p) => p.value)
   const rawMax = Math.max(...values, threshold ?? 0, 1)
   const yMax = rawMax * 1.15
-  const peak = Math.max(...values)
-  const avg = values.reduce((acc, v) => acc + v, 0) / values.length
+  const peak = summaryPeak ?? Math.max(...values)
+  const avg = summaryAvg ?? (values.reduce((acc, v) => acc + v, 0) / values.length)
 
   const width = 440
   const height = 162
@@ -660,7 +664,7 @@ export function FireTestPanel({
           <div className="lab-panel-header">
             <div className="lab-panel-heading">
               <h3>Pruebas de carga y caos</h3>
-              <p>Configura el escenario y ejecuta pruebas de rendimiento estilo k6 contra tus microservicios.</p>
+              <p>{activeScenario.explanation}</p>
             </div>
           </div>
 
@@ -705,8 +709,6 @@ export function FireTestPanel({
             </div>
           </div>
 
-          <p className="lab-scenario-caption">{activeScenario.explanation}</p>
-
           {activeScenario.id !== 'chaos_service_down' && (
             <>
               <div className={vus === '__custom__' ? 'lab-grid-3' : 'lab-grid-2'}>
@@ -735,13 +737,20 @@ export function FireTestPanel({
                     <label htmlFor="fire-vus-custom">Cantidad personalizada</label>
                     <input
                       id="fire-vus-custom"
-                      type="number"
-                      min={1}
-                      max={1000000}
-                      step={1}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={7}
                       value={customVus}
-                      onChange={(event) => setCustomVus(event.target.value)}
-                      placeholder="Ej. 150"
+                      onChange={(event) => {
+                        const digits = event.target.value.replace(/\D/g, '').slice(0, 7)
+                        if (!digits) {
+                          setCustomVus('')
+                          return
+                        }
+                        const numeric = Math.min(1_000_000, Number.parseInt(digits, 10))
+                        setCustomVus(String(numeric))
+                      }}
+                      placeholder="Ej. 150 (máx. 1 000 000)"
                     />
                   </div>
                 )}
@@ -837,27 +846,13 @@ export function FireTestPanel({
           )}
 
           {error && <p className="field-error" role="alert">{error}</p>}
-
-          <div className="lab-form-footer">
-            {!isAdmin && (
-              <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
-            )}
-            <button
-              type="button"
-              className="training-cfg-save-btn"
-              disabled={!isAdmin || running || customVusInvalid}
-              onClick={openConfirmModal}
-            >
-              {running ? 'Ejecutando…' : 'Ejecutar'}
-            </button>
-          </div>
         </section>
 
-        <aside className="training-cfg-card lab-panel-card lab-side-card" aria-label="Umbrales de éxito y resultado">
+        <aside className="training-cfg-card lab-panel-card lab-side-card" aria-label="Umbrales de éxito y ejecución">
           <div className="lab-panel-header">
             <div className="lab-panel-heading">
               <h3>Umbrales de éxito</h3>
-              <p>Criterios k6 para determinar si la ejecución pasa o falla.</p>
+              <p>Criterios k6 para validar si la ejecución cumple el objetivo.</p>
             </div>
           </div>
 
@@ -889,97 +884,41 @@ export function FireTestPanel({
             </div>
           </div>
 
-          <div className="lab-side-divider" role="separator" />
-
-          <div className="lab-last-run-block">
-            <div className="lab-last-run-top">
-              <div className="lab-verdict-row">
-                <strong>Última ejecución</strong>
-                {result && (
-                  <span className={`status-traffic-pill service-node-pill ${result.thresholdsPassed === false ? 'tone-red' : 'tone-green'}`}>
-                    <i className="traffic-dot" aria-hidden="true" />
-                    <span>{result.thresholdsPassed === false ? 'Falló' : 'Pasó'}</span>
-                  </span>
-                )}
-              </div>
-
-              {result ? (
-                <div className="lab-kpi-mini-grid">
-                  <div>
-                    <span>Rendimiento</span>
-                    <strong>{result.requestsPerSecond} req/s</strong>
-                  </div>
-                  <div>
-                    <span>Latencia p95</span>
-                    <strong>{result.p95LatencyMs} ms</strong>
-                  </div>
-                  <div>
-                    <span>Errores</span>
-                    <strong>{result.errors4xx + result.errors5xx + result.networkErrors}</strong>
-                  </div>
-                </div>
-              ) : (
-                <p className="lab-last-run-empty">
-                  Aún no hay ejecuciones en esta sesión. Configura el escenario y pulsa Ejecutar para validar los umbrales.
-                </p>
-              )}
-            </div>
-
-            {result ? (
-              result.thresholdResults && result.thresholdResults.length > 0 ? (
-                <ul className="lab-threshold-check-list">
-                  {result.thresholdResults.map((chk) => (
-                    <li key={chk.metric} className={chk.passed ? 'is-pass' : 'is-fail'}>
-                      <span className="lab-check-label">{chk.label}</span>
-                      <span className="lab-check-val">
-                        {chk.measured} {chk.unit} / ≤ {chk.threshold} {chk.unit}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="lab-last-run-footer">
-                  <span>Servicio evaluado: <strong>{serviceLabel(result.serviceId)}</strong></span>
-                </div>
-              )
-            ) : (
-              <div className="lab-last-run-footer">
-                <span>Perfil actual</span>
-                <div className="lab-profile-pills">
-                  <span className="lab-profile-chip">{effectiveVus} VUs</span>
-                  <span className="lab-profile-chip">{duration} s</span>
-                  {Number(rampUp) > 0 && <span className="lab-profile-chip">rampa {rampUp} s</span>}
-                  <span className="lab-profile-chip">p95 ≤ {maxP95Ms || 500} ms</span>
-                  <span className="lab-profile-chip">errores ≤ {maxErrorRatePct || 1} %</span>
-                </div>
-              </div>
+          <div className="lab-form-footer">
+            {!isAdmin && (
+              <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
             )}
+            <button
+              type="button"
+              className="training-cfg-save-btn"
+              disabled={!isAdmin || running || customVusInvalid}
+              onClick={openConfirmModal}
+            >
+              {running ? 'Ejecutando…' : 'Ejecutar'}
+            </button>
           </div>
         </aside>
       </div>
 
       {result && advice && (
-        <section className="training-cfg-card lab-panel-card lab-results-full">
-        <div className="evaluation-outcome section-fade-in" aria-live="polite">
-          <div className="matched-rule-header">
-            <div>
-              <h4>Resultado medido en {serviceLabel(result.serviceId)}</h4>
-              <p className="field-hint" style={{ marginTop: '0.2rem' }}>{result.summary}</p>
+        <section className="lab-results-section section-fade-in" aria-live="polite" aria-label={`Resultado medido en ${serviceLabel(result.serviceId)}`}>
+          <header className="lab-results-header">
+            <div className="lab-results-heading">
+              <div className="lab-results-title-row">
+                <h4>Resultado medido en {serviceLabel(result.serviceId)}</h4>
+                <span className={`pill-badge fire-verdict-pill fire-verdict-${advice.tone}`}>
+                  <span>{advice.verdict}</span>
+                </span>
+                {result.thresholdsPassed !== undefined && (
+                  <span className={`pill-badge fire-verdict-pill fire-verdict-${result.thresholdsPassed ? 'green' : 'red'}`}>
+                    <span>{result.thresholdsPassed ? 'Umbrales superados' : 'Umbrales fallidos'}</span>
+                  </span>
+                )}
+              </div>
+              <p className="lab-results-summary">{result.summary}</p>
             </div>
-            <div className="inline-pills">
-              <span className={`pill-badge fire-verdict-pill fire-verdict-${advice.tone}`}>
-                <SfIcon name={advice.tone === 'green' ? 'checkmarkCircle' : 'exclamation'} size={12} />
-                <span>{advice.verdict}</span>
-              </span>
-              <span className="pill-badge">
-                <SfIcon name="server" size={12} />
-                <span>{serviceLabel(result.serviceId)}</span>
-              </span>
-            </div>
-          </div>
 
-          <div className="rules-subbar" style={{ marginTop: '0.35rem' }}>
-            <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Vistas del resultado de prueba">
+            <div className="ios-segmented-control lab-results-tabs" role="tablist" aria-label="Vistas del resultado de prueba">
               <button
                 type="button"
                 role="tab"
@@ -987,8 +926,7 @@ export function FireTestPanel({
                 className={`ios-segment${resultTab === 'charts' ? ' is-active' : ''}`}
                 onClick={() => setResultTab('charts')}
               >
-                <SfIcon name="waveform" size={14} />
-                <span>Gráficos</span>
+                Gráficos
               </button>
               <button
                 type="button"
@@ -997,8 +935,7 @@ export function FireTestPanel({
                 className={`ios-segment${resultTab === 'values' ? ' is-active' : ''}`}
                 onClick={() => setResultTab('values')}
               >
-                <SfIcon name="sliders" size={14} />
-                <span>Valores</span>
+                Valores
               </button>
               <button
                 type="button"
@@ -1007,18 +944,16 @@ export function FireTestPanel({
                 className={`ios-segment${resultTab === 'advice' ? ' is-active' : ''}`}
                 onClick={() => setResultTab('advice')}
               >
-                <SfIcon name="shieldCheck" size={14} />
-                <span>Sugerencia</span>
+                Sugerencia
               </button>
             </div>
-          </div>
+          </header>
 
           {resultTab === 'charts' && (
             <div className="fire-charts-stack section-fade-in">
               <div className="fire-charts-grid">
-                <article className="fire-chart-card">
-                  <div className="fire-chart-head">
-                    <span className="health-icon-badge" aria-hidden="true"><SfIcon name="checkmarkCircle" size={14} /></span>
+                <article className="fire-chart-card lab-flat-card">
+                  <div className="fire-chart-head lab-clean-chart-head">
                     <div>
                       <h5>Tasa de respuestas</h5>
                       <span className="fire-chart-sub">{result.totalRequests} solicitudes totales</span>
@@ -1056,12 +991,11 @@ export function FireTestPanel({
                   </div>
                 </article>
 
-                <article className="fire-chart-card">
-                  <div className="fire-chart-head">
-                    <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
+                <article className="fire-chart-card lab-flat-card">
+                  <div className="fire-chart-head lab-clean-chart-head">
                     <div>
                       <h5>Perfil de latencia</h5>
-                      <span className="fire-chart-sub">Umbral determinista {p95Limit} ms</span>
+                      <span className="fire-chart-sub">Umbral objetivo {p95Limit} ms</span>
                     </div>
                   </div>
                   <div className="fire-bars-list">
@@ -1071,7 +1005,7 @@ export function FireTestPanel({
                       { label: 'Pico máximo', value: result.maxLatencyMs },
                     ].map((row) => {
                       const pct = Math.min(100, (row.value / maxLatencyScale) * 100)
-                      const barTone = row.value > p95Limit ? 'red' : row.value > p95Limit * 0.7 ? 'amber' : 'green'
+                      const barTone = row.value > p95Limit ? 'red' : row.value > p95Limit * 0.75 ? 'amber' : 'accent'
                       const thresholdLeft = Math.min(98, (p95Limit / maxLatencyScale) * 100)
                       return (
                         <div key={row.label} className="fire-bar-item">
@@ -1098,9 +1032,8 @@ export function FireTestPanel({
                   </div>
                 </article>
 
-                <article className="fire-chart-card">
-                  <div className="fire-chart-head">
-                    <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={14} /></span>
+                <article className="fire-chart-card lab-flat-card">
+                  <div className="fire-chart-head lab-clean-chart-head">
                     <div>
                       <h5>Rendimiento</h5>
                       <span className="fire-chart-sub">{result.virtualUsers} usuarios virtuales</span>
@@ -1139,16 +1072,18 @@ export function FireTestPanel({
                   title="Evolución de latencia p95"
                   subtitle="Serie medida segundo a segundo"
                   unit="ms"
-                  tone={result.p95LatencyMs > p95Limit ? 'red' : 'amber'}
+                  tone={result.p95LatencyMs > p95Limit ? 'red' : result.p95LatencyMs > p95Limit * 0.75 ? 'amber' : 'accent'}
                   points={timelinePoints.map((pt) => ({ label: `${pt.second}s`, value: pt.p95LatencyMs }))}
                   threshold={p95Limit}
                   thresholdLabel={`Umbral ${p95Limit} ms`}
+                  summaryAvg={result.avgLatencyMs}
+                  summaryPeak={result.maxLatencyMs}
                 />
                 <LineSeriesChart
                   title="Rendimiento por segundo"
                   subtitle="Solicitudes completadas en cada intervalo"
                   unit="req/s"
-                  tone={advice.tone === 'red' ? 'red' : 'green'}
+                  tone={advice.tone === 'red' ? 'red' : 'accent'}
                   points={timelinePoints.map((pt) => ({ label: `${pt.second}s`, value: pt.requests }))}
                   threshold={result.serviceResources?.estimatedMaxRps ?? Math.max(Math.round(result.requestsPerSecond * 1.25), 50)}
                   thresholdLabel={`Umbral ${Math.round(result.serviceResources?.estimatedMaxRps ?? Math.max(Math.round(result.requestsPerSecond * 1.25), 50)).toLocaleString('es-ES')} req/s`}
@@ -1159,58 +1094,50 @@ export function FireTestPanel({
 
           {resultTab === 'values' && (
             <div className="fire-kpi-grid section-fade-in">
-              <article className="metric-card health-card health-tone-accent">
+              <article className="metric-card health-card lab-flat-card health-tone-accent">
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="waveform" size={14} /></span>
                   <p>Solicitudes totales</p>
                 </div>
                 <strong className="health-value"><span>{result.totalRequests}</span></strong>
               </article>
-              <article className="metric-card health-card health-tone-accent">
+              <article className="metric-card health-card lab-flat-card health-tone-accent">
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="bolt" size={14} /></span>
                   <p>Rendimiento</p>
                 </div>
                 <strong className="health-value"><span>{result.requestsPerSecond}</span><span className="health-unit">req/s</span></strong>
               </article>
-              <article className="metric-card health-card health-tone-accent">
+              <article className="metric-card health-card lab-flat-card health-tone-accent">
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
                   <p>Latencia media</p>
                 </div>
                 <strong className="health-value"><span>{result.avgLatencyMs}</span><span className="health-unit">ms</span></strong>
               </article>
-              <article className={`metric-card health-card health-tone-${result.p95LatencyMs > p95Limit ? 'amber' : 'green'}`}>
+              <article className={`metric-card health-card lab-flat-card health-tone-${result.p95LatencyMs > p95Limit ? 'red' : result.p95LatencyMs > p95Limit * 0.75 ? 'amber' : 'accent'}`}>
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
                   <p>Latencia p95</p>
                 </div>
                 <strong className="health-value"><span>{result.p95LatencyMs}</span><span className="health-unit">ms</span></strong>
               </article>
-              <article className="metric-card health-card health-tone-accent">
+              <article className="metric-card health-card lab-flat-card health-tone-accent">
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="clock" size={14} /></span>
                   <p>Latencia máxima</p>
                 </div>
                 <strong className="health-value"><span>{result.maxLatencyMs}</span><span className="health-unit">ms</span></strong>
               </article>
-              <article className={`metric-card health-card health-tone-${result.success2xx > 0 ? 'green' : 'red'}`}>
+              <article className={`metric-card health-card lab-flat-card health-tone-${result.success2xx > 0 ? 'green' : 'red'}`}>
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="checkmarkCircle" size={14} /></span>
                   <p>Exitosas 2xx</p>
                 </div>
                 <strong className="health-value"><span>{result.success2xx}</span></strong>
               </article>
-              <article className={`metric-card health-card health-tone-${result.errors4xx + result.errors5xx > 0 ? 'red' : 'green'}`}>
+              <article className={`metric-card health-card lab-flat-card health-tone-${result.errors4xx + result.errors5xx > 0 ? 'red' : 'green'}`}>
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="exclamation" size={14} /></span>
                   <p>Errores HTTP</p>
                 </div>
                 <strong className="health-value"><span>{result.errors4xx + result.errors5xx}</span></strong>
               </article>
-              <article className="metric-card health-card health-tone-accent">
+              <article className="metric-card health-card lab-flat-card health-tone-accent">
                 <div className="health-card-top">
-                  <span className="health-icon-badge" aria-hidden="true"><SfIcon name="person" size={14} /></span>
                   <p>Usuarios virtuales</p>
                 </div>
                 <strong className="health-value"><span>{result.virtualUsers}</span></strong>
@@ -1393,7 +1320,6 @@ export function FireTestPanel({
               )}
             </div>
           )}
-        </div>
         </section>
       )}
 
