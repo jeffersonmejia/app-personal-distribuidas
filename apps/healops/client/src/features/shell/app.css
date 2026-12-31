@@ -8039,6 +8039,22 @@ html[data-color-scheme='dark'] .lab-panel-card {
   box-shadow: 0 4px 16px rgb(0 0 0 / 28%);
 }
 
+.lab-panel-card.lab-compact-card {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.lab-scenario-caption {
+  margin: -0.35rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.lab-compact-card .lab-disclosure-body {
+  padding-top: 0.85rem;
+}
+
 /* Calibrated input, select & callout contrast inside solid Laboratory cards */
 .lab-panel-card .form-field input,
 .lab-panel-card .ios-select-trigger {
@@ -8416,4 +8432,128 @@ html[data-color-scheme='dark'] .filter-popover-head {
   font-weight: 580;
   color: var(--md-sys-color-on-surface-variant);
   padding-left: 0.15rem;
+}
+
+/* Laboratory 2-column Apple HIG workspace */
+.lab-workspace-wrap {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.lab-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.lab-side-card {
+  gap: 1rem;
+}
+
+.lab-side-divider {
+  height: 0.5px;
+  background: rgb(15 23 42 / 8%);
+}
+
+html[data-color-scheme='dark'] .lab-side-divider {
+  background: rgb(255 255 255 / 9%);
+}
+
+.lab-last-run-block {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.lab-verdict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lab-verdict-row strong {
+  font-size: 0.88rem;
+  font-weight: 620;
+  color: var(--md-sys-color-on-surface);
+}
+
+.lab-kpi-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.9rem;
+  background: #F6F7FA;
+  border: 0.5px solid rgb(15 23 42 / 8%);
+}
+
+html[data-color-scheme='dark'] .lab-kpi-mini-grid {
+  background: #1B202C;
+  border-color: rgb(255 255 255 / 9%);
+}
+
+.lab-kpi-mini-grid > div {
+  display: grid;
+  gap: 0.14rem;
+}
+
+.lab-kpi-mini-grid span {
+  font-size: 0.7rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.lab-kpi-mini-grid strong {
+  font-size: 0.86rem;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.lab-threshold-check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.42rem;
+}
+
+.lab-threshold-check-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.65rem;
+  background: rgb(15 23 42 / 3%);
+}
+
+html[data-color-scheme='dark'] .lab-threshold-check-list li {
+  background: rgb(255 255 255 / 4%);
+}
+
+.lab-threshold-check-list li.is-pass .lab-check-val {
+  color: var(--status-ok, #1B7F3A);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-threshold-check-list li.is-fail .lab-check-val {
+  color: var(--status-critical, #D92D20);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-check-label {
+  color: var(--md-sys-color-on-surface);
+}
+
+@media (max-width: 62rem) {
+  .lab-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

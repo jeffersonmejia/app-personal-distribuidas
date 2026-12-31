@@ -477,14 +477,18 @@ pub fn auth_router(state: AuthHttpState) -> Router {
                     require_developer,
                 ))
                 .merge(
-                    post(create_user)
-                        .route_layer(middleware::from_fn_with_state(state.clone(), require_admin)),
+                    post(create_user).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        require_developer,
+                    )),
                 ),
         )
         .route(
             "/users/{user_id}",
-            delete(deactivate_user)
-                .route_layer(middleware::from_fn_with_state(state.clone(), require_admin)),
+            delete(deactivate_user).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_developer,
+            )),
         )
         .route(
             "/users/{user_id}/role",

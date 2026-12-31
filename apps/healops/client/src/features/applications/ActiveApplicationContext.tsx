@@ -14,7 +14,7 @@ import {
 import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 
 const SELECTED_APP_KEY = 'srap.selectedAppId'
-const DEFAULT_REFRESH_SECONDS = 3
+const DEFAULT_REFRESH_SECONDS = 5
 
 interface ActiveApplicationContextValue {
   apps: SupervisedApplicationSummary[]
@@ -188,8 +188,8 @@ export function useActiveApplication(): ActiveApplicationContextValue {
     return {
       apps: [],
       activeApp: null,
-      refreshSeconds: DEFAULT_REFRESH_SECONDS,
-      refreshMs: DEFAULT_REFRESH_SECONDS * 1_000,
+      refreshSeconds: 3,
+      refreshMs: 3_000,
       pollingPaused: false,
       savingColor: false,
       savingRefresh: false,

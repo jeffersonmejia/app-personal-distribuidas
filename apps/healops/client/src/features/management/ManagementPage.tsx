@@ -28,6 +28,76 @@ const ROLE_OPTIONS: ReadonlyArray<{ value: ManagedUserRole; label: string }> = [
   { value: 'OPERADOR', label: formatRoleLabel('OPERADOR') },
 ]
 
+const ALL_MODULES = [
+  'Resumen',
+  'Topología',
+  'Incidentes',
+  'Registros',
+  'Auditoría',
+  'Laboratorio',
+  'Modelo',
+  'Gestión',
+  'Ajustes',
+] as const
+
+type AppModuleName = (typeof ALL_MODULES)[number]
+
+interface RolePermissionDetail {
+  summary: string
+  countLabel: string
+  allowedModules: ReadonlySet<AppModuleName>
+  actions: ReadonlyArray<string>
+}
+
+const ROLE_PERMISSIONS: Record<ManagedUserRole, RolePermissionDetail> = {
+  DESARROLLADOR: {
+    summary: 'Acceso total',
+    countLabel: '9 de 9 módulos',
+    allowedModules: new Set(ALL_MODULES),
+    actions: [
+      'Gestionar usuarios, roles y bandeja de feedback',
+      'Previsualizar la interfaz como Administrador u Operador',
+      'Configurar rendimiento del modelo ML y conexiones externas',
+      'Aprobar y ejecutar recuperaciones de incidentes',
+      'Configurar aplicaciones, reglas, API, Laboratorio y Auditoría',
+    ],
+  },
+  ADMIN: {
+    summary: '7 de 9 módulos',
+    countLabel: '7 de 9 módulos',
+    allowedModules: new Set([
+      'Resumen',
+      'Topología',
+      'Incidentes',
+      'Registros',
+      'Auditoría',
+      'Laboratorio',
+      'Ajustes',
+    ]),
+    actions: [
+      'Aprobar y ejecutar recuperaciones de incidentes',
+      'Configurar aplicaciones, reglas y claves API',
+      'Ejecutar pruebas de carga y caos en Laboratorio y consultar Auditoría',
+    ],
+  },
+  OPERADOR: {
+    summary: '5 de 9 módulos',
+    countLabel: '5 de 9 módulos',
+    allowedModules: new Set([
+      'Resumen',
+      'Topología',
+      'Incidentes',
+      'Registros',
+      'Ajustes',
+    ]),
+    actions: [
+      'Monitorear Resumen, Topología, Incidentes y Registros',
+      'Consultar Ajustes en modo solo lectura',
+      'Enviar feedback y gestionar su propio perfil',
+    ],
+  },
+}
+
 function formatUserMutationError(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
@@ -80,6 +150,11 @@ export function ManagementPage() {
   const [menuPosition, setMenuPosition] = useState<{ top: number; right: number; openAbove: boolean } | null>(null)
   const menuPopoverRef = useRef<HTMLDivElement>(null)
 
+  // Role permissions detail popover
+  const [openPermsUserId, setOpenPermsUserId] = useState<string | null>(null)
+  const [permsPosition, setPermsPosition] = useState<{ top: number; left: number; openAbove: boolean } | null>(null)
+  const permsPopoverRef = useRef<HTMLDivElement>(null)
+
   // Create user sheet
   const [createOpen, setCreateOpen] = useState(false)
   const [newUsername, setNewUsername] = useState('')
@@ -115,6 +190,11 @@ export function ManagementPage() {
     setMenuPosition(null)
   }, [])
 
+  const closePermsPopover = useCallback(() => {
+    setOpenPermsUserId(null)
+    setPermsPosition(null)
+  }, [])
+
   useEffect(() => {
     if (!openMenuUserId) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -140,6 +220,30 @@ export function ManagementPage() {
   }, [openMenuUserId, closeRowMenu])
 
   useEffect(() => {
+    if (!openPermsUserId) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePermsPopover()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (permsPopoverRef.current?.contains(target)) return
+      if (target?.closest('.management-perms-trigger')) return
+      closePermsPopover()
+    }
+    const onViewportChange = () => closePermsPopover()
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('scroll', onViewportChange, true)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('scroll', onViewportChange, true)
+    }
+  }, [openPermsUserId, closePermsPopover])
+
+  useEffect(() => {
     if (!createOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !creating) setCreateOpen(false)
@@ -149,6 +253,7 @@ export function ManagementPage() {
   }, [createOpen, creating])
 
   const toggleRowMenu = (userId: string, trigger: HTMLButtonElement) => {
+    closePermsPopover()
     if (openMenuUserId === userId) {
       closeRowMenu()
       return
@@ -164,8 +269,31 @@ export function ManagementPage() {
     })
   }
 
+  const togglePermsPopover = (userId: string, trigger: HTMLButtonElement) => {
+    closeRowMenu()
+    if (openPermsUserId === userId) {
+      closePermsPopover()
+      return
+    }
+    const rect = trigger.getBoundingClientRect()
+    const popoverWidth = 312
+    const spaceBelow = window.innerHeight - rect.bottom
+    const openAbove = spaceBelow < 340 && rect.top > 340
+    const left = Math.min(
+      Math.max(12, rect.left),
+      Math.max(12, window.innerWidth - popoverWidth - 12),
+    )
+    setOpenPermsUserId(userId)
+    setPermsPosition({
+      top: openAbove ? rect.top - 8 : rect.bottom + 8,
+      left,
+      openAbove,
+    })
+  }
+
   const openCreateSheet = () => {
     closeRowMenu()
+    closePermsPopover()
     setNewUsername('')
     setNewPassword('')
     setShowNewPassword(false)
@@ -273,6 +401,10 @@ export function ManagementPage() {
     ? pagedUsers.find((item) => item.id === openMenuUserId) ?? null
     : null
 
+  const activePermsUser = openPermsUserId
+    ? pagedUsers.find((item) => item.id === openPermsUserId) ?? null
+    : null
+
   return (
     <div className="page-stack page-top-rhythm management-page">
       <h2 className="sr-only">Gestión</h2>
@@ -364,6 +496,7 @@ export function ManagementPage() {
                   <div key={index} className="management-skeleton-row">
                     <SkeletonBlock width="72%" height="0.9rem" radius="999px" />
                     <SkeletonBlock width="58%" height="0.9rem" radius="999px" />
+                    <SkeletonBlock width="62%" height="0.9rem" radius="999px" />
                     <SkeletonBlock width="48%" height="0.9rem" radius="999px" />
                     <SkeletonBlock width="2rem" height="0.9rem" radius="999px" />
                   </div>
@@ -389,6 +522,7 @@ export function ManagementPage() {
                     <tr>
                       <th>Usuario</th>
                       <th>Rol</th>
+                      <th>Permisos</th>
                       <th>Estado</th>
                       <th>Acciones</th>
                     </tr>
@@ -397,8 +531,10 @@ export function ManagementPage() {
                     {pagedUsers.map((user) => {
                       const isSelf = user.id === session?.userId
                       const menuOpen = openMenuUserId === user.id
+                      const permsOpen = openPermsUserId === user.id
                       const isBusy = mutatingUserId === user.id
                       const primaryName = user.displayName?.trim() || user.username
+                      const perms = ROLE_PERMISSIONS[user.role]
                       return (
                         <tr key={user.id} className={!user.active ? 'is-inactive-row' : undefined}>
                           <td>
@@ -418,25 +554,48 @@ export function ManagementPage() {
                           <td>
                             <button
                               type="button"
-                              className={`status-traffic-pill service-node-pill management-status-toggle ${user.active ? 'tone-green' : 'tone-gray'}`}
-                              disabled={isBusy || (isSelf && user.active)}
-                              title={
-                                isSelf && user.active
-                                  ? 'No puedes desactivar tu propia cuenta'
-                                  : user.active
-                                    ? 'Haz clic para desactivar usuario'
-                                    : 'Haz clic para activar usuario'
-                              }
-                              aria-label={
-                                user.active
-                                  ? `Desactivar ${primaryName}`
-                                  : `Activar ${primaryName}`
-                              }
-                              onClick={() => void handleToggleActive(user)}
+                              className={`management-perms-trigger${permsOpen ? ' is-open' : ''}`}
+                              aria-haspopup="dialog"
+                              aria-expanded={permsOpen}
+                              aria-label={`Ver permisos de ${formatRoleLabel(user.role)} (${perms.countLabel})`}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                togglePermsPopover(user.id, event.currentTarget)
+                              }}
                             >
-                              <i className="traffic-dot" aria-hidden="true" />
-                              <span>{user.active ? 'Activo' : 'Desactivado'}</span>
+                              <span>{perms.summary}</span>
+                              <SfIcon name="chevronUpDown" size={11} className="management-perms-chevron" />
                             </button>
+                          </td>
+                          <td className="management-status-cell">
+                            <div className="ios-switch-field">
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={user.active}
+                                aria-busy={isBusy || undefined}
+                                aria-label={
+                                  user.active
+                                    ? `Desactivar ${primaryName}`
+                                    : `Activar ${primaryName}`
+                                }
+                                className={`ios-switch${user.active ? ' is-checked' : ''}${isBusy ? ' is-loading' : ''}`}
+                                disabled={isBusy || isSelf}
+                                title={
+                                  isSelf
+                                    ? 'No puedes desactivar tu propia cuenta'
+                                    : user.active
+                                      ? 'Desactivar usuario'
+                                      : 'Activar usuario'
+                                }
+                                onClick={() => void handleToggleActive(user)}
+                              >
+                                <span className="ios-switch-thumb" aria-hidden="true" />
+                              </button>
+                              <span className={`ios-switch-label${user.active ? ' is-active' : ''}`}>
+                                {user.active ? 'Activo' : 'Inactivo'}
+                              </span>
+                            </div>
                           </td>
                           <td className="crud-table-actions">
                             <button
@@ -493,6 +652,60 @@ export function ManagementPage() {
                     )
                   })}
                 </div>,
+                document.body,
+              )}
+
+              {activePermsUser && permsPosition && createPortal(
+                (() => {
+                  const detail = ROLE_PERMISSIONS[activePermsUser.role]
+                  return (
+                    <div
+                      ref={permsPopoverRef}
+                      className={`management-perms-popover${permsPosition.openAbove ? ' is-above' : ''}`}
+                      role="dialog"
+                      aria-label={`Permisos del rol ${formatRoleLabel(activePermsUser.role)}`}
+                      style={{
+                        top: `${permsPosition.top}px`,
+                        left: `${permsPosition.left}px`,
+                      }}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="management-perms-header">
+                        <strong>{formatRoleLabel(activePermsUser.role)}</strong>
+                        <span className="management-perms-badge">{detail.countLabel}</span>
+                      </div>
+
+                      <div className="management-perms-section">
+                        <span className="management-perms-section-title">Módulos</span>
+                        <ul className="management-perms-modules">
+                          {ALL_MODULES.map((moduleName) => {
+                            const allowed = detail.allowedModules.has(moduleName)
+                            return (
+                              <li
+                                key={moduleName}
+                                className={`management-perms-module${allowed ? ' is-allowed' : ' is-restricted'}`}
+                              >
+                                <span className="management-perms-module-icon" aria-hidden="true">
+                                  <SfIcon name={allowed ? 'checkmark' : 'lock'} size={allowed ? 11 : 10} />
+                                </span>
+                                <span>{moduleName}</span>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </div>
+
+                      <div className="management-perms-section">
+                        <span className="management-perms-section-title">Acciones permitidas</span>
+                        <ul className="management-perms-actions">
+                          {detail.actions.map((action) => (
+                            <li key={action}>{action}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  )
+                })(),
                 document.body,
               )}
 

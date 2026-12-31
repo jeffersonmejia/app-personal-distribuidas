@@ -68,7 +68,7 @@ const FIRE_SCENARIOS: FireScenario[] = [
     id: 'spike',
     category: 'k6',
     label: 'Prueba de pico repentino k6',
-    defaultVus: 500,
+    defaultVus: 250,
     defaultDuration: 8,
     explanation: 'Dispara una ráfaga súbita de conexiones simultáneas imitando un aumento brusco de tráfico para evaluar si el servicio absorbe el impacto sin caerse.',
   },
@@ -92,7 +92,7 @@ const FIRE_SCENARIOS: FireScenario[] = [
     id: 'chaos_latency',
     category: 'chaos',
     label: 'Saturación de latencia',
-    defaultVus: 500,
+    defaultVus: 250,
     defaultDuration: 8,
     explanation: 'Somete al microservicio a una ráfaga intensa sin pausas para elevar el tiempo de respuesta y disparar las reglas de latencia.',
   },
@@ -445,8 +445,16 @@ export function FireTestPanel({
   const [scenarioId, setScenarioId] = useState<string>('smoke')
   const [serviceId, setServiceId] = useState<string>('microservices-products')
   const [vus, setVus] = useState<string>('2')
-  const [customVus, setCustomVus] = useState<string>('50000')
+  const [customVus, setCustomVus] = useState<string>('150')
   const [duration, setDuration] = useState<string>('5')
+  const [rampUp, setRampUp] = useState<string>('0')
+  const [thinkTime, setThinkTime] = useState<string>('50')
+  const [targetRps, setTargetRps] = useState<string>('')
+  const [maxP95Ms, setMaxP95Ms] = useState<string>(() => String(Math.round(thresholds?.latencyP95MsThreshold ?? 500)))
+  const [maxErrorRatePct, setMaxErrorRatePct] = useState<string>(() =>
+    String(Number(((thresholds?.http5xxRateThreshold ?? 0.01) * 100).toFixed(2))),
+  )
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmStep, setConfirmStep] = useState<1 | 2>(1)
   const [highLoadAck, setHighLoadAck] = useState(false)
@@ -515,23 +523,33 @@ export function FireTestPanel({
     }))
     try {
       const csrf = csrfToken ?? await loadCsrfToken()
+      const parsedTargetRps = Number(targetRps)
+      const parsedMaxP95 = Number(maxP95Ms)
+      const parsedMaxErr = Number(maxErrorRatePct)
       const res = await runFireTest(session.accessToken, csrf, {
         testType: activeScenario.id,
         serviceId,
         virtualUsers: Math.min(1_000_000, Math.max(1, effectiveVus || activeScenario.defaultVus)),
         durationSeconds: Number(duration) || activeScenario.defaultDuration,
+        rampUpSeconds: Number(rampUp) || 0,
+        thinkTimeMs: Number(thinkTime) >= 0 ? Number(thinkTime) : undefined,
+        targetRps: targetRps.trim() && Number.isFinite(parsedTargetRps) && parsedTargetRps > 0 ? parsedTargetRps : undefined,
+        maxP95Ms: Number.isFinite(parsedMaxP95) && parsedMaxP95 > 0 ? parsedMaxP95 : 500,
+        maxErrorRatePct: Number.isFinite(parsedMaxErr) && parsedMaxErr >= 0 ? parsedMaxErr : 1,
         confirmNonProduction: true,
       })
       setResult(res)
       setResultTab('charts')
       setAdviceTab('summary')
-      const hasFail = res.errors5xx + res.networkErrors > 0 || res.testType === 'chaos_service_down'
+      const hasFail = res.thresholdsPassed === false || res.errors5xx + res.networkErrors > 0 || res.testType === 'chaos_service_down'
       window.dispatchEvent(new CustomEvent('healops:island', {
         detail: {
           id: `fire-test-done-${Date.now()}`,
           tone: hasFail ? 'red' : 'green',
           icon: hasFail ? 'exclamation' : 'checkmarkCircle',
-          title: `Prueba finalizada en ${serviceLabel(res.serviceId)}`,
+          title: res.thresholdsPassed === false
+            ? `Umbrales superados en ${serviceLabel(res.serviceId)}`
+            : `Prueba aprobada en ${serviceLabel(res.serviceId)}`,
           detail: `${res.requestsPerSecond} req/s, p95 ${res.p95LatencyMs} ms`,
         },
       }))
@@ -573,147 +591,293 @@ export function FireTestPanel({
         : []
 
   return (
-    <section className="training-cfg-card lab-panel-card">
-      <div className="lab-panel-header">
-        <div className="lab-panel-heading">
-          <h3>Pruebas de carga y caos</h3>
-          <p>Ejecuta pruebas de rendimiento estilo k6 e ingeniería del caos directamente contra los microservicios activos.</p>
-        </div>
-        <span className="pill-badge lab-test-only-badge">
-          <SfIcon name="exclamation" size={12} />
-          <span>Solo pruebas</span>
-        </span>
-      </div>
-
-      <div className="lab-grid-3">
-        <div className="form-field">
-          <label htmlFor="fire-category">Familia de prueba</label>
-          <IosSelect
-            id="fire-category"
-            ariaLabel="Familia de prueba"
-            icon="sliders"
-            fullWidth
-            value={category}
-            options={[
-              { value: 'k6' as const, label: 'Pruebas de carga k6' },
-              { value: 'chaos' as const, label: 'Ingeniería del caos' },
-            ]}
-            onChange={handleCategoryChange}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="fire-scenario">Tipo de prueba</label>
-          <IosSelect
-            id="fire-scenario"
-            ariaLabel="Tipo de prueba"
-            icon="bolt"
-            fullWidth
-            value={activeScenario.id}
-            options={categoryScenarios.map((s) => ({ value: s.id, label: s.label }))}
-            onChange={handleScenarioChange}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="fire-service">Servicio objetivo</label>
-          <IosSelect
-            id="fire-service"
-            ariaLabel="Servicio objetivo"
-            icon="server"
-            fullWidth
-            value={serviceId}
-            options={TARGET_SERVICES}
-            onChange={setServiceId}
-          />
-        </div>
-      </div>
-
-      {activeScenario.id !== 'chaos_service_down' && (
-        <div className={vus === '__custom__' ? 'lab-grid-3' : 'lab-grid-2'}>
-          <div className="form-field">
-            <label htmlFor="fire-vus">Usuarios virtuales</label>
-            <IosSelect
-              id="fire-vus"
-              ariaLabel="Usuarios virtuales"
-              icon="person"
-              fullWidth
-              value={vus}
-              options={[
-                { value: '2', label: '2 usuarios' },
-                { value: '25', label: '25 usuarios' },
-                { value: '100', label: '100 usuarios' },
-                { value: '500', label: '500 usuarios' },
-                { value: '5000', label: '5 000 usuarios' },
-                { value: '25000', label: '25 000 usuarios' },
-                { value: '__custom__', label: 'Personalizado' },
-              ]}
-              onChange={setVus}
-            />
+    <div className="lab-workspace-wrap">
+      <div className="lab-workspace-grid">
+        <section className="training-cfg-card lab-panel-card">
+          <div className="lab-panel-header">
+            <div className="lab-panel-heading">
+              <h3>Pruebas de carga y caos</h3>
+              <p>Configura el escenario y ejecuta pruebas de rendimiento estilo k6 contra tus microservicios.</p>
+            </div>
           </div>
 
-          {vus === '__custom__' && (
+          <div className="lab-grid-3">
             <div className="form-field">
-              <label htmlFor="fire-vus-custom">Cantidad personalizada</label>
-              <input
-                id="fire-vus-custom"
-                type="number"
-                min={1}
-                max={1000000}
-                step={1}
-                value={customVus}
-                onChange={(event) => setCustomVus(event.target.value)}
-                placeholder="Ej. 50000"
+              <label htmlFor="fire-category">Familia de prueba</label>
+              <IosSelect
+                id="fire-category"
+                ariaLabel="Familia de prueba"
+                fullWidth
+                value={category}
+                options={[
+                  { value: 'k6' as const, label: 'Pruebas de carga k6' },
+                  { value: 'chaos' as const, label: 'Ingeniería del caos' },
+                ]}
+                onChange={handleCategoryChange}
               />
-              <span className="field-hint">1 a 1 000 000 usuarios virtuales (doble confirmación sobre 500).</span>
             </div>
+
+            <div className="form-field">
+              <label htmlFor="fire-scenario">Tipo de prueba</label>
+              <IosSelect
+                id="fire-scenario"
+                ariaLabel="Tipo de prueba"
+                fullWidth
+                value={activeScenario.id}
+                options={categoryScenarios.map((s) => ({ value: s.id, label: s.label }))}
+                onChange={handleScenarioChange}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="fire-service">Servicio objetivo</label>
+              <IosSelect
+                id="fire-service"
+                ariaLabel="Servicio objetivo"
+                fullWidth
+                value={serviceId}
+                options={TARGET_SERVICES}
+                onChange={setServiceId}
+              />
+            </div>
+          </div>
+
+          <p className="lab-scenario-caption">{activeScenario.explanation}</p>
+
+          {activeScenario.id !== 'chaos_service_down' && (
+            <>
+              <div className={vus === '__custom__' ? 'lab-grid-3' : 'lab-grid-2'}>
+                <div className="form-field">
+                  <label htmlFor="fire-vus">Usuarios virtuales</label>
+                  <IosSelect
+                    id="fire-vus"
+                    ariaLabel="Usuarios virtuales"
+                    fullWidth
+                    value={vus}
+                    options={[
+                      { value: '2', label: '2 usuarios' },
+                      { value: '10', label: '10 usuarios' },
+                      { value: '25', label: '25 usuarios' },
+                      { value: '50', label: '50 usuarios' },
+                      { value: '100', label: '100 usuarios' },
+                      { value: '250', label: '250 usuarios' },
+                      { value: '__custom__', label: 'Personalizado' },
+                    ]}
+                    onChange={setVus}
+                  />
+                </div>
+
+                {vus === '__custom__' && (
+                  <div className="form-field">
+                    <label htmlFor="fire-vus-custom">Cantidad personalizada</label>
+                    <input
+                      id="fire-vus-custom"
+                      type="number"
+                      min={1}
+                      max={1000000}
+                      step={1}
+                      value={customVus}
+                      onChange={(event) => setCustomVus(event.target.value)}
+                      placeholder="Ej. 150"
+                    />
+                  </div>
+                )}
+
+                <div className="form-field">
+                  <label htmlFor="fire-duration">Duración</label>
+                  <IosSelect
+                    id="fire-duration"
+                    ariaLabel="Duración de la prueba"
+                    fullWidth
+                    value={duration}
+                    options={[
+                      { value: '5', label: '5 segundos' },
+                      { value: '8', label: '8 segundos' },
+                      { value: '10', label: '10 segundos' },
+                      { value: '18', label: '18 segundos' },
+                      { value: '30', label: '30 segundos' },
+                    ]}
+                    onChange={setDuration}
+                  />
+                </div>
+              </div>
+
+              <div className="lab-disclosure">
+                <button
+                  type="button"
+                  className={`lab-disclosure-toggle${advancedOpen ? ' is-open' : ''}`}
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((open) => !open)}
+                >
+                  <span className="lab-disclosure-title">
+                    <span>Parámetros avanzados</span>
+                  </span>
+                  <SfIcon name="chevronLeft" size={13} className="lab-disclosure-chevron" />
+                </button>
+
+                {advancedOpen && (
+                  <div className="lab-disclosure-body">
+                    <div className="lab-grid-3">
+                      <div className="form-field">
+                        <label htmlFor="fire-rampup">Rampa de subida</label>
+                        <IosSelect
+                          id="fire-rampup"
+                          ariaLabel="Rampa de subida"
+                          fullWidth
+                          value={rampUp}
+                          options={[
+                            { value: '0', label: 'Inmediata (0 s)' },
+                            { value: '2', label: '2 segundos' },
+                            { value: '5', label: '5 segundos' },
+                            { value: '10', label: '10 segundos' },
+                          ]}
+                          onChange={setRampUp}
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor="fire-think">Tiempo de espera</label>
+                        <IosSelect
+                          id="fire-think"
+                          ariaLabel="Tiempo de espera entre peticiones"
+                          fullWidth
+                          value={thinkTime}
+                          options={[
+                            { value: '0', label: 'Sin pausa (0 ms)' },
+                            { value: '50', label: '50 ms' },
+                            { value: '100', label: '100 ms' },
+                            { value: '250', label: '250 ms' },
+                            { value: '500', label: '500 ms' },
+                          ]}
+                          onChange={setThinkTime}
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label htmlFor="fire-target-rps">Tasa objetivo (RPS)</label>
+                        <input
+                          id="fire-target-rps"
+                          type="number"
+                          min={1}
+                          max={50000}
+                          step={1}
+                          value={targetRps}
+                          onChange={(event) => setTargetRps(event.target.value)}
+                          placeholder="Sin límite"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
-          <div className="form-field">
-            <label htmlFor="fire-duration">Duración</label>
-            <IosSelect
-              id="fire-duration"
-              ariaLabel="Duración de la prueba"
-              icon="clock"
-              fullWidth
-              value={duration}
-              options={[
-                { value: '5', label: '5 segundos' },
-                { value: '8', label: '8 segundos' },
-                { value: '10', label: '10 segundos' },
-                { value: '18', label: '18 segundos' },
-              ]}
-              onChange={setDuration}
-            />
+          {error && <p className="field-error" role="alert">{error}</p>}
+
+          <div className="lab-form-footer">
+            {!isAdmin && (
+              <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
+            )}
+            <button
+              type="button"
+              className="training-cfg-save-btn"
+              disabled={!isAdmin || running || customVusInvalid}
+              onClick={openConfirmModal}
+            >
+              {running ? 'Ejecutando…' : 'Ejecutar'}
+            </button>
           </div>
-        </div>
-      )}
+        </section>
 
-      <aside className="docc-callout">
-        <span className="docc-callout-title">
-          <SfIcon name="bolt" size={14} />
-          <span>Qué ejecuta esta prueba</span>
-        </span>
-        <p>{activeScenario.explanation}</p>
-      </aside>
+        <aside className="training-cfg-card lab-panel-card lab-side-card" aria-label="Umbrales de éxito y resultado">
+          <div className="lab-panel-heading">
+            <h3>Umbrales de éxito</h3>
+            <p>Criterios k6 para determinar si la ejecución pasa o falla.</p>
+          </div>
 
-      {error && <p className="field-error" role="alert">{error}</p>}
+          <div className="lab-grid-2">
+            <div className="form-field">
+              <label htmlFor="fire-max-p95">Latencia p95 máx. (ms)</label>
+              <input
+                id="fire-max-p95"
+                type="number"
+                min={10}
+                max={30000}
+                step={10}
+                value={maxP95Ms}
+                onChange={(event) => setMaxP95Ms(event.target.value)}
+              />
+            </div>
 
-      <div className="lab-form-footer">
-        {!isAdmin && (
-          <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
-        )}
-        <button
-          type="button"
-          className="training-cfg-save-btn"
-          disabled={!isAdmin || running || customVusInvalid}
-          onClick={openConfirmModal}
-        >
-          {running ? 'Ejecutando…' : 'Ejecutar'}
-        </button>
+            <div className="form-field">
+              <label htmlFor="fire-max-err">Errores HTTP máx. (%)</label>
+              <input
+                id="fire-max-err"
+                type="number"
+                min={0}
+                max={100}
+                step={0.5}
+                value={maxErrorRatePct}
+                onChange={(event) => setMaxErrorRatePct(event.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="lab-side-divider" role="separator" />
+
+          <div className="lab-last-run-block">
+            <div className="lab-verdict-row">
+              <strong>Última ejecución</strong>
+              {result && (
+                <span className={`status-traffic-pill service-node-pill ${result.thresholdsPassed === false ? 'tone-red' : 'tone-green'}`}>
+                  <i className="traffic-dot" aria-hidden="true" />
+                  <span>{result.thresholdsPassed === false ? 'Falló' : 'Pasó'}</span>
+                </span>
+              )}
+            </div>
+
+            {result ? (
+              <>
+                <div className="lab-kpi-mini-grid">
+                  <div>
+                    <span>Rendimiento</span>
+                    <strong>{result.requestsPerSecond} req/s</strong>
+                  </div>
+                  <div>
+                    <span>Latencia p95</span>
+                    <strong>{result.p95LatencyMs} ms</strong>
+                  </div>
+                  <div>
+                    <span>Errores</span>
+                    <strong>{result.errors4xx + result.errors5xx + result.networkErrors}</strong>
+                  </div>
+                </div>
+
+                {result.thresholdResults && result.thresholdResults.length > 0 && (
+                  <ul className="lab-threshold-check-list">
+                    {result.thresholdResults.map((chk) => (
+                      <li key={chk.metric} className={chk.passed ? 'is-pass' : 'is-fail'}>
+                        <span className="lab-check-label">{chk.label}</span>
+                        <span className="lab-check-val">
+                          {chk.measured} {chk.unit} / ≤ {chk.threshold} {chk.unit}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : (
+              <p className="lab-scenario-caption">
+                Perfil actual: {effectiveVus} VUs · {duration} s{Number(rampUp) > 0 ? ` · rampa ${rampUp} s` : ''} · p95 ≤ {maxP95Ms || 500} ms · errores ≤ {maxErrorRatePct || 1} %.
+              </p>
+            )}
+          </div>
+        </aside>
       </div>
 
       {result && advice && (
+        <section className="training-cfg-card lab-panel-card lab-results-full">
         <div className="evaluation-outcome section-fade-in" aria-live="polite">
           <div className="matched-rule-header">
             <div>
@@ -1148,6 +1312,7 @@ export function FireTestPanel({
             </div>
           )}
         </div>
+        </section>
       )}
 
       {confirmOpen && createPortal(
@@ -1238,6 +1403,6 @@ export function FireTestPanel({
         </div>,
         document.body,
       )}
-    </section>
+    </div>
   )
 }

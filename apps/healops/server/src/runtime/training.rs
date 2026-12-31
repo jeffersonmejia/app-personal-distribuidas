@@ -1976,9 +1976,9 @@ async fn get_training_state(
         sync_from_google_drive_if_configured(&bg_state).await;
     });
     let guard = state.inner.read();
-    let is_admin = actor.role.is_admin_or_dev();
+    let is_dev = actor.role.is_developer();
     let response = TrainingStateResponse {
-        sync_token: if is_admin {
+        sync_token: if is_dev {
             Some(guard.sync_token.clone())
         } else {
             None
@@ -2008,11 +2008,11 @@ async fn update_retraining_schedule(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(body): Json<UpdateRetrainingScheduleRequest>,
 ) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede configurar la programación automática."
+                error: "Solo un desarrollador puede configurar la programación automática."
                     .to_owned(),
             }),
         )
@@ -2110,11 +2110,11 @@ async fn run_colab_doctor_cmd() -> ColabWslStatusResponse {
 }
 
 async fn get_colab_wsl_status(Extension(actor): Extension<AuthenticatedUser>) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede consultar Colab WSL.".to_owned(),
+                error: "Solo un desarrollador puede consultar Colab WSL.".to_owned(),
             }),
         )
             .into_response();
@@ -2132,11 +2132,11 @@ async fn setup_colab_wsl_tools(
     Extension(actor): Extension<AuthenticatedUser>,
     axum::extract::Query(query): axum::extract::Query<SetupColabQuery>,
 ) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede instalar herramientas en WSL.".to_owned(),
+                error: "Solo un desarrollador puede instalar herramientas en WSL.".to_owned(),
             }),
         )
             .into_response();
@@ -2207,11 +2207,11 @@ fi"#
 async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede autorizar Google Colab.".to_owned(),
+                error: "Solo un desarrollador puede autorizar Google Colab.".to_owned(),
             }),
         )
             .into_response();
@@ -2287,11 +2287,11 @@ async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) ->
 }
 
 async fn revoke_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede revocar credenciales.".to_owned(),
+                error: "Solo un desarrollador puede revocar credenciales.".to_owned(),
             }),
         )
             .into_response();
@@ -3109,11 +3109,11 @@ async fn run_colab_wsl_training(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede iniciar entrenamiento en Colab.".to_owned(),
+                error: "Solo un desarrollador puede iniciar entrenamiento en Colab.".to_owned(),
             }),
         )
             .into_response();
@@ -3563,9 +3563,22 @@ fn build_integrations_response(store: &TrainingStore) -> TrainingIntegrationsRes
     }
 }
 
-async fn get_training_integrations(State(state): State<TrainingHttpState>) -> impl IntoResponse {
+async fn get_training_integrations(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+) -> Response {
+    if !actor.role.is_developer() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo desarrolladores pueden consultar las conexiones del modelo."
+                    .to_owned(),
+            }),
+        )
+            .into_response();
+    }
     let guard = state.inner.read();
-    (StatusCode::OK, Json(build_integrations_response(&guard)))
+    (StatusCode::OK, Json(build_integrations_response(&guard))).into_response()
 }
 
 #[derive(Deserialize)]
@@ -3597,11 +3610,11 @@ async fn update_training_integrations(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<UpdateTrainingIntegrationsRequest>,
 ) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden modificar integraciones de entrenamiento."
+                error: "Solo desarrolladores pueden modificar integraciones de entrenamiento."
                     .to_owned(),
             }),
         )
@@ -3750,11 +3763,11 @@ async fn test_drive_connection(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden probar Google Drive.".to_owned(),
+                error: "Solo desarrolladores pueden probar Google Drive.".to_owned(),
             }),
         )
             .into_response();
@@ -3974,11 +3987,11 @@ async fn rotate_sync_token(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden rotar el token de entrenamiento.".to_owned(),
+                error: "Solo desarrolladores pueden rotar el token de entrenamiento.".to_owned(),
             }),
         )
             .into_response();
@@ -4033,8 +4046,18 @@ struct ServiceBaseline {
 
 async fn generate_dataset_csv(
     State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<GenerateDatasetRequest>,
 ) -> Response {
+    if !actor.role.is_developer() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo desarrolladores pueden generar datasets de entrenamiento.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
     let preset = match scenario_presets()
         .into_iter()
         .find(|p| p.id == payload.scenario_id)
@@ -4428,11 +4451,11 @@ async fn upload_artifacts_from_ui(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<ArtifactUploadRequest>,
 ) -> Response {
-    if !actor.role.is_admin_or_dev() {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden cargar modelos ONNX.".to_owned(),
+                error: "Solo desarrolladores pueden cargar modelos ONNX.".to_owned(),
             }),
         )
             .into_response();

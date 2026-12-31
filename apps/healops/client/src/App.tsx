@@ -29,6 +29,7 @@ const LogsPage = lazy(() => import('./features/logs/LogsPage').then((module) => 
 const AuditPage = lazy(() => import('./features/logs/AuditPage').then((module) => ({ default: module.AuditPage })))
 const LabPage = lazy(() => import('./features/lab/LabPage').then((module) => ({ default: module.LabPage })))
 const ManagementPage = lazy(() => import('./features/management/ManagementPage').then((module) => ({ default: module.ManagementPage })))
+const ModelPage = lazy(() => import('./features/model/ModelPage').then((module) => ({ default: module.ModelPage })))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 
@@ -190,7 +191,7 @@ function StatusErrorRoute({ code }: { code: '403' | '404' | '500' | '503' }) {
 
 function RouteSuspenseFallback() {
   const { pathname } = useLocation()
-  if (pathname.startsWith('/training')) return <TrainingSkeleton />
+  if (pathname.startsWith('/model') || pathname.startsWith('/training')) return <TrainingSkeleton />
   if (pathname.startsWith('/incidents')) return <IncidentsSkeleton />
   if (pathname.startsWith('/logs')) return <SettingsSkeleton />
   if (pathname.startsWith('/audit')) return <SettingsSkeleton />
@@ -211,12 +212,13 @@ function AuthenticatedRoutes() {
   if (normalizedPath === '/error/404') return <StatusErrorRoute code="404" />
   if (normalizedPath === '/error/500') return <StatusErrorRoute code="500" />
   if (normalizedPath === '/error/503') return <StatusErrorRoute code="503" />
-  const knownPath = ['/', '/services', '/incidents', '/logs', '/audit', '/lab', '/management', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
+  const knownPath = ['/', '/services', '/incidents', '/logs', '/audit', '/lab', '/management', '/model', '/rules', '/training', '/settings', '/profile'].includes(normalizedPath) || /^\/incidents\/[^/]+$/.test(normalizedPath)
   if (!knownPath) return <NotFoundScreen />
   if (restoring && expectingSession) return <AppShellSkeleton label="Restaurando sesión…" />
   if (restoring || !session) return <LoginScreen restoring={restoring} />
   const canAccessAudit = isAdminOrDev(session.role)
   const canAccessManagement = isDeveloper(session.role)
+  const canAccessModel = isDeveloper(session.role)
   return <ActiveApplicationProvider><LiveEventsProvider><Suspense fallback={<RouteSuspenseFallback />}><Routes>
     <Route element={<AppShell />}>
       <Route index element={<OverviewPage />} />
@@ -227,8 +229,9 @@ function AuthenticatedRoutes() {
       <Route path="audit" element={canAccessAudit ? <AuditPage /> : <Navigate to="/" replace />} />
       <Route path="lab" element={canAccessAudit ? <LabPage /> : <Navigate to="/" replace />} />
       <Route path="management" element={canAccessManagement ? <ManagementPage /> : <Navigate to="/" replace />} />
+      <Route path="model" element={canAccessModel ? <ModelPage /> : <Navigate to="/" replace />} />
       <Route path="rules" element={<Navigate to="/settings?tab=rules" replace />} />
-      <Route path="training" element={<Navigate to="/settings?tab=training" replace />} />
+      <Route path="training" element={<Navigate to={canAccessModel ? '/model' : '/'} replace />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="profile" element={<ProfilePage />} />
       <Route path="*" element={<NotFoundScreen />} />

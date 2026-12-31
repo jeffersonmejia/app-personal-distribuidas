@@ -521,7 +521,21 @@ export interface FireTestPayload {
   serviceId: string
   virtualUsers: number
   durationSeconds: number
+  rampUpSeconds?: number
+  thinkTimeMs?: number
+  targetRps?: number
+  maxP95Ms?: number
+  maxErrorRatePct?: number
   confirmNonProduction: boolean
+}
+
+export interface FireThresholdResult {
+  metric: string
+  label: string
+  measured: number
+  threshold: number
+  unit: string
+  passed: boolean
 }
 
 export interface FireTimelinePoint {
@@ -566,6 +580,11 @@ export interface FireTestResult {
   summary: string
   timeline?: FireTimelinePoint[]
   serviceResources?: ServiceResourceSnapshot | null
+  rampUpSeconds?: number
+  thinkTimeMs?: number
+  targetRps?: number | null
+  thresholdsPassed?: boolean
+  thresholdResults?: FireThresholdResult[]
 }
 
 export function runFireTest(token: string, csrf: string, payload: FireTestPayload): Promise<FireTestResult> {

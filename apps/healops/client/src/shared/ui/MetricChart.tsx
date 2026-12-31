@@ -51,6 +51,7 @@ export function MetricChart({
   accentColor,
   range,
   onRangeChange,
+  hideRangeSelector = false,
 }: {
   title: string
   points: MetricPoint[]
@@ -59,6 +60,7 @@ export function MetricChart({
   accentColor?: string
   range?: MetricTimeRange
   onRangeChange?: (next: MetricTimeRange) => void
+  hideRangeSelector?: boolean
 }) {
   const gradientId = useId()
   const [internalRange, setInternalRange] = useState<MetricTimeRange>('1h')
@@ -194,20 +196,22 @@ export function MetricChart({
             <span>{filteredPoints.length ? `${filteredPoints.length} muestras` : 'Sin muestras'}</span>
           )}
         </div>
-        <div className="chart-window-group" role="tablist" aria-label={`Rango de tiempo para ${title}`}>
-          {TIME_WINDOWS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              aria-selected={windowKey === item.key}
-              className={`chart-window-btn${windowKey === item.key ? ' is-active' : ''}`}
-              onClick={() => handleSelectRange(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        {!hideRangeSelector && (
+          <div className="chart-window-group" role="tablist" aria-label={`Rango de tiempo para ${title}`}>
+            {TIME_WINDOWS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={windowKey === item.key}
+                className={`chart-window-btn${windowKey === item.key ? ' is-active' : ''}`}
+                onClick={() => handleSelectRange(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {filteredPoints.length === 0 ? (

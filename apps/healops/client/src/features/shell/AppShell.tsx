@@ -41,10 +41,10 @@ interface IslandAlert {
 }
 
 const ISLAND_REFRESH_PRESETS = [
-  { label: '3 s', seconds: 3 },
+  { label: '5 s', seconds: 5 },
+  { label: '15 s', seconds: 15 },
+  { label: '30 s', seconds: 30 },
   { label: '1 min', seconds: 60 },
-  { label: '5 min', seconds: 300 },
-  { label: '15 min', seconds: 900 },
 ] as const
 
 function formatIslandStatus(status: ObservationState): { label: string; tone: 'green' | 'amber' | 'red' | 'gray' } {
@@ -125,6 +125,7 @@ const destinations: Array<{
   { to: '/audit', label: 'Auditoría', icon: 'lock', group: 'control', requiresAdmin: true },
   { to: '/lab', label: 'Laboratorio', icon: 'flask', group: 'control', requiresAdmin: true },
   { to: '/management', label: 'Gestión', icon: 'shieldCheck', group: 'admin', requiresDeveloper: true },
+  { to: '/model', label: 'Modelo', icon: 'cpu', group: 'admin', requiresDeveloper: true },
   { to: '/settings', label: 'Ajustes', icon: 'gear', group: 'admin' },
 ]
 
@@ -207,7 +208,9 @@ export function AppShell() {
                 ? 'Auditoría'
                 : p.startsWith('/management')
                   ? 'Gestión'
-                  : p.startsWith('/settings')
+                  : p.startsWith('/model')
+                    ? 'Modelo'
+                    : p.startsWith('/settings')
                     ? 'Ajustes'
                     : p.startsWith('/rules')
                       ? 'Reglas'

@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router'
 import { RulesPage } from '../rules/RulesPage'
-import { TrainingPage } from '../training/TrainingPage'
-import { TrainingIntegrationsSection } from './TrainingIntegrationsSection'
 import {
   APP_ACCENT_COLORS,
   DEFAULT_ACCENT_COLOR,
@@ -1138,27 +1136,40 @@ export function SettingsPage() {
   const navigate = useNavigate()
   // viewMode: 'list' shows only the clean CRUD table; 'create' or 'edit' shows the focused sectioned workspace.
   const [searchParams, setSearchParams] = useSearchParams()
-  const [settingsTab, setSettingsTab] = useState<'apps' | 'api' | 'training' | 'drive' | 'rules'>(() => {
-    const t = searchParams.get('tab')
-    if (t === 'training') return 'training'
-    if (t === 'rules') return 'rules'
-    if (t === 'drive') return 'drive'
-    if (t === 'api') return 'api'
-    return 'apps'
-  })
+  type SettingsTab = 'applications' | 'rules' | 'api'
+  const parseSettingsTab = (raw: string | null): SettingsTab | null => {
+    if (raw === 'applications') return 'applications'
+    if (raw === 'rules') return 'rules'
+    if (raw === 'api') return 'api'
+    return null
+  }
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(
+    () => parseSettingsTab(searchParams.get('tab')) ?? 'applications',
+  )
 
   useEffect(() => {
     const requestedTab = searchParams.get('tab')
+    if (requestedTab === null) return
     if (requestedTab === 'feedback') {
       if (isDev) {
         navigate('/management?tab=feedback', { replace: true })
-      } else {
-        setSettingsTab('apps')
-        const next = new URLSearchParams(searchParams)
-        next.delete('tab')
-        setSearchParams(next, { replace: true })
+        return
       }
+      setSettingsTab('applications')
+      const next = new URLSearchParams(searchParams)
+      next.set('tab', 'applications')
+      setSearchParams(next, { replace: true })
+      return
     }
+    const parsed = parseSettingsTab(requestedTab)
+    if (parsed) {
+      setSettingsTab(parsed)
+      return
+    }
+    setSettingsTab('applications')
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', 'applications')
+    setSearchParams(next, { replace: true })
   }, [isDev, navigate, searchParams, setSearchParams])
   const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>(() => (
     isAdmin && searchParams.get('newApp') === '1' ? 'create' : 'list'
@@ -1289,7 +1300,10 @@ export function SettingsPage() {
 
   const startCreateApp = () => {
     closeRowMenu()
-    setSettingsTab('apps')
+    setSettingsTab('applications')
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', 'applications')
+    setSearchParams(next, { replace: true })
     setViewMode('create')
     setSelectedAppId(null)
     setActiveSection('general')
@@ -1444,11 +1458,9 @@ export function SettingsPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [sheetOpen])
 
-  const SETTINGS_TABS: Array<{ id: 'apps' | 'training' | 'rules' | 'drive' | 'api'; label: string }> = [
-    { id: 'apps', label: 'Aplicaciones' },
-    { id: 'training', label: 'Modelo' },
+  const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'applications', label: 'Aplicaciones' },
     { id: 'rules', label: 'Reglas' },
-    { id: 'drive', label: 'Conexiones' },
     { id: 'api', label: 'API' },
   ]
 
@@ -1469,6 +1481,9 @@ export function SettingsPage() {
                 onClick={() => {
                   setViewMode('list')
                   setSettingsTab(tab.id)
+                  const next = new URLSearchParams(searchParams)
+                  next.set('tab', tab.id)
+                  setSearchParams(next, { replace: true })
                 }}
               >
                 {tab.label}
@@ -1476,7 +1491,7 @@ export function SettingsPage() {
             )
           })}
         </nav>
-        {settingsTab === 'apps' && isAdmin && (
+        {settingsTab === 'applications' && isAdmin && (
           <button type="button" className="button button-primary profile-save-btn" onClick={startCreateApp}>
             + Nueva aplicación
           </button>
@@ -1487,7 +1502,7 @@ export function SettingsPage() {
         <SettingsSkeleton label="Cargando aplicaciones…" />
       ) : (
         <div className="settings-stage section-fade-in">
-          {!isAdmin && settingsTab === 'apps' && (
+          {!isAdmin && settingsTab === 'applications' && (
             <p className="data-limit" role="note">
               Modo solo lectura (OPERADOR): solo un usuario ADMIN puede crear, editar o eliminar configuraciones y secretos.
             </p>
@@ -1497,21 +1512,11 @@ export function SettingsPage() {
             <ApiIntegrationGuide onStartCreateApp={startCreateApp} isAdmin={isAdmin} />
           )}
 
-          {settingsTab === 'training' && (
-            <div className="settings-training-stack">
-              <TrainingPage />
-            </div>
-          )}
-
           {settingsTab === 'rules' && (
             <RulesPage embedded />
           )}
 
-          {settingsTab === 'drive' && (
-            <TrainingIntegrationsSection isAdmin={isAdmin} />
-          )}
-
-          {settingsTab === 'apps' && (
+          {settingsTab === 'applications' && (
           <section className="page-stack">
             {listFeedback && (
               <p
