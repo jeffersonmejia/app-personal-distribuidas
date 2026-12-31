@@ -55,6 +55,27 @@ html[data-color-scheme='dark'] .management-self-tag {
   font-weight: 600;
 }
 
+.management-status-toggle {
+  cursor: pointer;
+  transition: filter 140ms ease, transform 120ms ease, opacity 140ms ease;
+}
+
+.management-status-toggle:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+html[data-color-scheme='dark'] .management-status-toggle:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.management-status-toggle:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.management-status-toggle:disabled {
+  cursor: default;
+}
+
 .management-role-pill.role-desarrollador {
   background: rgb(var(--app-accent-rgb, 0 122 255) / 11%);
   color: var(--app-accent, #007AFF);

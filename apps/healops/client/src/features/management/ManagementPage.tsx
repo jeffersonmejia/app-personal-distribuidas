@@ -416,10 +416,27 @@ export function ManagementPage() {
                             </span>
                           </td>
                           <td>
-                            <span className={`status-traffic-pill service-node-pill ${user.active ? 'tone-green' : 'tone-gray'}`}>
+                            <button
+                              type="button"
+                              className={`status-traffic-pill service-node-pill management-status-toggle ${user.active ? 'tone-green' : 'tone-gray'}`}
+                              disabled={isBusy || (isSelf && user.active)}
+                              title={
+                                isSelf && user.active
+                                  ? 'No puedes desactivar tu propia cuenta'
+                                  : user.active
+                                    ? 'Haz clic para desactivar usuario'
+                                    : 'Haz clic para activar usuario'
+                              }
+                              aria-label={
+                                user.active
+                                  ? `Desactivar ${primaryName}`
+                                  : `Activar ${primaryName}`
+                              }
+                              onClick={() => void handleToggleActive(user)}
+                            >
                               <i className="traffic-dot" aria-hidden="true" />
                               <span>{user.active ? 'Activo' : 'Desactivado'}</span>
-                            </span>
+                            </button>
                           </td>
                           <td className="crud-table-actions">
                             <button
@@ -475,25 +492,6 @@ export function ManagementPage() {
                       </button>
                     )
                   })}
-                  <div className="crud-popover-divider" role="separator" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`crud-popover-item${activeMenuUser.active ? ' is-danger' : ''}`}
-                    disabled={
-                      mutatingUserId === activeMenuUser.id
-                      || (activeMenuUser.id === session?.userId && activeMenuUser.active)
-                    }
-                    title={
-                      activeMenuUser.id === session?.userId && activeMenuUser.active
-                        ? 'No puedes desactivar tu propia cuenta'
-                        : undefined
-                    }
-                    onClick={() => void handleToggleActive(activeMenuUser)}
-                  >
-                    <SfIcon name="power" size={14} />
-                    <span>{activeMenuUser.active ? 'Desactivar' : 'Activar'}</span>
-                  </button>
                 </div>,
                 document.body,
               )}

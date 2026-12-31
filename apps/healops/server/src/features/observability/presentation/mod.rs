@@ -1,15 +1,15 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::PathBuf,
     process::Command,
-    sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -58,6 +58,7 @@ pub fn router_with_pool(source: Arc<dyn TelemetrySnapshotSource>, pool: Pool) ->
 fn build_router(state: ObservabilityState) -> Router {
     Router::new()
         .route("/api/v1/observability/overview", get(overview))
+        .route("/api/v1/observability/history", get(observability_history))
         .route("/api/v1/observability/databases", get(databases_metrics))
         .route(
             "/api/v1/observability/services-history",
@@ -222,6 +223,14 @@ async fn overview(State(state): State<ObservabilityState>) -> Response {
                     snapshot.overview.collection_status == ObservationState::Unknown;
                 warmup_estimate =
                     track_and_estimate_warmup(pool, &state.warmup_started_at, is_warming_up).await;
+                if !is_warming_up {
+                    maybe_persist_metric_sample(
+                        pool,
+                        snapshot.overview.requests_per_second,
+                        snapshot.overview.http_p95_milliseconds,
+                        snapshot.overview.http5xx_rate,
+                    );
+                }
             }
             let mut response = OverviewResponse::from(snapshot.overview);
             response.warmup_estimate = warmup_estimate;
@@ -229,6 +238,291 @@ async fn overview(State(state): State<ObservabilityState>) -> Response {
         }
         Err(error) => telemetry_error(error),
     }
+}
+
+#[derive(Deserialize)]
+struct HistoryRangeQuery {
+    range: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct HistoryWindowSpec {
+    key: &'static str,
+    window_secs: u64,
+    prom_step: &'static str,
+    pg_bucket_secs: i64,
+}
+
+fn resolve_history_window(raw: Option<&str>) -> HistoryWindowSpec {
+    match raw.map(str::trim).unwrap_or("1h") {
+        "15m" => HistoryWindowSpec {
+            key: "15m",
+            window_secs: 15 * 60,
+            prom_step: "15s",
+            pg_bucket_secs: 15,
+        },
+        "24h" => HistoryWindowSpec {
+            key: "24h",
+            window_secs: 24 * 60 * 60,
+            prom_step: "900s",
+            pg_bucket_secs: 900,
+        },
+        "7d" => HistoryWindowSpec {
+            key: "7d",
+            window_secs: 7 * 24 * 60 * 60,
+            prom_step: "7200s",
+            pg_bucket_secs: 7_200,
+        },
+        "30d" => HistoryWindowSpec {
+            key: "30d",
+            window_secs: 30 * 24 * 60 * 60,
+            prom_step: "21600s",
+            pg_bucket_secs: 21_600,
+        },
+        _ => HistoryWindowSpec {
+            key: "1h",
+            window_secs: 60 * 60,
+            prom_step: "60s",
+            pg_bucket_secs: 60,
+        },
+    }
+}
+
+fn maybe_persist_metric_sample(
+    pool: &Pool,
+    rps: Option<f64>,
+    latency_p95_ms: Option<f64>,
+    error_rate: Option<f64>,
+) {
+    static LAST_WRITE: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+    let lock = LAST_WRITE.get_or_init(|| Mutex::new(None));
+    let should_write = {
+        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let due = guard
+            .map(|prev| prev.elapsed() >= Duration::from_secs(60))
+            .unwrap_or(true);
+        if due {
+            *guard = Some(Instant::now());
+        }
+        due
+    };
+    if !should_write {
+        return;
+    }
+    let pool_clone = pool.clone();
+    tokio::spawn(async move {
+        let Ok(client) = pool_clone.get().await else {
+            return;
+        };
+        let _ = client
+            .execute(
+                "INSERT INTO aiops.metric_history_samples (scope, requests_per_second, latency_p95_ms, error_rate)
+                 VALUES ('app', $1, $2, $3)",
+                &[&rps, &latency_p95_ms, &error_rate],
+            )
+            .await;
+        let _ = client
+            .execute(
+                "DELETE FROM aiops.metric_history_samples WHERE captured_at < NOW() - INTERVAL '31 days'",
+                &[],
+            )
+            .await;
+    });
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ObservabilityHistoryResponse {
+    range: &'static str,
+    request_history: Vec<MetricPointResponse>,
+    latency_history: Vec<MetricPointResponse>,
+}
+
+async fn query_prom_range_single(
+    client: &reqwest::Client,
+    base_url: &str,
+    encoded_query: &str,
+    start: u64,
+    end: u64,
+    step: &str,
+    scale: f64,
+) -> Vec<MetricPointResponse> {
+    let url = format!(
+        "{base_url}/api/v1/query_range?query={encoded_query}&start={start}&end={end}&step={step}"
+    );
+    let Ok(resp) = client.get(url).send().await else {
+        return Vec::new();
+    };
+    let Ok(envelope) = resp.json::<PromRangeEnvelope>().await else {
+        return Vec::new();
+    };
+    let Some(data) = envelope.data else {
+        return Vec::new();
+    };
+    let mut by_ts: BTreeMap<i64, Vec<f64>> = BTreeMap::new();
+    for series in data.result {
+        let Some(points) = series.values else {
+            continue;
+        };
+        for (ts, raw) in points {
+            if let Ok(v) = raw.parse::<f64>()
+                && v.is_finite()
+            {
+                let ms = (ts * 1000.0).round() as i64;
+                by_ts.entry(ms).or_default().push(v * scale);
+            }
+        }
+    }
+    by_ts
+        .into_iter()
+        .map(|(ms, vals)| {
+            let avg = vals.iter().sum::<f64>() / vals.len().max(1) as f64;
+            MetricPointResponse {
+                timestamp: format_instant(ms),
+                value: avg,
+            }
+        })
+        .collect()
+}
+
+async fn query_pg_metric_history(
+    pool: &Pool,
+    scope: &str,
+    spec: HistoryWindowSpec,
+) -> (Vec<MetricPointResponse>, Vec<MetricPointResponse>) {
+    let Ok(client) = pool.get().await else {
+        return (Vec::new(), Vec::new());
+    };
+    let window_secs = spec.window_secs as i64;
+    let bucket_secs = spec.pg_bucket_secs;
+    let Ok(rows) = client
+        .query(
+            "SELECT (FLOOR(EXTRACT(EPOCH FROM captured_at) / $2::DOUBLE PRECISION) * $2::DOUBLE PRECISION)::BIGINT AS bucket_epoch,
+                    AVG(requests_per_second) AS avg_rps,
+                    AVG(latency_p95_ms) AS avg_p95
+             FROM aiops.metric_history_samples
+             WHERE scope = $1
+               AND captured_at >= NOW() - ($3::BIGINT * INTERVAL '1 second')
+             GROUP BY bucket_epoch
+             ORDER BY bucket_epoch ASC",
+            &[&scope, &bucket_secs, &window_secs],
+        )
+        .await
+    else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut reqs = Vec::with_capacity(rows.len());
+    let mut lats = Vec::with_capacity(rows.len());
+    for row in rows {
+        let epoch_secs: i64 = row.get(0);
+        let ts = format_instant(epoch_secs * 1000);
+        if let Some(rps) = row.get::<_, Option<f64>>(1)
+            && rps.is_finite()
+        {
+            reqs.push(MetricPointResponse {
+                timestamp: ts.clone(),
+                value: rps,
+            });
+        }
+        if let Some(p95) = row.get::<_, Option<f64>>(2)
+            && p95.is_finite()
+        {
+            lats.push(MetricPointResponse {
+                timestamp: ts,
+                value: p95,
+            });
+        }
+    }
+    (reqs, lats)
+}
+
+fn merge_history_points(
+    primary: Vec<MetricPointResponse>,
+    secondary: Vec<MetricPointResponse>,
+) -> Vec<MetricPointResponse> {
+    if primary.is_empty() {
+        return secondary;
+    }
+    if secondary.is_empty() {
+        return primary;
+    }
+    let mut merged: BTreeMap<String, f64> = BTreeMap::new();
+    for pt in secondary {
+        merged.insert(pt.timestamp, pt.value);
+    }
+    for pt in primary {
+        merged.insert(pt.timestamp, pt.value);
+    }
+    merged
+        .into_iter()
+        .map(|(timestamp, value)| MetricPointResponse { timestamp, value })
+        .collect()
+}
+
+async fn observability_history(
+    State(state): State<ObservabilityState>,
+    Query(query): Query<HistoryRangeQuery>,
+) -> Response {
+    let spec = resolve_history_window(query.range.as_deref());
+    let base_url = std::env::var("AIOPS_PROMETHEUS_BASE_URL")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:9090".to_owned());
+
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_u64, |d| d.as_secs());
+    let start_secs = now_secs.saturating_sub(spec.window_secs);
+
+    let (prom_req, prom_lat) = if let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .build()
+    {
+        let req_q = "sum%28rate%28http_server_requests_seconds_count%7Bjob%3D~%22microservices-.*%22%7D%5B1m%5D%29%29";
+        let lat_q = "histogram_quantile%280.95%2C%20sum%20by%20%28le%29%20%28rate%28http_server_requests_seconds_bucket%7Bjob%3D~%22microservices-.*%22%7D%5B1m%5D%29%29%29";
+        tokio::join!(
+            query_prom_range_single(
+                &client,
+                &base_url,
+                req_q,
+                start_secs,
+                now_secs,
+                spec.prom_step,
+                1.0
+            ),
+            query_prom_range_single(
+                &client,
+                &base_url,
+                lat_q,
+                start_secs,
+                now_secs,
+                spec.prom_step,
+                1000.0
+            ),
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
+    let (pg_req, pg_lat) = if let Some(pool) = &state.pool {
+        query_pg_metric_history(pool, "app", spec).await
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
+    let request_history = merge_history_points(prom_req, pg_req);
+    let latency_history = merge_history_points(prom_lat, pg_lat);
+
+    (
+        StatusCode::OK,
+        Json(ObservabilityHistoryResponse {
+            range: spec.key,
+            request_history,
+            latency_history,
+        }),
+    )
+        .into_response()
 }
 
 #[derive(Serialize)]
@@ -294,11 +588,12 @@ async fn query_prom_range_by_job(
     encoded_query: &str,
     start: u64,
     end: u64,
+    step: &str,
     scale: f64,
 ) -> HashMap<String, Vec<MetricPointResponse>> {
     let mut out: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
     let url = format!(
-        "{base_url}/api/v1/query_range?query={encoded_query}&start={start}&end={end}&step=30s"
+        "{base_url}/api/v1/query_range?query={encoded_query}&start={start}&end={end}&step={step}"
     );
     let Ok(resp) = client.get(url).send().await else {
         return out;
@@ -390,8 +685,10 @@ async fn databases_metrics() -> Response {
 
         let (_, ch, lh) = tokio::join!(
             instant_fut,
-            query_prom_range_by_job(&client, &base_url, conn_q, start_secs, now_secs, 1.0),
-            query_prom_range_by_job(&client, &base_url, lat_q, start_secs, now_secs, 1000.0),
+            query_prom_range_by_job(&client, &base_url, conn_q, start_secs, now_secs, "30s", 1.0),
+            query_prom_range_by_job(
+                &client, &base_url, lat_q, start_secs, now_secs, "30s", 1000.0
+            ),
         );
         conn_history_map = ch;
         lat_history_map = lh;
@@ -462,7 +759,8 @@ struct ServicesHistoryResponse {
     items: Vec<ServiceHistoryItem>,
 }
 
-async fn services_history() -> Response {
+async fn services_history(Query(query): Query<HistoryRangeQuery>) -> Response {
+    let spec = resolve_history_window(query.range.as_deref());
     let base_url = std::env::var("AIOPS_PROMETHEUS_BASE_URL")
         .ok()
         .map(|s| s.trim().trim_end_matches('/').to_owned())
@@ -472,20 +770,36 @@ async fn services_history() -> Response {
     let now_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0_u64, |d| d.as_secs());
-    let start_secs = now_secs.saturating_sub(1800);
+    let start_secs = now_secs.saturating_sub(spec.window_secs);
 
     let mut req_map: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
     let mut lat_map: HashMap<String, Vec<MetricPointResponse>> = HashMap::new();
 
     if let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(2))
+        .timeout(std::time::Duration::from_secs(4))
         .build()
     {
         let req_q = "sum%20by%20%28job%29%20%28rate%28http_server_requests_seconds_count%7Bjob%3D~%22microservices-.*%22%7D%5B1m%5D%29%29";
         let lat_q = "histogram_quantile%280.95%2C%20sum%20by%20%28job%2C%20le%29%20%28rate%28http_server_requests_seconds_bucket%7Bjob%3D~%22microservices-.*%22%7D%5B1m%5D%29%29%29";
         let (rm, lm) = tokio::join!(
-            query_prom_range_by_job(&client, &base_url, req_q, start_secs, now_secs, 1.0),
-            query_prom_range_by_job(&client, &base_url, lat_q, start_secs, now_secs, 1000.0),
+            query_prom_range_by_job(
+                &client,
+                &base_url,
+                req_q,
+                start_secs,
+                now_secs,
+                spec.prom_step,
+                1.0
+            ),
+            query_prom_range_by_job(
+                &client,
+                &base_url,
+                lat_q,
+                start_secs,
+                now_secs,
+                spec.prom_step,
+                1000.0
+            ),
         );
         req_map = rm;
         lat_map = lm;

@@ -159,7 +159,7 @@ describe('RulesPage deterministic rule assessment and evaluator', () => {
 
     render(<RuleSimulatorPanel />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Evaluar reglas' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Evaluar' }))
 
     await waitFor(() => expect(evaluateRules).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Tasa HTTP 5xx (14.0%) supera el umbral permitido.')).toBeTruthy()

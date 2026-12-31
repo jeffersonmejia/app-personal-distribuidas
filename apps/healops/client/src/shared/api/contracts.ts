@@ -119,6 +119,14 @@ export interface DatabaseMetricsList {
   items: DatabaseMetricsItem[]
 }
 
+export type MetricTimeRange = '15m' | '1h' | '24h' | '7d' | '30d'
+
+export interface ObservabilityHistoryResponse {
+  range: MetricTimeRange
+  requestHistory: MetricPoint[]
+  latencyHistory: MetricPoint[]
+}
+
 export interface ServiceHistoryItem {
   serviceId: string
   requestHistory: MetricPoint[]

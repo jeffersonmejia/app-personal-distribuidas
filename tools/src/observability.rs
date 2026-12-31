@@ -137,7 +137,7 @@ pub fn ensure_prometheus_container(root: &Path) {
                 PROMETHEUS_IMAGE,
                 "--config.file=/etc/prometheus/prometheus.yml",
                 "--storage.tsdb.path=/prometheus",
-                "--storage.tsdb.retention.time=7d",
+                "--storage.tsdb.retention.time=30d",
                 "--web.listen-address=0.0.0.0:9090",
             ];
             match util::command("docker", args, root) {

@@ -108,6 +108,11 @@ const MIGRATIONS: &[Migration] = &[
         script: "V19__developer_role_and_audit_log.sql",
         sql: include_str!("../../migrations/V19__developer_role_and_audit_log.sql"),
     },
+    Migration {
+        version: 20,
+        script: "V20__metric_history_rollups.sql",
+        sql: include_str!("../../migrations/V20__metric_history_rollups.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

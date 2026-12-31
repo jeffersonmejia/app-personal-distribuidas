@@ -8273,3 +8273,147 @@ html[data-color-scheme='dark'] .lab-form-footer {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Shared Apple HIG FilterPopover (exact height matched to toolbar IosSelect & search) */
+.filter-popover-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.filter-popover-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.6rem;
+  height: 2.6rem;
+  padding: 0 0.95rem;
+  border-radius: 9999px;
+  border: 0.5px solid rgb(15 23 42 / 10%);
+  background: rgb(255 255 255 / 78%);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.84rem;
+  font-weight: 560;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.filter-popover-trigger:hover:not(:disabled) {
+  background: rgb(255 255 255 / 96%);
+  color: var(--md-sys-color-on-surface);
+}
+
+.filter-popover-trigger.is-active {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 11%);
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 22%);
+  color: var(--app-accent, #007AFF);
+}
+
+html[data-color-scheme='dark'] .filter-popover-trigger {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 11%);
+}
+
+html[data-color-scheme='dark'] .filter-popover-trigger:hover:not(:disabled) {
+  background: rgb(255 255 255 / 11%);
+  color: var(--md-sys-color-on-surface);
+}
+
+html[data-color-scheme='dark'] .filter-popover-trigger.is-active {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 17%);
+  border-color: rgb(var(--app-accent-rgb, 10 132 255) / 30%);
+  color: var(--app-accent, #0A84FF);
+}
+
+.filter-popover-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.34rem;
+  border-radius: 9999px;
+  background: var(--app-accent, #007AFF);
+  color: #FFFFFF;
+  font-size: 0.69rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-popover-card {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  left: 0;
+  z-index: 45;
+  width: min(19.5rem, calc(100vw - 2rem));
+  padding: 0.9rem 0.95rem 1rem;
+  border-radius: 1.15rem;
+  background: rgb(255 255 255 / 96%);
+  border: 0.5px solid rgb(15 23 42 / 10%);
+  box-shadow: 0 14px 36px rgb(15 23 42 / 12%);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  display: grid;
+  gap: 0.78rem;
+}
+
+.filter-popover-card.align-right {
+  left: auto;
+  right: 0;
+}
+
+html[data-color-scheme='dark'] .filter-popover-card {
+  background: rgb(22 26 35 / 96%);
+  border-color: rgb(255 255 255 / 11%);
+  box-shadow: 0 18px 42px rgb(0 0 0 / 50%);
+}
+
+.filter-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 0.5px solid rgb(15 23 42 / 8%);
+}
+
+html[data-color-scheme='dark'] .filter-popover-head {
+  border-bottom-color: rgb(255 255 255 / 9%);
+}
+
+.filter-popover-head strong {
+  font-size: 0.84rem;
+  font-weight: 640;
+  color: var(--md-sys-color-on-surface);
+}
+
+.filter-popover-reset {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-accent, #007AFF);
+  font-size: 0.77rem;
+  font-weight: 580;
+  cursor: pointer;
+}
+
+.filter-popover-reset:hover {
+  text-decoration: underline;
+}
+
+.filter-popover-grid {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.filter-popover-field {
+  display: grid;
+  gap: 0.28rem;
+}
+
+.filter-popover-field label {
+  font-size: 0.72rem;
+  font-weight: 580;
+  color: var(--md-sys-color-on-surface-variant);
+  padding-left: 0.15rem;
+}

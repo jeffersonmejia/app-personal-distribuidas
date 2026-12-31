@@ -8,6 +8,7 @@ import type {
   LokiLogLevel,
   LokiQueryResponse,
 } from '../../shared/api/contracts'
+import { FilterPopover } from '../../shared/ui/FilterPopover'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
 import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
@@ -361,26 +362,41 @@ export function LogsPage() {
                   />
                 </>
               ) : (
-                <>
-                  <IosSelect
-                    ariaLabel="Filtrar por servicio"
-                    value={serviceFilter}
-                    options={serviceOptions}
-                    onChange={setServiceFilter}
-                  />
-
-                  <IosSelect
-                    ariaLabel="Filtrar por nivel"
-                    value={levelFilter}
-                    options={[
-                      { value: 'ALL', label: 'Todos los niveles' },
-                      { value: 'info', label: 'Info' },
-                      { value: 'warn', label: 'Warn' },
-                      { value: 'error', label: 'Error' },
-                    ]}
-                    onChange={(next) => setLevelFilter(next)}
-                  />
-                </>
+                <FilterPopover
+                  activeCount={(serviceFilter !== 'ALL' ? 1 : 0) + (levelFilter !== 'ALL' ? 1 : 0)}
+                  onReset={() => {
+                    setServiceFilter('ALL')
+                    setLevelFilter('ALL')
+                  }}
+                  ariaLabel="Filtros de registros"
+                  disabled={isLogsDisconnected}
+                >
+                  <div className="filter-popover-field">
+                    <label>Servicio</label>
+                    <IosSelect
+                      ariaLabel="Filtrar por servicio"
+                      fullWidth
+                      value={serviceFilter}
+                      options={serviceOptions}
+                      onChange={setServiceFilter}
+                    />
+                  </div>
+                  <div className="filter-popover-field">
+                    <label>Nivel</label>
+                    <IosSelect
+                      ariaLabel="Filtrar por nivel"
+                      fullWidth
+                      value={levelFilter}
+                      options={[
+                        { value: 'ALL', label: 'Todos los niveles' },
+                        { value: 'info', label: 'Info' },
+                        { value: 'warn', label: 'Warn' },
+                        { value: 'error', label: 'Error' },
+                      ]}
+                      onChange={(next) => setLevelFilter(next)}
+                    />
+                  </div>
+                </FilterPopover>
               )}
 
               <IosSelect

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { executeServiceAction, getApplication, getDatabaseMetrics, getOverview, getServicesHistory, getServicesRuntimeInfo, getTopology, loadCsrfToken, probeService, updateApplication } from '../../shared/api/client'
-import type { DatabaseMetricsItem, MetricPoint, RuleThresholds, ServiceHistoryItem, ServiceLifecycleAction, ServiceNode, ServiceRuntimeInfo, SupervisedApplicationDetail } from '../../shared/api/contracts'
+import { executeServiceAction, getApplication, getDatabaseMetrics, getObservabilityHistory, getOverview, getServicesHistory, getServicesRuntimeInfo, getTopology, loadCsrfToken, probeService, updateApplication } from '../../shared/api/client'
+import type { DatabaseMetricsItem, MetricPoint, MetricTimeRange, ObservabilityHistoryResponse, RuleThresholds, ServiceHistoryItem, ServiceLifecycleAction, ServiceNode, ServiceRuntimeInfo, SupervisedApplicationDetail } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { MetricChart } from '../../shared/ui/MetricChart'
@@ -743,6 +743,8 @@ export function OverviewPage() {
   const [compareServiceIds, setCompareServiceIds] = useState<string[]>([])
   const [compareDbIds, setCompareDbIds] = useState<string[]>([])
   const [dbItems, setDbItems] = useState<DatabaseMetricsItem[]>([])
+  const [chartRange, setChartRange] = useState<MetricTimeRange>('1h')
+  const [appHistory, setAppHistory] = useState<ObservabilityHistoryResponse | null>(null)
   const [serviceHistoryMap, setServiceHistoryMap] = useState<Record<string, ServiceHistoryItem>>({})
   const [activeDbRing, setActiveDbRing] = useState<'active' | 'idle'>('active')
   const [dbActiveThresholdPct, setDbActiveThresholdPct] = useState<number>(() => readStoredThreshold('healops.threshold.dbActivePct', 50, 95, 80))
@@ -874,14 +876,16 @@ export function OverviewPage() {
   }
 
   const load = useCallback(async () => {
-    const [data, topo, dbs, svcHist] = await Promise.all([
+    const [data, topo, dbs, appHist, svcHist] = await Promise.all([
       getOverview(session!.accessToken),
       getTopology(session!.accessToken).catch(() => null),
       getDatabaseMetrics(session!.accessToken).catch(() => null),
-      getServicesHistory(session!.accessToken).catch(() => null),
+      getObservabilityHistory(session!.accessToken, chartRange).catch(() => null),
+      getServicesHistory(session!.accessToken, chartRange).catch(() => null),
     ])
     if (topo) setServiceNodes(topo.nodes)
     if (dbs) setDbItems(dbs.items)
+    if (appHist) setAppHistory(appHist)
     if (svcHist) {
       const next: Record<string, ServiceHistoryItem> = {}
       for (const item of svcHist.items) next[item.serviceId] = item
@@ -889,7 +893,7 @@ export function OverviewPage() {
     }
     window.dispatchEvent(new CustomEvent('healops:status-updated', { detail: data.collectionStatus }))
     return data
-  }, [session])
+  }, [session, chartRange])
   const resource = useResource(load, lastEvent, refreshMs)
 
   const runServiceLifecycle = useCallback(async (service: ServiceNode, action: ServiceLifecycleAction) => {
@@ -1727,12 +1731,18 @@ export function OverviewPage() {
                     ? supervisedServices.filter((svc) => svc.id !== activeService.id && compareServiceIds.includes(svc.id))
                     : []
                   const isComparingService = comparedSvcs.length > 0
-                  const activeReqPoints = isServiceScope && activeService
-                    ? (serviceHistoryMap[activeService.id]?.requestHistory ?? overview.requestHistory)
+                  const appReqPoints = appHistory?.requestHistory.length
+                    ? appHistory.requestHistory
                     : overview.requestHistory
-                  const activeLatPoints = isServiceScope && activeService
-                    ? (serviceHistoryMap[activeService.id]?.latencyHistory ?? overview.latencyHistory)
+                  const appLatPoints = appHistory?.latencyHistory.length
+                    ? appHistory.latencyHistory
                     : overview.latencyHistory
+                  const activeReqPoints = isServiceScope && activeService
+                    ? (serviceHistoryMap[activeService.id]?.requestHistory ?? appReqPoints)
+                    : appReqPoints
+                  const activeLatPoints = isServiceScope && activeService
+                    ? (serviceHistoryMap[activeService.id]?.latencyHistory ?? appLatPoints)
+                    : appLatPoints
                   const reqCompareSeries = isComparingService && activeService
                     ? [
                         { id: activeService.id, label: activeService.name, color: 'var(--app-accent, #007AFF)', points: activeReqPoints },
@@ -2019,8 +2029,22 @@ export function OverviewPage() {
 
                     <section className="health-section" aria-label="Tendencias principales">
                       <div className="chart-grid chart-grid-2 overview-expressive-charts">
-                        <MetricChart title="Solicitudes" points={activeReqPoints} series={reqCompareSeries} suffix=" req/s" />
-                        <MetricChart title="Latencia p95" points={activeLatPoints} series={latCompareSeries} suffix=" ms" />
+                        <MetricChart
+                          title="Solicitudes"
+                          points={activeReqPoints}
+                          series={reqCompareSeries}
+                          suffix=" req/s"
+                          range={chartRange}
+                          onRangeChange={setChartRange}
+                        />
+                        <MetricChart
+                          title="Latencia p95"
+                          points={activeLatPoints}
+                          series={latCompareSeries}
+                          suffix=" ms"
+                          range={chartRange}
+                          onRangeChange={setChartRange}
+                        />
                       </div>
                     </section>
                   </div>

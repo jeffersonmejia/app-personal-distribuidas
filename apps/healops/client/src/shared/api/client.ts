@@ -23,7 +23,9 @@ import type {
   ManagedUserItem,
   ManagedUserListResponse,
   ManagedUserRole,
+  MetricTimeRange,
   NotificationPage,
+  ObservabilityHistoryResponse,
   ObservabilityOverview,
   RuleAssessmentResponse,
   RuleCatalog,
@@ -210,8 +212,18 @@ export function getDatabaseMetrics(token: string): Promise<DatabaseMetricsList> 
   return request('/api/v1/observability/databases', { token })
 }
 
-export function getServicesHistory(token: string): Promise<ServicesHistoryList> {
-  return request('/api/v1/observability/services-history', { token })
+export function getObservabilityHistory(
+  token: string,
+  range: MetricTimeRange = '1h',
+): Promise<ObservabilityHistoryResponse> {
+  return request(`/api/v1/observability/history?range=${encodeURIComponent(range)}`, { token })
+}
+
+export function getServicesHistory(
+  token: string,
+  range: MetricTimeRange = '1h',
+): Promise<ServicesHistoryList> {
+  return request(`/api/v1/observability/services-history?range=${encodeURIComponent(range)}`, { token })
 }
 
 export function executeServiceAction(

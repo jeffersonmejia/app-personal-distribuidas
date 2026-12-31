@@ -705,12 +705,11 @@ export function FireTestPanel({
         )}
         <button
           type="button"
-          className="button button-primary profile-save-btn"
+          className="training-cfg-save-btn"
           disabled={!isAdmin || running || customVusInvalid}
           onClick={openConfirmModal}
         >
-          <SfIcon name="play" size={14} />
-          <span>{running ? 'Ejecutando prueba…' : 'Ejecutar prueba'}</span>
+          {running ? 'Ejecutando…' : 'Ejecutar'}
         </button>
       </div>
 

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { listAuditLogs } from '../../shared/api/client'
 import type { AuditLogItem } from '../../shared/api/contracts'
+import { FilterPopover } from '../../shared/ui/FilterPopover'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
 import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
@@ -431,26 +432,6 @@ export function AuditPage() {
   const [auditError, setAuditError] = useState<unknown>(null)
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null)
   const [brokenAvatars, setBrokenAvatars] = useState<Record<string, boolean>>({})
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const filtersRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!filtersOpen) return
-    const onPointerDown = (event: MouseEvent) => {
-      if (filtersRef.current && !filtersRef.current.contains(event.target as Node)) {
-        setFiltersOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFiltersOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [filtersOpen])
 
   const activeSecondaryFilters =
     (roleFilter !== 'ALL' ? 1 : 0)
@@ -621,111 +602,80 @@ export function AuditPage() {
             />
           </span>
 
-          <div className="audit-filters-anchor" ref={filtersRef}>
-            <button
-              type="button"
-              className={`audit-filters-trigger${filtersOpen || activeSecondaryFilters > 0 ? ' is-active' : ''}`}
-              aria-expanded={filtersOpen}
-              aria-haspopup="dialog"
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              <SfIcon name="sliders" size={14} />
-              <span>Filtros</span>
-              {activeSecondaryFilters > 0 && (
-                <span className="audit-filters-badge" aria-label={`${activeSecondaryFilters} filtros activos`}>
-                  {activeSecondaryFilters}
-                </span>
-              )}
-            </button>
+          <FilterPopover
+            activeCount={activeSecondaryFilters}
+            onReset={resetSecondaryFilters}
+            ariaLabel="Filtros de auditoría"
+          >
+            <div className="filter-popover-field">
+              <label>Rol</label>
+              <IosSelect
+                ariaLabel="Filtrar por rol"
+                fullWidth
+                value={roleFilter}
+                options={[
+                  { value: 'ALL', label: 'Todos los roles' },
+                  { value: 'DESARROLLADOR', label: 'Desarrollador' },
+                  { value: 'ADMIN', label: 'Administrador' },
+                  { value: 'OPERADOR', label: 'Operador' },
+                ]}
+                onChange={(next) => {
+                  setRoleFilter(next)
+                  auditPagination.resetPage()
+                }}
+              />
+            </div>
 
-            {filtersOpen && (
-              <div className="audit-filters-popover" role="dialog" aria-label="Filtros de auditoría">
-                <div className="audit-filters-head">
-                  <strong>Filtros</strong>
-                  {activeSecondaryFilters > 0 && (
-                    <button
-                      type="button"
-                      className="audit-filters-reset"
-                      onClick={resetSecondaryFilters}
-                    >
-                      Restablecer
-                    </button>
-                  )}
-                </div>
+            <div className="filter-popover-field">
+              <label>Módulo</label>
+              <IosSelect
+                ariaLabel="Filtrar por módulo"
+                fullWidth
+                value={moduleFilter}
+                options={[
+                  { value: 'ALL', label: 'Todos los módulos' },
+                  { value: 'AUTH', label: 'Autenticación' },
+                  { value: 'APPLICATIONS', label: 'Aplicaciones' },
+                  { value: 'RULES', label: 'Reglas' },
+                  { value: 'USERS', label: 'Usuarios' },
+                  { value: 'FEEDBACK', label: 'Feedback' },
+                  { value: 'SERVICES', label: 'Servicios' },
+                ]}
+                onChange={(next) => {
+                  setModuleFilter(next as AuditModuleFilter)
+                  auditPagination.resetPage()
+                }}
+              />
+            </div>
 
-                <div className="audit-filters-grid">
-                  <div className="audit-filter-field">
-                    <label>Rol</label>
-                    <IosSelect
-                      ariaLabel="Filtrar por rol"
-                      fullWidth
-                      value={roleFilter}
-                      options={[
-                        { value: 'ALL', label: 'Todos los roles' },
-                        { value: 'DESARROLLADOR', label: 'Desarrollador' },
-                        { value: 'ADMIN', label: 'Administrador' },
-                        { value: 'OPERADOR', label: 'Operador' },
-                      ]}
-                      onChange={(next) => {
-                        setRoleFilter(next)
-                        auditPagination.resetPage()
-                      }}
-                    />
-                  </div>
+            <div className="filter-popover-field">
+              <label>Usuario</label>
+              <IosSelect
+                ariaLabel="Filtrar por usuario"
+                fullWidth
+                value={actorFilter}
+                options={actorOptions}
+                onChange={(next) => {
+                  setActorFilter(next)
+                  auditPagination.resetPage()
+                }}
+              />
+            </div>
 
-                  <div className="audit-filter-field">
-                    <label>Módulo</label>
-                    <IosSelect
-                      ariaLabel="Filtrar por módulo"
-                      fullWidth
-                      value={moduleFilter}
-                      options={[
-                        { value: 'ALL', label: 'Todos los módulos' },
-                        { value: 'AUTH', label: 'Autenticación' },
-                        { value: 'APPLICATIONS', label: 'Aplicaciones' },
-                        { value: 'RULES', label: 'Reglas' },
-                        { value: 'USERS', label: 'Usuarios' },
-                        { value: 'FEEDBACK', label: 'Feedback' },
-                        { value: 'SERVICES', label: 'Servicios' },
-                      ]}
-                      onChange={(next) => {
-                        setModuleFilter(next as AuditModuleFilter)
-                        auditPagination.resetPage()
-                      }}
-                    />
-                  </div>
-
-                  <div className="audit-filter-field">
-                    <label>Usuario</label>
-                    <IosSelect
-                      ariaLabel="Filtrar por usuario"
-                      fullWidth
-                      value={actorFilter}
-                      options={actorOptions}
-                      onChange={(next) => {
-                        setActorFilter(next)
-                        auditPagination.resetPage()
-                      }}
-                    />
-                  </div>
-
-                  <div className="audit-filter-field">
-                    <label>Acción</label>
-                    <IosSelect
-                      ariaLabel="Filtrar por acción"
-                      fullWidth
-                      value={actionFilter}
-                      options={actionOptions}
-                      onChange={(next) => {
-                        setActionFilter(next)
-                        auditPagination.resetPage()
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+            <div className="filter-popover-field">
+              <label>Acción</label>
+              <IosSelect
+                ariaLabel="Filtrar por acción"
+                fullWidth
+                value={actionFilter}
+                options={actionOptions}
+                onChange={(next) => {
+                  setActionFilter(next)
+                  auditPagination.resetPage()
+                }}
+              />
+            </div>
+          </FilterPopover>
 
           <IosSelect
             ariaLabel="Filtrar por rango de fechas"

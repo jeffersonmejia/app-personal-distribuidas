@@ -14,6 +14,7 @@ import {
   type AppFeedbackType,
   type FeedbackSection,
 } from '../../shared/api/contracts'
+import { FilterPopover } from '../../shared/ui/FilterPopover'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
 import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
@@ -288,47 +289,74 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
           />
         </span>
 
-        <IosSelect
-          ariaLabel="Filtrar por tipo"
-          value={typeFilter}
-          options={[
-            { value: 'ALL', label: 'Todos los tipos' },
-            { value: 'Fallo de la app', label: 'Fallo de la app' },
-            { value: 'Sugerencia', label: 'Sugerencia' },
-          ]}
-          onChange={(next) => {
-            setTypeFilter(next)
+        <FilterPopover
+          activeCount={
+            (typeFilter !== 'ALL' ? 1 : 0)
+            + (categoryFilter !== 'ALL' ? 1 : 0)
+            + (statusFilter !== 'ALL' ? 1 : 0)
+          }
+          onReset={() => {
+            setTypeFilter('ALL')
+            setCategoryFilter('ALL')
+            setStatusFilter('ALL')
             feedbackPagination.resetPage()
           }}
-        />
+          ariaLabel="Filtros de feedback"
+        >
+          <div className="filter-popover-field">
+            <label>Tipo</label>
+            <IosSelect
+              ariaLabel="Filtrar por tipo"
+              fullWidth
+              value={typeFilter}
+              options={[
+                { value: 'ALL', label: 'Todos los tipos' },
+                { value: 'Fallo de la app', label: 'Fallo de la app' },
+                { value: 'Sugerencia', label: 'Sugerencia' },
+              ]}
+              onChange={(next) => {
+                setTypeFilter(next)
+                feedbackPagination.resetPage()
+              }}
+            />
+          </div>
 
-        <IosSelect
-          ariaLabel="Filtrar por sección"
-          value={categoryFilter}
-          options={[
-            { value: 'ALL', label: 'Todas las secciones' },
-            ...FEEDBACK_SECTIONS.map((item) => ({ value: item, label: item })),
-          ]}
-          onChange={(next) => {
-            setCategoryFilter(next)
-            feedbackPagination.resetPage()
-          }}
-        />
+          <div className="filter-popover-field">
+            <label>Sección</label>
+            <IosSelect
+              ariaLabel="Filtrar por sección"
+              fullWidth
+              value={categoryFilter}
+              options={[
+                { value: 'ALL', label: 'Todas las secciones' },
+                ...FEEDBACK_SECTIONS.map((item) => ({ value: item, label: item })),
+              ]}
+              onChange={(next) => {
+                setCategoryFilter(next)
+                feedbackPagination.resetPage()
+              }}
+            />
+          </div>
 
-        <IosSelect
-          ariaLabel="Filtrar por estado"
-          value={statusFilter}
-          options={[
-            { value: 'ALL', label: 'Todos los estados' },
-            { value: 'Nuevo', label: 'Nuevo' },
-            { value: 'En revisión', label: 'En revisión' },
-            { value: 'Resuelto', label: 'Resuelto' },
-          ]}
-          onChange={(next) => {
-            setStatusFilter(next)
-            feedbackPagination.resetPage()
-          }}
-        />
+          <div className="filter-popover-field">
+            <label>Estado</label>
+            <IosSelect
+              ariaLabel="Filtrar por estado"
+              fullWidth
+              value={statusFilter}
+              options={[
+                { value: 'ALL', label: 'Todos los estados' },
+                { value: 'Nuevo', label: 'Nuevo' },
+                { value: 'En revisión', label: 'En revisión' },
+                { value: 'Resuelto', label: 'Resuelto' },
+              ]}
+              onChange={(next) => {
+                setStatusFilter(next)
+                feedbackPagination.resetPage()
+              }}
+            />
+          </div>
+        </FilterPopover>
 
         <button
           type="button"

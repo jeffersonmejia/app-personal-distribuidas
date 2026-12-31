@@ -22,6 +22,7 @@ import type {
   SupervisedApplicationDetail,
 } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
+import { FilterPopover } from '../../shared/ui/FilterPopover'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import {
   EmptyState,
@@ -948,28 +949,44 @@ export function RulesPage({ embedded = false }: { embedded?: boolean } = {}) {
         <>
           <div className="rules-unified-toolbar">
             <div className="rules-toolbar-filters">
-              <IosSelect
-                ariaLabel="Filtrar por estado de disparo"
-                value={stateFilter}
-                options={[
-                  { value: 'all', label: `Todas (${unifiedRules.length})` },
-                  { value: 'triggered', label: `Activadas (${unifiedRules.filter((r) => r.triggered === true).length})` },
-                  { value: 'ok', label: `Sin disparo (${unifiedRules.filter((r) => r.triggered !== true).length})` },
-                ]}
-                onChange={setStateFilter}
-              />
-              <IosSelect
-                ariaLabel="Filtrar por categoría"
-                icon="sliders"
-                value={categoryFilter}
-                options={[
-                  { value: 'ALL', label: 'Todas las categorías' },
-                  { value: 'HEALTH', label: 'Salud' },
-                  { value: 'DIAGNOSIS', label: 'Diagnóstico' },
-                  { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
-                ]}
-                onChange={setCategoryFilter}
-              />
+              <FilterPopover
+                activeCount={(stateFilter !== 'all' ? 1 : 0) + (categoryFilter !== 'ALL' ? 1 : 0)}
+                onReset={() => {
+                  setStateFilter('all')
+                  setCategoryFilter('ALL')
+                }}
+                ariaLabel="Filtros de reglas"
+              >
+                <div className="filter-popover-field">
+                  <label>Estado</label>
+                  <IosSelect
+                    ariaLabel="Filtrar por estado de disparo"
+                    fullWidth
+                    value={stateFilter}
+                    options={[
+                      { value: 'all', label: `Todas (${unifiedRules.length})` },
+                      { value: 'triggered', label: `Activadas (${unifiedRules.filter((r) => r.triggered === true).length})` },
+                      { value: 'ok', label: `Sin disparo (${unifiedRules.filter((r) => r.triggered !== true).length})` },
+                    ]}
+                    onChange={setStateFilter}
+                  />
+                </div>
+                <div className="filter-popover-field">
+                  <label>Categoría</label>
+                  <IosSelect
+                    ariaLabel="Filtrar por categoría"
+                    fullWidth
+                    value={categoryFilter}
+                    options={[
+                      { value: 'ALL', label: 'Todas las categorías' },
+                      { value: 'HEALTH', label: 'Salud' },
+                      { value: 'DIAGNOSIS', label: 'Diagnóstico' },
+                      { value: 'RISK_ASSESSMENT', label: 'Riesgo' },
+                    ]}
+                    onChange={setCategoryFilter}
+                  />
+                </div>
+              </FilterPopover>
             </div>
 
             <div className="rules-toolbar-actions">
@@ -1736,7 +1753,7 @@ export function RuleSimulatorPanel() {
 
         <div className="lab-form-footer">
           <button className="training-cfg-save-btn" type="submit" disabled={evaluating}>
-            {evaluating ? 'Evaluando…' : 'Evaluar reglas'}
+            {evaluating ? 'Evaluando…' : 'Evaluar'}
           </button>
         </div>
       </form>
