@@ -22,6 +22,8 @@ import { attachLiquidSliders } from '../../shared/ui/liquidSlider'
 import { useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { FeedbackModal } from './FeedbackModal'
+import { ISLAND_ACTIVITY_EVENT, type IslandActivityPayload } from './islandActivity'
+import './dynamic-island.css'
 
 interface IslandTelemetrySnapshot {
   p95Ms: number | null
@@ -79,6 +81,13 @@ function formatWsStatus(connection: 'offline' | 'connecting' | 'connected' | 're
   if (connection === 'connecting') return { label: 'Conectando', tone: 'amber' }
   if (connection === 'reconnecting') return { label: 'Reconectando', tone: 'amber' }
   return { label: 'Sin conexión', tone: 'gray' }
+}
+
+function getIslandIconAnimClass(icon: SfIconName): string {
+  if (icon === 'sun' || icon === 'moon') return 'island-anim-theme'
+  if (icon === 'refresh') return 'island-anim-spin'
+  if (icon === 'sliders' || icon === 'eye') return 'island-anim-pulse'
+  return 'island-anim-pop'
 }
 
 function formatFreshness(lastPolledAt: number | null, nowMs: number): string {
@@ -506,11 +515,39 @@ export function AppShell() {
   }, [controlCenterOpen, profileMenuOpen])
   const [islandAlert, setIslandAlert] = useState<IslandAlert | null>(null)
   const [renderedIslandAlert, setRenderedIslandAlert] = useState<IslandAlert | null>(null)
+  const [liveActivity, setLiveActivity] = useState<IslandActivityPayload | null>(null)
+  const [renderedLiveActivity, setRenderedLiveActivity] = useState<IslandActivityPayload | null>(null)
+  const [isIslandBumping, setIsIslandBumping] = useState(false)
   const islandTimerRef = useRef<number | null>(null)
   const islandExitRef = useRef<number | null>(null)
+  const liveActivityTimerRef = useRef<number | null>(null)
+  const liveActivityExitRef = useRef<number | null>(null)
+  const bumpTimerRef = useRef<number | null>(null)
+  const bumpRafRef = useRef<number | null>(null)
+  const prevIslandStateRef = useRef<{ appStatus: ObservationState; backendLinkState: 'online' | 'reconnecting' | 'offline' } | null>(null)
   const displayName = getDisplayFirstName(profile, session?.username)
   const fullName = [profile.firstNames, profile.lastNames].filter(Boolean).join(' ')
   const frameRef = useRef<HTMLDivElement>(null)
+
+  const triggerIslandBump = useCallback(() => {
+    if (bumpTimerRef.current !== null) {
+      window.clearTimeout(bumpTimerRef.current)
+      bumpTimerRef.current = null
+    }
+    if (bumpRafRef.current !== null) {
+      window.cancelAnimationFrame(bumpRafRef.current)
+      bumpRafRef.current = null
+    }
+    setIsIslandBumping(false)
+    bumpRafRef.current = window.requestAnimationFrame(() => {
+      bumpRafRef.current = null
+      setIsIslandBumping(true)
+      bumpTimerRef.current = window.setTimeout(() => {
+        setIsIslandBumping(false)
+        bumpTimerRef.current = null
+      }, 360)
+    })
+  }, [])
 
   const clearIslandAlert = () => {
     setIslandAlert(null)
@@ -518,16 +555,17 @@ export function AppShell() {
     islandExitRef.current = window.setTimeout(() => {
       setRenderedIslandAlert(null)
       islandExitRef.current = null
-    }, 440)
+    }, 360)
   }
 
-  const showIslandAlert = (alert: IslandAlert, durationMs = 1500) => {
+  const showIslandAlert = useCallback((alert: IslandAlert, durationMs = 1500) => {
     if (islandExitRef.current !== null) {
       window.clearTimeout(islandExitRef.current)
       islandExitRef.current = null
     }
     setIslandAlert(alert)
     setRenderedIslandAlert(alert)
+    triggerIslandBump()
     if (islandTimerRef.current !== null) window.clearTimeout(islandTimerRef.current)
     if (!alert.sticky) {
       islandTimerRef.current = window.setTimeout(() => {
@@ -545,14 +583,98 @@ export function AppShell() {
         islandTimerRef.current = null
       }, durationMs)
     }
-  }
+  }, [triggerIslandBump])
 
   useEffect(() => {
     return () => {
       if (islandTimerRef.current !== null) window.clearTimeout(islandTimerRef.current)
       if (islandExitRef.current !== null) window.clearTimeout(islandExitRef.current)
+      if (liveActivityTimerRef.current !== null) window.clearTimeout(liveActivityTimerRef.current)
+      if (liveActivityExitRef.current !== null) window.clearTimeout(liveActivityExitRef.current)
+      if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current)
+      if (bumpRafRef.current !== null) window.cancelAnimationFrame(bumpRafRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    const prev = prevIslandStateRef.current
+    prevIslandStateRef.current = { appStatus, backendLinkState }
+    if (!prev) return
+    if (prev.appStatus !== appStatus || prev.backendLinkState !== backendLinkState) {
+      triggerIslandBump()
+    }
+  }, [appStatus, backendLinkState, triggerIslandBump])
+
+  useEffect(() => {
+    const onLiveActivity = (event: Event) => {
+      const detail = (event as CustomEvent<IslandActivityPayload | null>).detail
+      if (!detail || detail.state === 'clear') {
+        if (liveActivityTimerRef.current !== null) {
+          window.clearTimeout(liveActivityTimerRef.current)
+          liveActivityTimerRef.current = null
+        }
+        setLiveActivity((current) => {
+          if (!detail || !detail.id || current?.id === detail.id) {
+            if (liveActivityExitRef.current !== null) window.clearTimeout(liveActivityExitRef.current)
+            liveActivityExitRef.current = window.setTimeout(() => {
+              setRenderedLiveActivity(null)
+              liveActivityExitRef.current = null
+            }, 340)
+            return null
+          }
+          return current
+        })
+        return
+      }
+
+      if (liveActivityExitRef.current !== null) {
+        window.clearTimeout(liveActivityExitRef.current)
+        liveActivityExitRef.current = null
+      }
+      if (liveActivityTimerRef.current !== null) {
+        window.clearTimeout(liveActivityTimerRef.current)
+        liveActivityTimerRef.current = null
+      }
+
+      const normalizedProgress =
+        typeof detail.progress === 'number' && Number.isFinite(detail.progress)
+          ? Math.max(0, Math.min(100, detail.progress))
+          : null
+      const nextPayload: IslandActivityPayload = {
+        ...detail,
+        progress: normalizedProgress,
+      }
+
+      setLiveActivity((prev) => {
+        const shouldBump = !prev || prev.id !== nextPayload.id || prev.state !== nextPayload.state
+        if (shouldBump) triggerIslandBump()
+        return nextPayload
+      })
+      setRenderedLiveActivity(nextPayload)
+
+      if (nextPayload.state === 'success' || nextPayload.state === 'error') {
+        liveActivityTimerRef.current = window.setTimeout(() => {
+          setLiveActivity((current) => {
+            if (current?.id === nextPayload.id && current.state === nextPayload.state) {
+              if (liveActivityExitRef.current !== null) window.clearTimeout(liveActivityExitRef.current)
+              liveActivityExitRef.current = window.setTimeout(() => {
+                setRenderedLiveActivity((shown) =>
+                  shown?.id === nextPayload.id && shown.state === nextPayload.state ? null : shown,
+                )
+                liveActivityExitRef.current = null
+              }, 340)
+              return null
+            }
+            return current
+          })
+          liveActivityTimerRef.current = null
+        }, 2400)
+      }
+    }
+
+    window.addEventListener(ISLAND_ACTIVITY_EVENT, onLiveActivity)
+    return () => window.removeEventListener(ISLAND_ACTIVITY_EVENT, onLiveActivity)
+  }, [triggerIslandBump])
 
   useEffect(() => {
     const onThemeChanged = (event: Event) => {
@@ -569,7 +691,7 @@ export function AppShell() {
     }
     window.addEventListener('srap:theme-changed', onThemeChanged)
     return () => window.removeEventListener('srap:theme-changed', onThemeChanged)
-  }, [])
+  }, [showIslandAlert])
 
   useEffect(() => {
     const onIslandEvent = (event: Event) => {
@@ -582,7 +704,7 @@ export function AppShell() {
     }
     window.addEventListener('healops:island', onIslandEvent)
     return () => window.removeEventListener('healops:island', onIslandEvent)
-  }, [])
+  }, [showIslandAlert])
 
   useEffect(() => {
     if (!lastEvent) return
@@ -717,16 +839,26 @@ export function AppShell() {
     }, 250)
   }
 
+  const showingAlert = Boolean(islandAlert)
+  const showingLiveActivity = Boolean(liveActivity) && !showingAlert
+
   return (
     <div className="app-frame" ref={frameRef}>
       <div className="app-bg-image" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
       <header
         ref={islandRef}
-        className={`app-header dynamic-island${islandAlert ? ` is-expanded island-tone-${islandAlert.tone}` : ''}${controlCenterOpen ? ' is-control-open' : ''}`}
+        className={`app-header dynamic-island${
+          showingAlert ? ` is-expanded island-tone-${islandAlert!.tone}` : ''
+        }${showingLiveActivity ? ' is-live-activity' : ''}${
+          controlCenterOpen ? ' is-control-open' : ''
+        }${isIslandBumping ? ' is-bumping' : ''}`}
       >
         {session && (
-          <div className={`island-base-shell${islandAlert ? ' is-hidden' : ''}`} aria-hidden={Boolean(islandAlert)}>
+          <div
+            className={`island-base-shell${showingAlert || showingLiveActivity ? ' is-hidden' : ''}`}
+            aria-hidden={showingAlert || showingLiveActivity}
+          >
             <div className="island-base-inner">
               <button
                 type="button"
@@ -735,33 +867,38 @@ export function AppShell() {
                 aria-controls="island-control-center"
                 aria-label={`Centro de Control (${islandStatus.label})`}
                 aria-keyshortcuts={IS_MAC_PLATFORM ? 'Meta+K' : 'Control+K'}
-                tabIndex={islandAlert ? -1 : 0}
+                tabIndex={showingAlert || showingLiveActivity ? -1 : 0}
                 onClick={() => {
                   setControlCenterOpen((open) => !open)
                   if (islandAlert && !islandAlert.sticky) clearIslandAlert()
                 }}
               >
-                {backendLinkState === 'offline' ? (
-                  <>
-                    <SfIcon name="cloudSlash" size={14} className="island-net-icon tone-red" />
-                    <span>Sin conexión</span>
-                  </>
-                ) : backendLinkState === 'reconnecting' ? (
-                  <>
-                    <SfIcon name="cloudSlash" size={14} className="island-net-icon tone-amber" />
-                    <span>Reconectando…</span>
-                  </>
-                ) : appStatus === 'UNKNOWN' ? (
-                  <>
-                    <span className="island-warmup-spinner" aria-hidden="true" />
-                    <span>{islandStatus.label}</span>
-                  </>
-                ) : (
-                  <>
-                    <i className="traffic-dot" aria-hidden="true" />
-                    <span>{islandStatus.label}</span>
-                  </>
-                )}
+                <span
+                  key={`${backendLinkState}-${appStatus}-${showingAlert ? 'alert' : 'base'}`}
+                  className="island-status-content"
+                >
+                  {backendLinkState === 'offline' ? (
+                    <>
+                      <SfIcon name="cloudSlash" size={14} className="island-net-icon tone-red" />
+                      <span>Sin conexión</span>
+                    </>
+                  ) : backendLinkState === 'reconnecting' ? (
+                    <>
+                      <SfIcon name="cloudSlash" size={14} className="island-net-icon tone-amber" />
+                      <span>Reconectando…</span>
+                    </>
+                  ) : appStatus === 'UNKNOWN' ? (
+                    <>
+                      <span className="island-warmup-spinner" aria-hidden="true" />
+                      <span>{islandStatus.label}</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="traffic-dot" aria-hidden="true" />
+                      <span>{islandStatus.label}</span>
+                    </>
+                  )}
+                </span>
               </button>
 
               {(visionA11yActive || a11yIndicators.audioActive) && (
@@ -781,28 +918,101 @@ export function AppShell() {
           </div>
         )}
 
-        {session && !controlCenterOpen && !islandAlert && (
-          <span className="island-shortcut-tooltip" aria-hidden="true">
-            <kbd>{ISLAND_SHORTCUT_LABEL}</kbd>
-          </span>
+        <div
+          className={`island-live-shell${showingLiveActivity ? ' is-open' : ''}`}
+          aria-hidden={!showingLiveActivity}
+        >
+          {renderedLiveActivity && (
+            <button
+              type="button"
+              key={`${renderedLiveActivity.id}-${renderedLiveActivity.state}`}
+              className="island-live-trigger"
+              aria-expanded={controlCenterOpen}
+              aria-controls="island-control-center"
+              tabIndex={showingLiveActivity ? 0 : -1}
+              onClick={() => setControlCenterOpen((open) => !open)}
+            >
+              <span
+                className={`island-live-icon-wrap tone-${
+                  renderedLiveActivity.tone ??
+                  (renderedLiveActivity.state === 'success'
+                    ? 'green'
+                    : renderedLiveActivity.state === 'error'
+                      ? 'red'
+                      : 'accent')
+                }${renderedLiveActivity.state === 'running' ? ' is-running' : ''}`}
+                aria-hidden="true"
+              >
+                <SfIcon name={renderedLiveActivity.icon} size={13} />
+              </span>
+              <span className="island-live-copy">
+                <strong className="island-live-title">{renderedLiveActivity.title}</strong>
+                {renderedLiveActivity.detail && (
+                  <small className="island-live-detail">{renderedLiveActivity.detail}</small>
+                )}
+              </span>
+              {renderedLiveActivity.state === 'running' && (
+                <span className="island-live-trailing" aria-hidden="true">
+                  {typeof renderedLiveActivity.progress === 'number' ? (
+                    <span className="island-live-pct">
+                      {Math.round(renderedLiveActivity.progress)}%
+                    </span>
+                  ) : (
+                    <span className={`island-wave island-wave-${renderedLiveActivity.tone ?? 'accent'}`}>
+                      <i /><i /><i />
+                    </span>
+                  )}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+
+        {showingLiveActivity && renderedLiveActivity?.state === 'running' && (
+          <div
+            className="island-live-progress-track"
+            role="progressbar"
+            aria-label={renderedLiveActivity.title}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={
+              typeof renderedLiveActivity.progress === 'number'
+                ? Math.round(renderedLiveActivity.progress)
+                : undefined
+            }
+          >
+            <span
+              className={`island-live-progress-fill tone-${renderedLiveActivity.tone ?? 'accent'}${
+                typeof renderedLiveActivity.progress !== 'number' ? ' is-indeterminate' : ''
+              }`}
+              style={
+                typeof renderedLiveActivity.progress === 'number'
+                  ? { width: `${Math.max(2, renderedLiveActivity.progress)}%` }
+                  : undefined
+              }
+            />
+          </div>
         )}
 
         <div
-          className={`island-activity-shell${islandAlert ? ' is-open' : ''}`}
-          aria-hidden={!islandAlert}
+          className={`island-activity-shell${showingAlert ? ' is-open' : ''}`}
+          aria-hidden={!showingAlert}
         >
           {renderedIslandAlert && (
             <div key={renderedIslandAlert.id} className="island-activity" role="status" aria-live="polite">
               <button
                 type="button"
                 className="island-activity-trigger"
-                tabIndex={islandAlert ? 0 : -1}
+                tabIndex={showingAlert ? 0 : -1}
                 onClick={() => {
                   if (renderedIslandAlert.route) navigate(renderedIslandAlert.route)
                   if (!renderedIslandAlert.sticky) clearIslandAlert()
                 }}
               >
-                <span className={`island-pulse-badge island-badge-${renderedIslandAlert.tone}`} aria-hidden="true">
+                <span
+                  className={`island-pulse-badge island-badge-${renderedIslandAlert.tone} ${getIslandIconAnimClass(renderedIslandAlert.icon)}`}
+                  aria-hidden="true"
+                >
                   <SfIcon name={renderedIslandAlert.icon} size={13} />
                 </span>
                 <strong className="island-activity-label">{renderedIslandAlert.title}</strong>
@@ -810,6 +1020,12 @@ export function AppShell() {
             </div>
           )}
         </div>
+
+        {session && !controlCenterOpen && !showingAlert && !showingLiveActivity && (
+          <span className="island-shortcut-tooltip" aria-hidden="true">
+            <kbd>{ISLAND_SHORTCUT_LABEL}</kbd>
+          </span>
+        )}
 
         {session && (
           <section

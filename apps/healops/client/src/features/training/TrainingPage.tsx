@@ -5,6 +5,7 @@ import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { TrainingSkeleton } from '../../shared/ui/Skeleton'
+import { dispatchIslandActivity } from '../shell/islandActivity'
 
 interface ConfusionMatrixData {
   labels: string[]
@@ -506,18 +507,46 @@ export function TrainingPage() {
       { key: 'colab', name: 'Colab CLI', installed: Boolean(colabStatus?.colabInstalled), pct: 66 },
       { key: 'gcloud', name: 'Google Cloud CLI', installed: Boolean(colabStatus?.gcloudInstalled), pct: 100 },
     ]
+    const activityId = `colab-setup-${Date.now()}`
     try {
       setInstallProgress(8)
       setInstallDetail('Verificando entorno Ubuntu WSL…')
       setInstallLogs(['Ubuntu WSL verificado'])
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'server',
+        title: 'Preparando Ubuntu WSL',
+        detail: 'Verificando entorno…',
+        progress: 8,
+        tone: 'accent',
+        state: 'running',
+      })
       let latest = colabStatus
       for (const item of steps) {
         if (item.installed) {
           setInstallLogs((prev) => [...prev, `${item.name} ya está instalado`])
           setInstallProgress(item.pct)
+          dispatchIslandActivity({
+            id: activityId,
+            icon: 'server',
+            title: 'Preparando Ubuntu WSL',
+            detail: `${item.name} listo`,
+            progress: item.pct,
+            tone: 'accent',
+            state: 'running',
+          })
           continue
         }
         setInstallDetail(`Instalando ${item.name} en Ubuntu WSL…`)
+        dispatchIslandActivity({
+          id: activityId,
+          icon: 'server',
+          title: `Instalando ${item.name}`,
+          detail: 'Ubuntu WSL',
+          progress: Math.max(12, item.pct - 20),
+          tone: 'accent',
+          state: 'running',
+        })
         latest = await request<ColabWslStatus>(`/api/v1/training/colab-cli/setup?component=${item.key}`, {
           method: 'POST',
           token: session.accessToken,
@@ -526,11 +555,37 @@ export function TrainingPage() {
         setColabStatus(latest)
         setInstallProgress(item.pct)
         setInstallLogs((prev) => [...prev, `${item.name} instalado correctamente`])
+        dispatchIslandActivity({
+          id: activityId,
+          icon: 'server',
+          title: 'Preparando Ubuntu WSL',
+          detail: `${item.name} instalado`,
+          progress: item.pct,
+          tone: 'accent',
+          state: 'running',
+        })
       }
       setInstallDetail('Dependencias listas')
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'checkmarkCircle',
+        title: 'Dependencias listas',
+        detail: 'Entorno Colab WSL configurado',
+        progress: 100,
+        tone: 'green',
+        state: 'success',
+      })
     } catch (err) {
       setError(getApiErrorMessage(err, 'resource'))
       setInstallDetail('Instalación detenida por un error')
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'exclamation',
+        title: 'Error en instalación WSL',
+        detail: 'Revisa los registros del asistente',
+        tone: 'red',
+        state: 'error',
+      })
     } finally {
       setColabBusy(false)
     }
@@ -611,24 +666,42 @@ export function TrainingPage() {
     if (!session || !isAdmin || colabBusy) return
     setColabBusy(true)
     setError('')
+    const activityId = `colab-run-${Date.now()}`
+    dispatchIslandActivity({
+      id: activityId,
+      icon: 'cpu',
+      title: 'Iniciando entrenamiento',
+      detail: 'Conectando con Google Colab',
+      progress: null,
+      tone: 'accent',
+      state: 'running',
+    })
     try {
       await request('/api/v1/training/colab-cli/run', {
         method: 'POST',
         token: session.accessToken,
         csrf: csrfToken,
       })
-      window.dispatchEvent(new CustomEvent('healops:island', {
-        detail: {
-          id: `colab-run-${Date.now()}`,
-          tone: 'accent',
-          icon: 'cpu',
-          title: 'Entrenamiento iniciado',
-          detail: 'Balanceando, estratificando y entrenando en Colab',
-        },
-      }))
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'checkmarkCircle',
+        title: 'Entrenamiento iniciado',
+        detail: 'Ejecutando en Google Colab',
+        progress: 100,
+        tone: 'green',
+        state: 'success',
+      })
       setWizardOpen(false)
       void loadState(true)
     } catch (err) {
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'exclamation',
+        title: 'Error al iniciar Colab',
+        detail: 'Verifica tu sesión de Google',
+        tone: 'red',
+        state: 'error',
+      })
       setError(getApiErrorMessage(err, 'resource'))
     } finally {
       setColabBusy(false)

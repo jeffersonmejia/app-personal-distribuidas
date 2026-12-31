@@ -194,6 +194,8 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
     [items, openMenuId],
   )
 
+  const feedbackPagination = usePagination(items.length)
+
   if (!isDeveloper || !session || !checkIsDeveloper(session.role)) {
     return null
   }
@@ -268,7 +270,6 @@ export function FeedbackAdminSection({ isDeveloper }: FeedbackAdminSectionProps)
   const hasActiveFilters =
     Boolean(query.trim()) || typeFilter !== 'ALL' || categoryFilter !== 'ALL' || statusFilter !== 'ALL'
 
-  const feedbackPagination = usePagination(items.length)
   const pagedItems = feedbackPagination.slice(items)
 
   return (

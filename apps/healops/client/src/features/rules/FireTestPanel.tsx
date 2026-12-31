@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { loadCsrfToken, runFireTest, type FireTestResult } from '../../shared/api/client'
 import type { RuleThresholds } from '../../shared/api/contracts'
@@ -6,6 +6,7 @@ import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
 import { isAdminOrDev, useAuth } from '../auth/AuthContext'
+import { dispatchIslandActivity } from '../shell/islandActivity'
 
 type FireCategory = 'k6' | 'chaos'
 type ResultTab = 'charts' | 'values' | 'advice'
@@ -463,6 +464,16 @@ export function FireTestPanel({
   const [result, setResult] = useState<FireTestResult | null>(null)
   const [resultTab, setResultTab] = useState<ResultTab>('charts')
   const [adviceTab, setAdviceTab] = useState<AdviceSubTab>('summary')
+  const progressTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (progressTimerRef.current !== null) {
+        window.clearInterval(progressTimerRef.current)
+        progressTimerRef.current = null
+      }
+    }
+  }, [])
 
   const categoryScenarios = FIRE_SCENARIOS.filter((s) => s.category === category)
   const activeScenario = FIRE_SCENARIOS.find((s) => s.id === scenarioId) ?? categoryScenarios[0]
@@ -511,16 +522,47 @@ export function FireTestPanel({
     setHighLoadAck(false)
     setRunning(true)
     setError(null)
-    window.dispatchEvent(new CustomEvent('healops:island', {
-      detail: {
-        id: 'fire-test-running',
-        tone: 'accent',
+    const durationSec = Number(duration) || activeScenario.defaultDuration
+    const rampUpSec = Number(rampUp) || 0
+    const estimatedTotalMs = Math.max(2000, (durationSec + rampUpSec) * 1000)
+    const activityId = `fire-test-${Date.now()}`
+    const targetName = serviceLabel(serviceId)
+    const activityTitle = `${activeScenario.label} (${targetName})`
+    const activityDetail = activeScenario.id === 'chaos_service_down'
+      ? 'Inyección controlada de caída'
+      : `${effectiveVus.toLocaleString('es-ES')} VU, ${durationSec} s`
+
+    if (progressTimerRef.current !== null) {
+      window.clearInterval(progressTimerRef.current)
+      progressTimerRef.current = null
+    }
+
+    const startedAt = Date.now()
+    dispatchIslandActivity({
+      id: activityId,
+      icon: 'bolt',
+      title: activityTitle,
+      detail: activityDetail,
+      progress: 4,
+      tone: 'accent',
+      state: 'running',
+    })
+
+    progressTimerRef.current = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt
+      const ratio = Math.min(1, elapsed / estimatedTotalMs)
+      const pct = Math.min(95, Math.max(4, Math.round(4 + ratio * 91)))
+      dispatchIslandActivity({
+        id: activityId,
         icon: 'bolt',
-        title: `Ejecutando ${activeScenario.label}`,
-        detail: `${serviceLabel(serviceId)}, ${effectiveVus.toLocaleString('es-ES')} VUs`,
-        sticky: true,
-      },
-    }))
+        title: activityTitle,
+        detail: activityDetail,
+        progress: pct,
+        tone: 'accent',
+        state: 'running',
+      })
+    }, 250)
+
     try {
       const csrf = csrfToken ?? await loadCsrfToken()
       const parsedTargetRps = Number(targetRps)
@@ -530,34 +572,55 @@ export function FireTestPanel({
         testType: activeScenario.id,
         serviceId,
         virtualUsers: Math.min(1_000_000, Math.max(1, effectiveVus || activeScenario.defaultVus)),
-        durationSeconds: Number(duration) || activeScenario.defaultDuration,
-        rampUpSeconds: Number(rampUp) || 0,
+        durationSeconds: durationSec,
+        rampUpSeconds: rampUpSec,
         thinkTimeMs: Number(thinkTime) >= 0 ? Number(thinkTime) : undefined,
         targetRps: targetRps.trim() && Number.isFinite(parsedTargetRps) && parsedTargetRps > 0 ? parsedTargetRps : undefined,
         maxP95Ms: Number.isFinite(parsedMaxP95) && parsedMaxP95 > 0 ? parsedMaxP95 : 500,
         maxErrorRatePct: Number.isFinite(parsedMaxErr) && parsedMaxErr >= 0 ? parsedMaxErr : 1,
         confirmNonProduction: true,
       })
+      if (progressTimerRef.current !== null) {
+        window.clearInterval(progressTimerRef.current)
+        progressTimerRef.current = null
+      }
       setResult(res)
       setResultTab('charts')
       setAdviceTab('summary')
       const hasFail = res.thresholdsPassed === false || res.errors5xx + res.networkErrors > 0 || res.testType === 'chaos_service_down'
-      window.dispatchEvent(new CustomEvent('healops:island', {
-        detail: {
-          id: `fire-test-done-${Date.now()}`,
-          tone: hasFail ? 'red' : 'green',
-          icon: hasFail ? 'exclamation' : 'checkmarkCircle',
-          title: res.thresholdsPassed === false
-            ? `Umbrales superados en ${serviceLabel(res.serviceId)}`
-            : `Prueba aprobada en ${serviceLabel(res.serviceId)}`,
-          detail: `${res.requestsPerSecond} req/s, p95 ${res.p95LatencyMs} ms`,
-        },
-      }))
+      dispatchIslandActivity({
+        id: activityId,
+        icon: hasFail ? 'exclamation' : 'checkmarkCircle',
+        title: res.thresholdsPassed === false
+          ? 'Umbrales no superados'
+          : hasFail
+            ? `Incidencias en ${serviceLabel(res.serviceId)}`
+            : 'Prueba superada',
+        detail: `${res.requestsPerSecond} req/s, p95 ${res.p95LatencyMs} ms`,
+        progress: 100,
+        tone: hasFail ? 'red' : 'green',
+        state: hasFail ? 'error' : 'success',
+      })
       onCompleted?.()
     } catch (err) {
-      window.dispatchEvent(new CustomEvent('healops:island', { detail: null }))
+      if (progressTimerRef.current !== null) {
+        window.clearInterval(progressTimerRef.current)
+        progressTimerRef.current = null
+      }
+      dispatchIslandActivity({
+        id: activityId,
+        icon: 'exclamation',
+        title: 'Error al ejecutar prueba',
+        detail: targetName,
+        tone: 'red',
+        state: 'error',
+      })
       setError(getApiErrorMessage(err))
     } finally {
+      if (progressTimerRef.current !== null) {
+        window.clearInterval(progressTimerRef.current)
+        progressTimerRef.current = null
+      }
       setRunning(false)
     }
   }
