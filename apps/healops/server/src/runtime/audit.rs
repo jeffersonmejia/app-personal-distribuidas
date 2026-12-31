@@ -538,6 +538,41 @@ fn build_structured_details(
     serde_json::Value::Object(payload).to_string()
 }
 
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            )
+        {
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_owned())
+}
+
+fn extract_client_location(headers: &HeaderMap) -> Option<String> {
+    let raw = headers
+        .get("x-healops-location")
+        .and_then(|value| value.to_str().ok())?;
+    let decoded = percent_decode_utf8(raw);
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(truncate_chars(trimmed, 240))
+    }
+}
+
 pub async fn audit_middleware(
     State(state): State<AuditMiddlewareState>,
     request: Request,
@@ -550,6 +585,7 @@ pub async fn audit_middleware(
     };
 
     let client_ip = extract_client_ip(request.headers());
+    let client_location = extract_client_location(request.headers());
     let user_agent = request
         .headers()
         .get(header::USER_AGENT)
@@ -592,7 +628,7 @@ pub async fn audit_middleware(
                 &path,
                 Some(&details),
                 client_ip.as_deref(),
-                None,
+                client_location.as_deref(),
             )
             .await;
         }
@@ -615,7 +651,7 @@ pub async fn audit_middleware(
         &path,
         Some(&details),
         client_ip.as_deref(),
-        None,
+        client_location.as_deref(),
     )
     .await;
 
@@ -796,7 +832,41 @@ async fn list_audit_logs(
         })
         .unwrap_or_default();
 
-    let items = rows.iter().map(row_to_audit_item).collect();
+    let mut items: Vec<AuditLogItem> = rows.iter().map(row_to_audit_item).collect();
+    let missing_ids: Vec<Uuid> = items
+        .iter()
+        .filter(|item| item.client_ip.is_none() || item.location_label.is_none())
+        .map(|item| item.id)
+        .collect();
+    if !missing_ids.is_empty() {
+        let resolved = fetch_and_cache_network(None).await;
+        if resolved.public_ip.is_some() || resolved.location_label.is_some() {
+            for item in &mut items {
+                if item.client_ip.is_none() {
+                    item.client_ip = resolved.public_ip.clone();
+                }
+                if item.location_label.is_none() {
+                    item.location_label = resolved.location_label.clone();
+                }
+            }
+            let pool_clone = state.pool.clone();
+            let backfill_ip = resolved.public_ip;
+            let backfill_loc = resolved.location_label;
+            tokio::spawn(async move {
+                if let Ok(db) = pool_clone.get().await {
+                    let _ = db
+                        .execute(
+                            "UPDATE aiops.audit_logs
+                             SET client_ip = COALESCE(NULLIF(client_ip, ''), $1),
+                                 location_label = COALESCE(NULLIF(location_label, ''), $2)
+                             WHERE id = ANY($3)",
+                            &[&backfill_ip, &backfill_loc, &missing_ids],
+                        )
+                        .await;
+                }
+            });
+        }
+    }
     (
         StatusCode::OK,
         Json(AuditListResponse {

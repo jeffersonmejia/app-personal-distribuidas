@@ -1,3 +1,4 @@
+import { readStoredLocation } from '../security/useDeviceLocation'
 import type {
   AccessTokenResponse,
   ActiveSessionList,
@@ -77,6 +78,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
   const csrfHeader = options.csrf ? (activeCsrfToken ?? options.csrf) : null
   if (csrfHeader) headers.set('X-CSRF-TOKEN', csrfHeader)
+  const method = options.method ?? 'GET'
+  if (method !== 'GET') {
+    const storedLocation = readStoredLocation()
+    if (storedLocation?.label) {
+      headers.set('X-HealOps-Location', encodeURIComponent(storedLocation.label))
+    }
+  }
   let serializedBody: string | undefined
   if (options.body !== undefined) {
     headers.set('Content-Type', 'application/json')
@@ -84,7 +92,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   const response = await fetch(`${apiBase}${path}`, {
-    method: options.method ?? 'GET',
+    method,
     credentials: 'include',
     headers,
     ...(serializedBody !== undefined ? { body: serializedBody } : {}),

@@ -715,7 +715,9 @@ async fn cors(
         );
         headers.insert(
             axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
-            HeaderValue::from_static("authorization, content-type, x-csrf-token, x-correlation-id"),
+            HeaderValue::from_static(
+                "authorization, content-type, x-csrf-token, x-correlation-id, x-healops-location",
+            ),
         );
         headers.insert(
             axum::http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
