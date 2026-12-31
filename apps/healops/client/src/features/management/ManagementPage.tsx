@@ -585,14 +585,31 @@ export function ManagementPage() {
       const csrf = await resolveCsrf()
       const updated = await setManagedUserActive(session.accessToken, csrf, target.id, !target.active)
       setUsers((current) => current.map((item) => (item.id === updated.id ? updated : item)))
-      setFeedback({
-        kind: 'success',
-        text: updated.active
-          ? `Cuenta @${updated.username} activada.`
-          : `Cuenta @${updated.username} desactivada.`,
-      })
+      window.dispatchEvent(
+        new CustomEvent('healops:island', {
+          detail: {
+            id: `user-active-${updated.id}-${Date.now()}`,
+            tone: updated.active ? 'green' : 'amber',
+            icon: 'checkmarkCircle',
+            title: updated.active
+              ? `@${updated.username} activada`
+              : `@${updated.username} desactivada`,
+            detail: '',
+          },
+        }),
+      )
     } catch (error) {
-      setFeedback({ kind: 'error', text: formatUserMutationError(error) })
+      window.dispatchEvent(
+        new CustomEvent('healops:island', {
+          detail: {
+            id: `user-active-err-${target.id}-${Date.now()}`,
+            tone: 'red',
+            icon: 'exclamation',
+            title: formatUserMutationError(error),
+            detail: '',
+          },
+        }),
+      )
     } finally {
       setMutatingUserId(null)
     }
@@ -919,7 +936,7 @@ export function ManagementPage() {
             </EmptyState>
           ) : (
             <>
-              <div className="settings-clean-table-wrap">
+              <div className="settings-clean-table-wrap management-users-table-wrap">
                 <table className="crud-table settings-clean-table management-users-table" aria-label="Usuarios del sistema">
                   <thead>
                     <tr>
