@@ -9,8 +9,6 @@ import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { dispatchIslandActivity } from '../shell/islandActivity'
 
 type FireCategory = 'k6' | 'chaos'
-type ResultTab = 'charts' | 'values' | 'advice'
-type AdviceSubTab = 'summary' | 'resources' | 'rules'
 
 interface FireScenario {
   id: string
@@ -346,10 +344,7 @@ export function LineSeriesChart({
   return (
     <article className={`fire-chart-card fire-line-card fire-line-${tone}`}>
       <div className="fire-line-header">
-        <div className="fire-chart-head">
-          <span className="health-icon-badge" aria-hidden="true">
-            <SfIcon name="waveform" size={14} />
-          </span>
+        <div className="fire-chart-head lab-clean-chart-head">
           <div>
             <h5>{title}</h5>
             <span className="fire-chart-sub">{subtitle}</span>
@@ -466,8 +461,6 @@ export function FireTestPanel({
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<FireTestResult | null>(null)
-  const [resultTab, setResultTab] = useState<ResultTab>('charts')
-  const [adviceTab, setAdviceTab] = useState<AdviceSubTab>('summary')
   const progressTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -589,8 +582,6 @@ export function FireTestPanel({
         progressTimerRef.current = null
       }
       setResult(res)
-      setResultTab('charts')
-      setAdviceTab('summary')
       const hasFail = res.thresholdsPassed === false || res.errors5xx + res.networkErrors > 0 || res.testType === 'chaos_service_down'
       dispatchIslandActivity({
         id: activityId,
@@ -903,54 +894,25 @@ export function FireTestPanel({
       {result && advice && (
         <section className="lab-results-section section-fade-in" aria-live="polite" aria-label={`Resultado medido en ${serviceLabel(result.serviceId)}`}>
           <header className="lab-results-header">
-            <div className="lab-results-heading">
-              <div className="lab-results-title-row">
-                <h4>Resultado medido en {serviceLabel(result.serviceId)}</h4>
-                <span className={`pill-badge fire-verdict-pill fire-verdict-${advice.tone}`}>
-                  <span>{advice.verdict}</span>
+            <div className="lab-results-title-row">
+              <h4>Resultado medido en {serviceLabel(result.serviceId)}</h4>
+              <span
+                className={`pill-badge fire-verdict-pill fire-verdict-${
+                  result.thresholdsPassed === false ? 'red' : advice.tone
+                }`}
+              >
+                <span>
+                  {result.thresholdsPassed === false
+                    ? 'Umbrales fallidos'
+                    : result.thresholdsPassed === true && advice.tone === 'green'
+                      ? 'Umbrales superados'
+                      : advice.verdict}
                 </span>
-                {result.thresholdsPassed !== undefined && (
-                  <span className={`pill-badge fire-verdict-pill fire-verdict-${result.thresholdsPassed ? 'green' : 'red'}`}>
-                    <span>{result.thresholdsPassed ? 'Umbrales superados' : 'Umbrales fallidos'}</span>
-                  </span>
-                )}
-              </div>
-              <p className="lab-results-summary">{result.summary}</p>
-            </div>
-
-            <div className="ios-segmented-control lab-results-tabs" role="tablist" aria-label="Vistas del resultado de prueba">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={resultTab === 'charts'}
-                className={`ios-segment${resultTab === 'charts' ? ' is-active' : ''}`}
-                onClick={() => setResultTab('charts')}
-              >
-                Gráficos
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={resultTab === 'values'}
-                className={`ios-segment${resultTab === 'values' ? ' is-active' : ''}`}
-                onClick={() => setResultTab('values')}
-              >
-                Valores
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={resultTab === 'advice'}
-                className={`ios-segment${resultTab === 'advice' ? ' is-active' : ''}`}
-                onClick={() => setResultTab('advice')}
-              >
-                Sugerencia
-              </button>
+              </span>
             </div>
           </header>
 
-          {resultTab === 'charts' && (
-            <div className="fire-charts-stack section-fade-in">
+          <div className="fire-charts-stack section-fade-in">
               <div className="fire-charts-grid">
                 <article className="fire-chart-card lab-flat-card">
                   <div className="fire-chart-head lab-clean-chart-head">
@@ -1087,239 +1049,10 @@ export function FireTestPanel({
                   points={timelinePoints.map((pt) => ({ label: `${pt.second}s`, value: pt.requests }))}
                   threshold={result.serviceResources?.estimatedMaxRps ?? Math.max(Math.round(result.requestsPerSecond * 1.25), 50)}
                   thresholdLabel={`Umbral ${Math.round(result.serviceResources?.estimatedMaxRps ?? Math.max(Math.round(result.requestsPerSecond * 1.25), 50)).toLocaleString('es-ES')} req/s`}
+                  summaryAvg={result.requestsPerSecond}
                 />
               </div>
             </div>
-          )}
-
-          {resultTab === 'values' && (
-            <div className="fire-kpi-grid section-fade-in">
-              <article className="metric-card health-card lab-flat-card health-tone-accent">
-                <div className="health-card-top">
-                  <p>Solicitudes totales</p>
-                </div>
-                <strong className="health-value"><span>{result.totalRequests}</span></strong>
-              </article>
-              <article className="metric-card health-card lab-flat-card health-tone-accent">
-                <div className="health-card-top">
-                  <p>Rendimiento</p>
-                </div>
-                <strong className="health-value"><span>{result.requestsPerSecond}</span><span className="health-unit">req/s</span></strong>
-              </article>
-              <article className="metric-card health-card lab-flat-card health-tone-accent">
-                <div className="health-card-top">
-                  <p>Latencia media</p>
-                </div>
-                <strong className="health-value"><span>{result.avgLatencyMs}</span><span className="health-unit">ms</span></strong>
-              </article>
-              <article className={`metric-card health-card lab-flat-card health-tone-${result.p95LatencyMs > p95Limit ? 'red' : result.p95LatencyMs > p95Limit * 0.75 ? 'amber' : 'accent'}`}>
-                <div className="health-card-top">
-                  <p>Latencia p95</p>
-                </div>
-                <strong className="health-value"><span>{result.p95LatencyMs}</span><span className="health-unit">ms</span></strong>
-              </article>
-              <article className="metric-card health-card lab-flat-card health-tone-accent">
-                <div className="health-card-top">
-                  <p>Latencia máxima</p>
-                </div>
-                <strong className="health-value"><span>{result.maxLatencyMs}</span><span className="health-unit">ms</span></strong>
-              </article>
-              <article className={`metric-card health-card lab-flat-card health-tone-${result.success2xx > 0 ? 'green' : 'red'}`}>
-                <div className="health-card-top">
-                  <p>Exitosas 2xx</p>
-                </div>
-                <strong className="health-value"><span>{result.success2xx}</span></strong>
-              </article>
-              <article className={`metric-card health-card lab-flat-card health-tone-${result.errors4xx + result.errors5xx > 0 ? 'red' : 'green'}`}>
-                <div className="health-card-top">
-                  <p>Errores HTTP</p>
-                </div>
-                <strong className="health-value"><span>{result.errors4xx + result.errors5xx}</span></strong>
-              </article>
-              <article className="metric-card health-card lab-flat-card health-tone-accent">
-                <div className="health-card-top">
-                  <p>Usuarios virtuales</p>
-                </div>
-                <strong className="health-value"><span>{result.virtualUsers}</span></strong>
-              </article>
-            </div>
-          )}
-
-          {resultTab === 'advice' && (
-            <div className="fire-advice-panel section-fade-in">
-              <div className="fire-advice-subnav">
-                <div className="ios-segmented-control ios-segmented-control-sub" role="tablist" aria-label="Secciones de sugerencia">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={adviceTab === 'summary'}
-                    className={`ios-segment${adviceTab === 'summary' ? ' is-active' : ''}`}
-                    onClick={() => setAdviceTab('summary')}
-                  >
-                    <SfIcon name="checkmarkCircle" size={13} />
-                    <span>Resumen</span>
-                  </button>
-                  {result.serviceResources && (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={adviceTab === 'resources'}
-                      className={`ios-segment${adviceTab === 'resources' ? ' is-active' : ''}`}
-                      onClick={() => setAdviceTab('resources')}
-                    >
-                      <SfIcon name="cpu" size={13} />
-                      <span>Recursos</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={adviceTab === 'rules'}
-                    className={`ios-segment${adviceTab === 'rules' ? ' is-active' : ''}`}
-                    onClick={() => setAdviceTab('rules')}
-                  >
-                    <SfIcon name="shieldCheck" size={13} />
-                    <span>Reglas ({advice.checks.length})</span>
-                  </button>
-                </div>
-              </div>
-
-              {adviceTab === 'summary' && (
-                <div className="fire-summary-grid section-fade-in">
-                  <article className="fire-diagnosis-card">
-                    <div className="fire-diagnosis-head">
-                      <div>
-                        <h5>{advice.headline}</h5>
-                        <p className="fire-diagnosis-source">
-                          {result.totalRequests.toLocaleString('es-ES')} solicitudes con {result.virtualUsers.toLocaleString('es-ES')} VUs
-                        </p>
-                      </div>
-                      <span className={`pill-badge fire-verdict-pill fire-verdict-${advice.tone}`}>
-                        <SfIcon name={advice.tone === 'green' ? 'checkmarkCircle' : 'exclamation'} size={12} />
-                        <span>{advice.verdict}</span>
-                      </span>
-                    </div>
-                    <p className="fire-diagnosis-rec">{advice.recommendation}</p>
-                  </article>
-
-                  {result.serviceResources && (
-                    <article className="fire-diagnosis-card">
-                      <div className="fire-diagnosis-head">
-                        <div>
-                          <h5>Capacidad estimada</h5>
-                          <p className="fire-diagnosis-source">Limitante: <strong>{result.serviceResources.bottleneckResource}</strong></p>
-                        </div>
-                        <span className="pill-badge">
-                          <SfIcon name="cpu" size={12} />
-                          <span>{serviceLabel(result.serviceId)}</span>
-                        </span>
-                      </div>
-                      <div className="fire-capacity-pair">
-                        <div className="fire-resource-cell">
-                          <span>Concurrencia segura</span>
-                          <strong>
-                            {result.serviceResources.estimatedSafeVus !== null
-                              ? `~${result.serviceResources.estimatedSafeVus.toLocaleString('es-ES')} VUs`
-                              : 'Sin dato'}
-                          </strong>
-                          <small>Margen CPU y Heap ≤ 80%</small>
-                        </div>
-                        <div className="fire-resource-cell">
-                          <span>Techo estimado</span>
-                          <strong>
-                            {result.serviceResources.estimatedMaxRps !== null
-                              ? `${result.serviceResources.estimatedMaxRps.toLocaleString('es-ES')} req/s`
-                              : 'Sin dato'}
-                          </strong>
-                          <small>Con p95 ≤ {p95Limit} ms</small>
-                        </div>
-                      </div>
-                    </article>
-                  )}
-                </div>
-              )}
-
-              {adviceTab === 'resources' && result.serviceResources && (
-                <div className="fire-advice-panel section-fade-in" style={{ marginTop: 0 }}>
-                  <div className="fire-resource-strip">
-                    <div className="fire-resource-cell">
-                      <span>CPU del servicio</span>
-                      <strong>
-                        {result.serviceResources.cpuUsagePct !== null ? `${result.serviceResources.cpuUsagePct}%` : 'Sin dato'}
-                      </strong>
-                      <small>Cuota asignada: {result.serviceResources.cpuQuotaVcpus} vCPU</small>
-                    </div>
-                    <div className="fire-resource-cell">
-                      <span>Memoria del servicio</span>
-                      <strong>
-                        {result.serviceResources.heapUsedMb !== null ? `${result.serviceResources.heapUsedMb} MB` : 'Sin dato'}
-                      </strong>
-                      <small>
-                        de {result.serviceResources.memoryQuotaMb} MB asignados
-                        {result.serviceResources.heapUsagePct !== null ? ` (${result.serviceResources.heapUsagePct}%)` : ''}
-                      </small>
-                    </div>
-                    <div className="fire-resource-cell">
-                      <span>Hilos activos</span>
-                      <strong>{result.serviceResources.liveThreads !== null ? result.serviceResources.liveThreads : 'Sin dato'}</strong>
-                      <small>Hilos JVM en ejecución</small>
-                    </div>
-                    <div className="fire-resource-cell">
-                      <span>Techo estimado</span>
-                      <strong>
-                        {result.serviceResources.estimatedMaxRps !== null
-                          ? `${result.serviceResources.estimatedMaxRps.toLocaleString('es-ES')} req/s`
-                          : 'Sin dato'}
-                      </strong>
-                      <small>
-                        {result.serviceResources.estimatedSafeVus !== null
-                          ? `~${result.serviceResources.estimatedSafeVus.toLocaleString('es-ES')} VUs seguros`
-                          : 'Sin dato'}
-                      </small>
-                    </div>
-                  </div>
-
-                  <dl className="fire-method-list">
-                    <div>
-                      <dt>Cuota base</dt>
-                      <dd>{result.serviceResources.quotaSource}</dd>
-                    </div>
-                    <div>
-                      <dt>Fuente de telemetría</dt>
-                      <dd>Prometheus (<code>process_cpu_usage</code>, <code>jvm_memory_used_bytes</code>, <code>jvm_threads_live_threads</code>)</dd>
-                    </div>
-                    <div>
-                      <dt>Criterio de capacidad</dt>
-                      <dd>Margen operativo del 80% sobre la cuota del servicio combinado con el umbral p95 ≤ {p95Limit} ms</dd>
-                    </div>
-                    <div>
-                      <dt>Factor limitante</dt>
-                      <dd><strong>{result.serviceResources.bottleneckResource}</strong></dd>
-                    </div>
-                  </dl>
-                </div>
-              )}
-
-              {adviceTab === 'rules' && (
-                <div className="fire-checks-grid section-fade-in">
-                  {advice.checks.map((check) => (
-                    <div key={check.code} className={`fire-check-tile fire-check-${check.severity}`}>
-                      <div className="fire-check-top">
-                        <SfIcon name={check.triggered ? 'exclamation' : 'checkmarkCircle'} size={14} />
-                        <strong>{check.label}</strong>
-                        <code className="fire-check-code">{check.code}</code>
-                      </div>
-                      <p className="fire-check-basis">{check.basis}</p>
-                      <div className="fire-check-values">
-                        <span>Medido: <strong>{check.measured}</strong></span>
-                        <span>Umbral: <strong>{check.threshold}</strong></span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </section>
       )}
 
