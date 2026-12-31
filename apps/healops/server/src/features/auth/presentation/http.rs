@@ -1,4 +1,10 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    net::IpAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant},
+};
 
 use async_trait::async_trait;
 use axum::{
@@ -8,7 +14,7 @@ use axum::{
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
 };
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::{Deserialize, Serialize};
@@ -27,7 +33,7 @@ use crate::features::auth::{
     },
     domain::{
         AioPsRole, AuthError, AuthSession, AuthenticatedUser, BootstrappedAdministrator,
-        ManagedAioPsUser,
+        ManagedAioPsUser, RoleModulePermissions,
     },
 };
 
@@ -70,6 +76,10 @@ pub trait AuthHttpApi: Send + Sync {
 
     async fn logout(&self, refresh_token: &str, correlation_id: Uuid) -> Result<(), AuthError>;
 
+    async fn list_users(&self) -> Result<Vec<ManagedAioPsUser>, AuthError> {
+        Ok(Vec::new())
+    }
+
     async fn create_user(
         &self,
         username: &str,
@@ -85,6 +95,57 @@ pub trait AuthHttpApi: Send + Sync {
         actor_id: Uuid,
         correlation_id: Uuid,
     ) -> Result<ManagedAioPsUser, AuthError>;
+
+    async fn update_user_role(
+        &self,
+        _user_id: Uuid,
+        _role: AioPsRole,
+        _actor_id: Uuid,
+        _correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        Err(AuthError::UserNotFound)
+    }
+
+    async fn set_user_active(
+        &self,
+        _user_id: Uuid,
+        _active: bool,
+        _actor_id: Uuid,
+        _correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        Err(AuthError::UserNotFound)
+    }
+
+    async fn get_user_module_permissions(
+        &self,
+        _user_id: Uuid,
+    ) -> Result<Option<Vec<String>>, AuthError> {
+        Ok(None)
+    }
+
+    async fn update_user_permissions(
+        &self,
+        _user_id: Uuid,
+        _module_permissions: Option<Vec<String>>,
+        _actor: &AuthenticatedUser,
+        _correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        Err(AuthError::UserNotFound)
+    }
+
+    async fn list_role_permissions(&self) -> Result<Vec<RoleModulePermissions>, AuthError> {
+        Ok(Vec::new())
+    }
+
+    async fn update_role_permissions(
+        &self,
+        _role: AioPsRole,
+        _module_permissions: Option<Vec<String>>,
+        _actor: &AuthenticatedUser,
+        _correlation_id: Uuid,
+    ) -> Result<RoleModulePermissions, AuthError> {
+        Err(AuthError::Storage)
+    }
 
     async fn record_session_metadata(
         &self,
@@ -201,6 +262,16 @@ impl AuthHttpApi for AuthApplicationHttpAdapter {
         .await
     }
 
+    async fn list_users(&self) -> Result<Vec<ManagedAioPsUser>, AuthError> {
+        AioPsUserAdministrationService {
+            users: self.dependencies.users.as_ref(),
+            password_hasher: self.dependencies.password_hasher.as_ref(),
+            clock: self.dependencies.clock.as_ref(),
+        }
+        .list()
+        .await
+    }
+
     async fn create_user(
         &self,
         username: &str,
@@ -230,6 +301,93 @@ impl AuthHttpApi for AuthApplicationHttpAdapter {
             clock: self.dependencies.clock.as_ref(),
         }
         .deactivate(user_id, actor_id, correlation_id)
+        .await
+    }
+
+    async fn update_user_role(
+        &self,
+        user_id: Uuid,
+        role: AioPsRole,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        AioPsUserAdministrationService {
+            users: self.dependencies.users.as_ref(),
+            password_hasher: self.dependencies.password_hasher.as_ref(),
+            clock: self.dependencies.clock.as_ref(),
+        }
+        .update_role(user_id, role, actor_id, correlation_id)
+        .await
+    }
+
+    async fn set_user_active(
+        &self,
+        user_id: Uuid,
+        active: bool,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        AioPsUserAdministrationService {
+            users: self.dependencies.users.as_ref(),
+            password_hasher: self.dependencies.password_hasher.as_ref(),
+            clock: self.dependencies.clock.as_ref(),
+        }
+        .set_active(user_id, active, actor_id, correlation_id)
+        .await
+    }
+
+    async fn get_user_module_permissions(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Option<Vec<String>>, AuthError> {
+        AioPsUserAdministrationService {
+            users: self.dependencies.users.as_ref(),
+            password_hasher: self.dependencies.password_hasher.as_ref(),
+            clock: self.dependencies.clock.as_ref(),
+        }
+        .get_module_permissions(user_id)
+        .await
+    }
+
+    async fn update_user_permissions(
+        &self,
+        user_id: Uuid,
+        module_permissions: Option<Vec<String>>,
+        actor: &AuthenticatedUser,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        AioPsUserAdministrationService {
+            users: self.dependencies.users.as_ref(),
+            password_hasher: self.dependencies.password_hasher.as_ref(),
+            clock: self.dependencies.clock.as_ref(),
+        }
+        .update_permissions(user_id, module_permissions, actor, correlation_id)
+        .await
+    }
+
+    async fn list_role_permissions(&self) -> Result<Vec<RoleModulePermissions>, AuthError> {
+        AioPsUserAdministrationService {
+            users: self.dependencies.users.as_ref(),
+            password_hasher: self.dependencies.password_hasher.as_ref(),
+            clock: self.dependencies.clock.as_ref(),
+        }
+        .list_role_permissions()
+        .await
+    }
+
+    async fn update_role_permissions(
+        &self,
+        role: AioPsRole,
+        module_permissions: Option<Vec<String>>,
+        actor: &AuthenticatedUser,
+        correlation_id: Uuid,
+    ) -> Result<RoleModulePermissions, AuthError> {
+        AioPsUserAdministrationService {
+            users: self.dependencies.users.as_ref(),
+            password_hasher: self.dependencies.password_hasher.as_ref(),
+            clock: self.dependencies.clock.as_ref(),
+        }
+        .update_role_permissions(role, module_permissions, actor, correlation_id)
         .await
     }
 
@@ -342,6 +500,7 @@ impl AccessTokenVerifier for Hs256TokenVerifier {
         }
         let role = match claims.role.as_str() {
             "ADMIN" => AioPsRole::Admin,
+            "DESARROLLADOR" => AioPsRole::Desarrollador,
             "OPERADOR" => AioPsRole::Operador,
             _ => return Err(AuthError::InvalidCredentials),
         };
@@ -352,6 +511,7 @@ impl AccessTokenVerifier for Hs256TokenVerifier {
             id: claims.uid,
             username: claims.name,
             role,
+            module_permissions: None,
         })
     }
 }
@@ -398,13 +558,59 @@ pub fn auth_router(state: AuthHttpState) -> Router {
         )
         .route(
             "/users",
-            post(create_user)
-                .route_layer(middleware::from_fn_with_state(state.clone(), require_admin)),
+            get(list_users)
+                .route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    require_developer,
+                ))
+                .merge(
+                    post(create_user).route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        require_developer,
+                    )),
+                ),
         )
         .route(
             "/users/{user_id}",
-            delete(deactivate_user)
-                .route_layer(middleware::from_fn_with_state(state.clone(), require_admin)),
+            delete(deactivate_user).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_developer,
+            )),
+        )
+        .route(
+            "/users/{user_id}/role",
+            patch(update_user_role).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_developer,
+            )),
+        )
+        .route(
+            "/users/{user_id}/active",
+            patch(set_user_active).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_developer,
+            )),
+        )
+        .route(
+            "/users/{user_id}/permissions",
+            patch(update_user_permissions).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_developer,
+            )),
+        )
+        .route(
+            "/roles/permissions",
+            get(list_role_permissions).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_developer,
+            )),
+        )
+        .route(
+            "/roles/{role}/permissions",
+            patch(update_role_permissions).route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_developer,
+            )),
         )
         .with_state(state)
         .fallback(route_not_found)
@@ -432,6 +638,24 @@ struct CreateUserRequest {
     role: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateUserRoleRequest {
+    role: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetUserActiveRequest {
+    active: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateUserPermissionsRequest {
+    module_permissions: Option<Vec<String>>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BootstrapResponse {
@@ -456,6 +680,208 @@ struct AccessTokenResponse {
     user_id: Uuid,
     username: String,
     role: &'static str,
+    module_permissions: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ResolvedNetworkInfo {
+    public_ip: Option<String>,
+    isp: Option<String>,
+    location_label: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct IpWhoConnection {
+    isp: Option<String>,
+    org: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct IpWhoResponse {
+    success: Option<bool>,
+    ip: Option<String>,
+    city: Option<String>,
+    region: Option<String>,
+    country: Option<String>,
+    connection: Option<IpWhoConnection>,
+}
+
+fn trust_proxy_enabled() -> bool {
+    std::env::var("HEALOPS_TRUST_PROXY")
+        .ok()
+        .map(|v| {
+            let norm = v.trim().to_ascii_lowercase();
+            !matches!(norm.as_str(), "0" | "false" | "no" | "off")
+        })
+        .unwrap_or(true)
+}
+
+fn parse_forwarded_ip_token(raw: &str) -> Option<String> {
+    let mut token = raw.trim().trim_matches('"').trim();
+    if token.is_empty() || token.eq_ignore_ascii_case("unknown") {
+        return None;
+    }
+    if let Some(rest) = token.strip_prefix('[') {
+        if let Some((ipv6, _)) = rest.split_once(']') {
+            token = ipv6;
+        }
+    } else if token.matches(':').count() == 1
+        && let Some((ipv4, port)) = token.split_once(':')
+        && port.chars().all(|c| c.is_ascii_digit())
+    {
+        token = ipv4;
+    }
+    token.parse::<IpAddr>().ok().map(|ip| ip.to_string())
+}
+
+fn extract_client_ip(headers: &HeaderMap) -> Option<String> {
+    if !trust_proxy_enabled() {
+        return None;
+    }
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        for part in xff.split(',') {
+            if let Some(valid_ip) = parse_forwarded_ip_token(part) {
+                return Some(valid_ip);
+            }
+        }
+    }
+    if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
+        && let Some(valid_ip) = parse_forwarded_ip_token(real_ip)
+    {
+        return Some(valid_ip);
+    }
+    if let Some(forwarded) = headers.get(header::FORWARDED).and_then(|v| v.to_str().ok()) {
+        for entry in forwarded.split(',') {
+            for param in entry.split(';') {
+                if let Some(val) = param
+                    .trim()
+                    .strip_prefix("for=")
+                    .or_else(|| param.trim().strip_prefix("FOR="))
+                    && let Some(valid_ip) = parse_forwarded_ip_token(val)
+                {
+                    return Some(valid_ip);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn is_local_or_private_ip(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    match trimmed.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => {
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+        }
+        Ok(IpAddr::V6(v6)) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+        Err(_) => true,
+    }
+}
+
+async fn resolve_network_info(raw_ip: Option<&str>) -> ResolvedNetworkInfo {
+    const CACHE_TTL: Duration = Duration::from_secs(900);
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, ResolvedNetworkInfo)>>> =
+        OnceLock::new();
+
+    let raw_trimmed = raw_ip.map(str::trim).filter(|s| !s.is_empty());
+    let is_local = raw_trimmed.is_none_or(is_local_or_private_ip);
+    let cache_key = if is_local {
+        "__self__".to_owned()
+    } else {
+        raw_trimmed.unwrap_or("__self__").to_owned()
+    };
+
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some((ts, cached)) = guard.get(&cache_key)
+        && ts.elapsed() < CACHE_TTL
+    {
+        return cached.clone();
+    }
+
+    let url = if is_local {
+        "https://ipwho.is/?lang=es".to_owned()
+    } else {
+        format!("https://ipwho.is/{}?lang=es", cache_key)
+    };
+
+    let fallback = ResolvedNetworkInfo {
+        public_ip: raw_trimmed.map(str::to_owned),
+        isp: None,
+        location_label: None,
+    };
+
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return fallback,
+    };
+
+    let resolved = match client.get(&url).send().await {
+        Ok(resp) if resp.status().is_success() => match resp.json::<IpWhoResponse>().await {
+            Ok(data) if data.success != Some(false) => {
+                let public_ip = data
+                    .ip
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or_else(|| raw_trimmed.map(str::to_owned));
+                let isp = data
+                    .connection
+                    .as_ref()
+                    .and_then(|c| c.isp.as_deref().or(c.org.as_deref()))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.chars().take(80).collect::<String>());
+                let city = data
+                    .city
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let region = data
+                    .region
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let country = data
+                    .country
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let location_label = match (city.or(region), country) {
+                    (Some(place), Some(c)) if !place.eq_ignore_ascii_case(c) => {
+                        Some(format!("{place}, {c}"))
+                    }
+                    (Some(place), _) => Some(place.to_owned()),
+                    (None, Some(c)) => Some(c.to_owned()),
+                    (None, None) => None,
+                };
+                ResolvedNetworkInfo {
+                    public_ip,
+                    isp,
+                    location_label,
+                }
+            }
+            _ => fallback.clone(),
+        },
+        _ => fallback.clone(),
+    };
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(cache_key, (Instant::now(), resolved.clone()));
+    }
+    resolved
 }
 
 #[derive(Serialize)]
@@ -467,6 +893,10 @@ struct ActiveSessionResponse {
     expires_at: String,
     user_agent: Option<String>,
     client_ip: Option<String>,
+    public_ip: Option<String>,
+    isp: Option<String>,
+    location_label: Option<String>,
+    location_source: Option<&'static str>,
     current: bool,
 }
 
@@ -476,10 +906,12 @@ struct ActiveSessionListResponse {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct CurrentUserResponse {
     id: Uuid,
     username: String,
     role: &'static str,
+    module_permissions: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -487,9 +919,33 @@ struct CurrentUserResponse {
 struct ManagedUserResponse {
     id: Uuid,
     username: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_name: Option<String>,
     role: &'static str,
     active: bool,
     created_at: String,
+    module_permissions: Option<Vec<String>>,
+}
+
+#[derive(Serialize)]
+struct ManagedUserListResponse {
+    items: Vec<ManagedUserResponse>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RolePermissionsResponse {
+    role: &'static str,
+    module_permissions: Vec<String>,
+    user_count: u64,
+    is_customized: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    updated_at: Option<String>,
+}
+
+#[derive(Serialize)]
+struct RolePermissionsListResponse {
+    items: Vec<RolePermissionsResponse>,
 }
 
 #[derive(Serialize)]
@@ -613,12 +1069,11 @@ async fn login(
                 .get(header::USER_AGENT)
                 .and_then(|v| v.to_str().ok())
                 .map(|s| s.chars().take(500).collect::<String>());
-            let client_ip = headers
-                .get("x-forwarded-for")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.split(',').next())
-                .map(|s| s.trim().chars().take(64).collect::<String>())
-                .filter(|s| !s.is_empty())
+            let raw_ip = extract_client_ip(&headers);
+            let net_info = resolve_network_info(raw_ip.as_deref()).await;
+            let client_ip = net_info
+                .public_ip
+                .or(raw_ip)
                 .or_else(|| Some("127.0.0.1".to_owned()));
             let _ = state
                 .api
@@ -674,6 +1129,7 @@ async fn logout(State(state): State<AuthHttpState>, headers: HeaderMap) -> Respo
 }
 
 async fn current_user(
+    State(state): State<AuthHttpState>,
     headers: HeaderMap,
     axum::Extension(user): axum::Extension<AuthenticatedUser>,
 ) -> Response {
@@ -681,12 +1137,17 @@ async fn current_user(
         Ok(id) => id,
         Err(error) => return error.into_response(),
     };
+    let module_permissions = match state.api.get_user_module_permissions(user.id).await {
+        Ok(perms) => perms,
+        Err(error) => return ApiError::from_auth(error, id).into_response(),
+    };
     json_with_correlation(
         StatusCode::OK,
         CurrentUserResponse {
             id: user.id,
             username: user.username,
             role: role_name(user.role),
+            module_permissions,
         },
         id,
     )
@@ -708,18 +1169,25 @@ async fn list_sessions(
         .await
     {
         Ok(records) => {
-            let items = records
-                .into_iter()
-                .map(|rec| ActiveSessionResponse {
+            let mut items = Vec::with_capacity(records.len());
+            for rec in records {
+                let net_info = resolve_network_info(rec.client_ip.as_deref()).await;
+                let public_ip = net_info.public_ip.or_else(|| rec.client_ip.clone());
+                let location_source = net_info.location_label.as_ref().map(|_| "ip");
+                items.push(ActiveSessionResponse {
                     id: rec.family_id,
                     started_at: rec.started_at,
                     last_active_at: rec.last_active_at,
                     expires_at: rec.expires_at,
                     user_agent: rec.user_agent,
-                    client_ip: rec.client_ip,
+                    client_ip: public_ip.clone().or(rec.client_ip),
+                    public_ip,
+                    isp: net_info.isp,
+                    location_label: net_info.location_label,
+                    location_source,
                     current: rec.is_current,
-                })
-                .collect();
+                });
+            }
             json_with_correlation(StatusCode::OK, ActiveSessionListResponse { items }, id)
         }
         Err(error) => ApiError::from_auth(error, id).into_response(),
@@ -749,6 +1217,20 @@ async fn revoke_session(
             response
         }
         Ok(false) => ApiError::not_found(id).into_response(),
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
+}
+
+async fn list_users(State(state): State<AuthHttpState>, headers: HeaderMap) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    match state.api.list_users().await {
+        Ok(users) => {
+            let items = users.into_iter().map(ManagedUserResponse::from).collect();
+            json_with_correlation(StatusCode::OK, ManagedUserListResponse { items }, id)
+        }
         Err(error) => ApiError::from_auth(error, id).into_response(),
     }
 }
@@ -819,6 +1301,159 @@ async fn deactivate_user(
     }
 }
 
+async fn update_user_role(
+    State(state): State<AuthHttpState>,
+    headers: HeaderMap,
+    axum::Extension(actor): axum::Extension<AuthenticatedUser>,
+    user_id: Result<axum::extract::Path<Uuid>, axum::extract::rejection::PathRejection>,
+    request: Result<Json<UpdateUserRoleRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = validate_csrf(&headers, id) {
+        return error.into_response();
+    }
+    let axum::extract::Path(user_id) = match user_id {
+        Ok(user_id) => user_id,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    let Some(role) = parse_role(&request.role) else {
+        return ApiError::bad_request(id).into_response();
+    };
+    match state
+        .api
+        .update_user_role(user_id, role, actor.id, id)
+        .await
+    {
+        Ok(user) => json_with_correlation(StatusCode::OK, ManagedUserResponse::from(user), id),
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
+}
+
+async fn set_user_active(
+    State(state): State<AuthHttpState>,
+    headers: HeaderMap,
+    axum::Extension(actor): axum::Extension<AuthenticatedUser>,
+    user_id: Result<axum::extract::Path<Uuid>, axum::extract::rejection::PathRejection>,
+    request: Result<Json<SetUserActiveRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = validate_csrf(&headers, id) {
+        return error.into_response();
+    }
+    let axum::extract::Path(user_id) = match user_id {
+        Ok(user_id) => user_id,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    match state
+        .api
+        .set_user_active(user_id, request.active, actor.id, id)
+        .await
+    {
+        Ok(user) => json_with_correlation(StatusCode::OK, ManagedUserResponse::from(user), id),
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
+}
+
+async fn update_user_permissions(
+    State(state): State<AuthHttpState>,
+    headers: HeaderMap,
+    axum::Extension(actor): axum::Extension<AuthenticatedUser>,
+    user_id: Result<axum::extract::Path<Uuid>, axum::extract::rejection::PathRejection>,
+    request: Result<Json<UpdateUserPermissionsRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = validate_csrf(&headers, id) {
+        return error.into_response();
+    }
+    let axum::extract::Path(user_id) = match user_id {
+        Ok(user_id) => user_id,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    match state
+        .api
+        .update_user_permissions(user_id, request.module_permissions, &actor, id)
+        .await
+    {
+        Ok(user) => json_with_correlation(StatusCode::OK, ManagedUserResponse::from(user), id),
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
+}
+
+async fn list_role_permissions(State(state): State<AuthHttpState>, headers: HeaderMap) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    match state.api.list_role_permissions().await {
+        Ok(roles) => {
+            let items = roles
+                .into_iter()
+                .map(RolePermissionsResponse::from)
+                .collect();
+            json_with_correlation(StatusCode::OK, RolePermissionsListResponse { items }, id)
+        }
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
+}
+
+async fn update_role_permissions(
+    State(state): State<AuthHttpState>,
+    headers: HeaderMap,
+    axum::Extension(actor): axum::Extension<AuthenticatedUser>,
+    role: Result<axum::extract::Path<String>, axum::extract::rejection::PathRejection>,
+    request: Result<Json<UpdateUserPermissionsRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let id = match correlation_id(&headers) {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = validate_csrf(&headers, id) {
+        return error.into_response();
+    }
+    let axum::extract::Path(raw_role) = match role {
+        Ok(role) => role,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    let Some(role) = parse_role(&raw_role.to_ascii_uppercase()) else {
+        return ApiError::bad_request(id).into_response();
+    };
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(_) => return ApiError::bad_request(id).into_response(),
+    };
+    match state
+        .api
+        .update_role_permissions(role, request.module_permissions, &actor, id)
+        .await
+    {
+        Ok(updated) => {
+            json_with_correlation(StatusCode::OK, RolePermissionsResponse::from(updated), id)
+        }
+        Err(error) => ApiError::from_auth(error, id).into_response(),
+    }
+}
+
 pub async fn require_authenticated(
     State(state): State<AuthHttpState>,
     mut request: Request<Body>,
@@ -855,7 +1490,31 @@ pub async fn require_admin(
         .and_then(|value| value.strip_prefix("Bearer "));
     match token {
         Some(token) => match active_user(&state, token).await {
-            Ok(user) if user.role == AioPsRole::Admin => {
+            Ok(user) if user.role.is_admin_or_dev() => {
+                request.extensions_mut().insert(user);
+                next.run(request).await
+            }
+            Ok(_) => ApiError::forbidden(correlation_id).into_response(),
+            Err(error) => ApiError::from_auth_middleware(error, correlation_id).into_response(),
+        },
+        None => ApiError::authentication_required(correlation_id).into_response(),
+    }
+}
+
+pub async fn require_developer(
+    State(state): State<AuthHttpState>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let correlation_id = correlation_from_request(&request);
+    let token = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "));
+    match token {
+        Some(token) => match active_user(&state, token).await {
+            Ok(user) if user.role.is_developer() => {
                 request.extensions_mut().insert(user);
                 next.run(request).await
             }
@@ -912,6 +1571,7 @@ fn session_response(session: AuthSession, id: Uuid) -> Response {
         user_id: session.user.id,
         username: session.user.username,
         role: role_name(session.user.role),
+        module_permissions: session.user.module_permissions,
     };
     json_with_correlation_and_cookie(
         StatusCode::OK,
@@ -926,9 +1586,23 @@ impl From<ManagedAioPsUser> for ManagedUserResponse {
         Self {
             id: user.id,
             username: user.username,
+            display_name: user.display_name,
             role: role_name(user.role),
             active: user.active,
             created_at: chrono_rfc3339(user.created_at_unix_ms),
+            module_permissions: user.module_permissions,
+        }
+    }
+}
+
+impl From<RoleModulePermissions> for RolePermissionsResponse {
+    fn from(item: RoleModulePermissions) -> Self {
+        Self {
+            role: role_name(item.role),
+            module_permissions: item.module_permissions,
+            user_count: item.user_count,
+            is_customized: item.is_customized,
+            updated_at: item.updated_at_unix_ms.map(chrono_rfc3339),
         }
     }
 }
@@ -958,6 +1632,7 @@ fn chrono_rfc3339(unix_ms: u64) -> String {
 fn role_name(role: AioPsRole) -> &'static str {
     match role {
         AioPsRole::Admin => "ADMIN",
+        AioPsRole::Desarrollador => "DESARROLLADOR",
         AioPsRole::Operador => "OPERADOR",
     }
 }
@@ -965,6 +1640,7 @@ fn role_name(role: AioPsRole) -> &'static str {
 fn parse_role(value: &str) -> Option<AioPsRole> {
     match value {
         "ADMIN" => Some(AioPsRole::Admin),
+        "DESARROLLADOR" => Some(AioPsRole::Desarrollador),
         "OPERADOR" => Some(AioPsRole::Operador),
         _ => None,
     }
@@ -1150,6 +1826,41 @@ impl ApiError {
                 "LAST_ADMINISTRATOR_PROTECTED",
                 "Last administrator is protected",
                 "The last active administrator cannot be deactivated.",
+                correlation_id,
+            ),
+            AuthError::LastActiveDeveloper => Self::new(
+                StatusCode::CONFLICT,
+                "LAST_DEVELOPER_PROTECTED",
+                "Last developer is protected",
+                "The last active developer cannot be demoted or deactivated.",
+                correlation_id,
+            ),
+            AuthError::CannotDeactivateSelf => Self::new(
+                StatusCode::CONFLICT,
+                "CANNOT_DEACTIVATE_SELF",
+                "Cannot deactivate own account",
+                "You cannot deactivate your own active account.",
+                correlation_id,
+            ),
+            AuthError::CannotRemoveOwnManagement => Self::new(
+                StatusCode::CONFLICT,
+                "CANNOT_REMOVE_OWN_MANAGEMENT",
+                "Cannot remove own management permission",
+                "You cannot remove the management module from your own account.",
+                correlation_id,
+            ),
+            AuthError::CannotModifyDeveloperRole => Self::new(
+                StatusCode::CONFLICT,
+                "CANNOT_MODIFY_DEVELOPER_ROLE",
+                "Developer role is protected",
+                "The developer role always retains full platform access.",
+                correlation_id,
+            ),
+            AuthError::InvalidModulePermissions => Self::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_MODULE_PERMISSIONS",
+                "Invalid module permissions",
+                "One or more module keys are invalid.",
                 correlation_id,
             ),
             AuthError::InvalidPassword | AuthError::InvalidUsername => {

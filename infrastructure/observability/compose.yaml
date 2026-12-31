@@ -2,7 +2,7 @@ name: healops-observability
 
 services:
   prometheus:
-    image: prom/prometheus:v3.13.6
+    image: prom/prometheus:latest
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml

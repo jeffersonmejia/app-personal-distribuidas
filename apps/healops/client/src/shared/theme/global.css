@@ -132,7 +132,17 @@ input[type='checkbox']:focus-visible {
   box-shadow: 0 0 0 3px rgb(var(--app-accent-rgb, 0 122 255) / 24%);
 }
 
+button:focus,
+a:focus {
+  outline: none;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: none;
+}
+
 :focus-visible {
-  outline: 1.5px solid rgb(var(--app-accent-rgb, 0 122 255) / 42%);
+  outline: 1.5px solid rgb(var(--app-accent-rgb, 0 122 255) / 36%);
   outline-offset: 2px;
 }

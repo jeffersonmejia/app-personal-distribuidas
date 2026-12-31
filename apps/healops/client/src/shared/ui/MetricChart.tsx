@@ -1,20 +1,33 @@
 import { useId, useMemo, useState, type MouseEvent } from 'react'
-import type { MetricPoint } from '../api/contracts'
+import type { MetricPoint, MetricTimeRange } from '../api/contracts'
 
-type TimeWindowKey = '5m' | '15m' | '30m' | 'all'
-
-const TIME_WINDOWS: Array<{ key: TimeWindowKey; label: string; ms: number | null }> = [
-  { key: '5m', label: '5m', ms: 5 * 60_000 },
+const TIME_WINDOWS: Array<{ key: MetricTimeRange; label: string; ms: number }> = [
   { key: '15m', label: '15m', ms: 15 * 60_000 },
-  { key: '30m', label: '30m', ms: 30 * 60_000 },
-  { key: 'all', label: 'Todo', ms: null },
+  { key: '1h', label: '1h', ms: 60 * 60_000 },
+  { key: '24h', label: '24h', ms: 24 * 60 * 60_000 },
+  { key: '7d', label: '7d', ms: 7 * 24 * 60 * 60_000 },
+  { key: '30d', label: '30d', ms: 30 * 24 * 60 * 60_000 },
 ]
 
-function formatAxisTime(iso: string, showSeconds: boolean): string {
+function formatAxisTime(iso: string, range: MetricTimeRange, detailed = false): string {
   const date = new Date(iso)
-  return date.toLocaleTimeString([], showSeconds
-    ? { hour: '2-digit', minute: '2-digit', second: '2-digit' }
-    : { hour: '2-digit', minute: '2-digit' })
+  if (Number.isNaN(date.getTime())) return iso
+  if (detailed) {
+    if (range === '15m' || range === '1h') {
+      return date.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    }
+    return date.toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+  }
+  if (range === '15m' || range === '1h') {
+    return date.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })
+  }
+  if (range === '24h') {
+    const hh = String(date.getHours()).padStart(2, '0')
+    return `${hh}:00`
+  }
+  const dd = String(date.getDate()).padStart(2, '0')
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  return `${dd}/${mm}`
 }
 
 function formatAxisValue(value: number): string {
@@ -36,16 +49,32 @@ export function MetricChart({
   series,
   suffix = '',
   accentColor,
+  range,
+  onRangeChange,
+  hideRangeSelector = false,
 }: {
   title: string
   points: MetricPoint[]
   series?: MetricChartSeries[]
   suffix?: string
   accentColor?: string
+  range?: MetricTimeRange
+  onRangeChange?: (next: MetricTimeRange) => void
+  hideRangeSelector?: boolean
 }) {
   const gradientId = useId()
-  const [windowKey, setWindowKey] = useState<TimeWindowKey>('all')
+  const [internalRange, setInternalRange] = useState<MetricTimeRange>('1h')
+  const windowKey = range ?? internalRange
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
+
+  const handleSelectRange = (next: MetricTimeRange) => {
+    setHoverIndex(null)
+    if (onRangeChange) {
+      onRangeChange(next)
+    } else {
+      setInternalRange(next)
+    }
+  }
 
   const normalizedSeries: MetricChartSeries[] = useMemo(() => {
     if (series && series.length > 0) return series
@@ -53,16 +82,17 @@ export function MetricChart({
   }, [series, title, accentColor, points])
 
   const filteredSeries = useMemo(() => {
+    if (onRangeChange) return normalizedSeries
     const preset = TIME_WINDOWS.find((item) => item.key === windowKey)
     return normalizedSeries.map((s) => {
-      if (s.points.length === 0 || !preset || preset.ms === null) return s
+      if (s.points.length === 0 || !preset) return s
       const latestMs = new Date(s.points[s.points.length - 1].timestamp).getTime()
       if (!Number.isFinite(latestMs)) return s
       const cutoff = latestMs - preset.ms
       const subset = s.points.filter((p) => new Date(p.timestamp).getTime() >= cutoff)
       return { ...s, points: subset.length >= 2 ? subset : s.points.slice(-Math.min(s.points.length, 2)) }
     })
-  }, [normalizedSeries, windowKey])
+  }, [normalizedSeries, windowKey, onRangeChange])
 
   const filteredPoints = filteredSeries[0]?.points ?? []
   const isMulti = filteredSeries.length > 1
@@ -110,11 +140,6 @@ export function MetricChart({
   })
 
   const xTickCount = 5
-  const totalSpanMs = filteredPoints.length >= 2
-    ? Math.max(0, new Date(filteredPoints[filteredPoints.length - 1].timestamp).getTime() - new Date(filteredPoints[0].timestamp).getTime())
-    : 0
-  const showSeconds = totalSpanMs < 10 * 60_000
-
   const xTicks = filteredPoints.length >= 2
     ? Array.from({ length: xTickCount }).map((_, idx) => {
         const ratio = idx / (xTickCount - 1)
@@ -122,7 +147,7 @@ export function MetricChart({
         const x = padLeft + ratio * plotWidth
         return {
           x,
-          label: formatAxisTime(filteredPoints[pointIndex].timestamp, showSeconds),
+          label: formatAxisTime(filteredPoints[pointIndex].timestamp, windowKey, false),
           anchor: idx === 0 ? 'start' : idx === xTickCount - 1 ? 'end' : 'middle',
         }
       })
@@ -165,27 +190,28 @@ export function MetricChart({
           ) : activePoint ? (
             <span className="chart-hover-readout">
               <strong>{activePoint.point.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}{suffix}</strong>
-              {' '}({formatAxisTime(activePoint.point.timestamp, true)})
+              {' '}({formatAxisTime(activePoint.point.timestamp, windowKey, true)})
             </span>
           ) : (
             <span>{filteredPoints.length ? `${filteredPoints.length} muestras` : 'Sin muestras'}</span>
           )}
         </div>
-        <div className="chart-window-group" role="group" aria-label={`Rango de tiempo para ${title}`}>
-          {TIME_WINDOWS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`chart-window-btn${windowKey === item.key ? ' is-active' : ''}`}
-              onClick={() => {
-                setWindowKey(item.key)
-                setHoverIndex(null)
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        {!hideRangeSelector && (
+          <div className="chart-window-group" role="tablist" aria-label={`Rango de tiempo para ${title}`}>
+            {TIME_WINDOWS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={windowKey === item.key}
+                className={`chart-window-btn${windowKey === item.key ? ' is-active' : ''}`}
+                onClick={() => handleSelectRange(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {filteredPoints.length === 0 ? (

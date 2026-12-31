@@ -387,6 +387,10 @@ pub fn run(
         let mut database_services = vec!["up", "-d", "--wait", "aiops-postgres"];
         if matches!(scenario, Scenario::Signals) {
             db_env.push(("LAB_POSTGRES_PORT".into(), "55442".into()));
+            db_env.push((
+                "LAB_POSTGRES_VOLUME".into(),
+                format!("{run_id}_laboratory_pgdata"),
+            ));
             database_services.push("microservices-postgres");
         }
         compose(root, &run_id, &db_env, &database_services)?;

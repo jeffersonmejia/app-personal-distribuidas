@@ -3,17 +3,37 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
 
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ session: null, signOut: vi.fn() }) }))
-vi.mock('../../shared/theme/initializeTheme', () => ({
-  applyColorScheme: (scheme: 'light' | 'dark') => { document.documentElement.dataset.colorScheme = scheme },
-  toggleColorSchemeWithCircle: (scheme: 'light' | 'dark') => {
-    document.documentElement.dataset.colorScheme = scheme
-    localStorage.setItem('aiops.color-scheme', scheme)
-  },
+const authState = vi.hoisted(() => ({
+  session: null as { accessToken: string; username: string; role: 'ADMIN' | 'OPERADOR'; userId: string } | null,
+  signOut: vi.fn(),
 }))
+
+vi.mock('../auth/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/AuthContext')>()
+  return { ...actual, useAuth: () => authState }
+})
+vi.mock('../../shared/api/client', () => ({
+  getOverview: vi.fn().mockResolvedValue(null),
+  getIncidents: vi.fn().mockResolvedValue({ items: [] }),
+  getApplication: vi.fn().mockResolvedValue(null),
+  getUserProfile: vi.fn().mockResolvedValue(null),
+  request: vi.fn().mockResolvedValue({ decisions: [] }),
+}))
+vi.mock('../../shared/theme/initializeTheme', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/theme/initializeTheme')>()
+  return {
+    ...actual,
+    applyColorScheme: (scheme: 'light' | 'dark') => { document.documentElement.dataset.colorScheme = scheme },
+    toggleColorSchemeWithCircle: (scheme: 'light' | 'dark') => {
+      document.documentElement.dataset.colorScheme = scheme
+      localStorage.setItem('aiops.color-scheme', scheme)
+    },
+  }
+})
 
 afterEach(() => {
   cleanup()
+  authState.session = null
   localStorage.removeItem('aiops.color-scheme')
   document.documentElement.dataset.colorScheme = 'light'
 })
@@ -43,11 +63,13 @@ describe('application shell accessibility', () => {
   })
 
   it('switches themes through the pressed-state control and persists only the visual preference', async () => {
+    authState.session = { accessToken: 'tok', username: 'admin', role: 'ADMIN', userId: 'u-1' }
     document.documentElement.dataset.colorScheme = 'light'
     render(<MemoryRouter initialEntries={['/']}>
       <Routes><Route element={<AppShell />}><Route index element={<h2>Inicio</h2>} /></Route></Routes>
     </MemoryRouter>)
 
+    fireEvent.click(screen.getByRole('button', { name: /Centro de Control/ }))
     const themeToggle = screen.getByRole('button', { name: 'Tema oscuro' })
     expect(themeToggle.getAttribute('aria-pressed')).toBe('false')
     fireEvent.click(themeToggle)

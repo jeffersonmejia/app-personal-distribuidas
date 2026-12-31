@@ -27,6 +27,7 @@ export type SfIconName =
   | 'checkmark'
   | 'healopsMark'
   | 'play'
+  | 'pause'
   | 'refresh'
   | 'power'
   | 'chevronLeft'
@@ -36,6 +37,14 @@ export type SfIconName =
   | 'camera'
   | 'pin'
   | 'trash'
+  | 'search'
+  | 'accessibility'
+  | 'ellipsis'
+  | 'bubble'
+  | 'cloudSlash'
+  | 'docText'
+  | 'map'
+  | 'flask'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -322,6 +331,83 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
       return (
         <svg {...shared} fill="currentColor">
           <path d="M9.5 3.5a1.5 1.5 0 0 0-1.42 1.03L7.75 5.5H4.5a.9.9 0 0 0 0 1.8h.78l.95 11.9A2.5 2.5 0 0 0 8.72 21.5h6.56a2.5 2.5 0 0 0 2.49-2.3l.95-11.9h.78a.9.9 0 1 0 0-1.8h-3.25l-.33-.97A1.5 1.5 0 0 0 14.5 3.5h-5Zm.7 5.75a.8.8 0 0 1 .8.75l.25 7a.8.8 0 1 1-1.6.06l-.25-7a.8.8 0 0 1 .8-.81Zm3.6 0a.8.8 0 0 1 .8.81l-.25 7a.8.8 0 1 1-1.6-.06l.25-7a.8.8 0 0 1 .8-.75Z" />
+        </svg>
+      )
+    // SF Symbol: pause.fill
+    case 'pause':
+      return (
+        <svg {...shared} fill="currentColor">
+          <rect x="6" y="4.5" width="4.4" height="15" rx="1.6" />
+          <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.6" />
+        </svg>
+      )
+    // SF Symbol: magnifyingglass
+    case 'search':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="10.75" cy="10.75" r="6.25" />
+          <path d="m19.5 19.5-4.1-4.1" />
+        </svg>
+      )
+    // SF Symbol: accessibility
+    case 'accessibility':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="9.25" />
+          <circle cx="12" cy="7.5" r="1.15" fill="currentColor" stroke="none" />
+          <path d="M7.5 10.6c1.5.5 3 .75 4.5.75s3-.25 4.5-.75" />
+          <path d="M12 11.4v3.1m0 0-2.1 3.7m2.1-3.7 2.1 3.7" />
+        </svg>
+      )
+    // SF Symbol: ellipsis
+    case 'ellipsis':
+      return (
+        <svg {...shared} fill="currentColor">
+          <circle cx="5.5" cy="12" r="1.85" />
+          <circle cx="12" cy="12" r="1.85" />
+          <circle cx="18.5" cy="12" r="1.85" />
+        </svg>
+      )
+    // SF Symbol: bubble.left.fill
+    case 'bubble':
+      return (
+        <svg {...shared}>
+          <path d="M12 4.25c-4.97 0-9 3.28-9 7.33 0 1.88.87 3.6 2.3 4.91-.15 1.1-.68 2.13-1.48 2.88a.55.55 0 0 0 .44.94c1.66-.17 3.16-.79 4.35-1.63 1.07.33 2.21.51 3.39.51 4.97 0 9-3.28 9-7.33S16.97 4.25 12 4.25Z" />
+        </svg>
+      )
+    // SF Symbol: icloud.slash
+    case 'cloudSlash':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 3l18 18" />
+          <path d="M9.6 6.2A5.5 5.5 0 0 1 17.5 11h.5a3.75 3.75 0 0 1 2.9 6.13" />
+          <path d="M16.5 18.5H6.8a4.3 4.3 0 0 1-.83-8.52" />
+        </svg>
+      )
+    // SF Symbol: doc.text.fill
+    case 'docText':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M7 3.75h6.75L18.5 8.5v11.75a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V5.25A1.5 1.5 0 0 1 7 3.75Z" />
+          <path d="M13.5 3.75V8.5h5" />
+          <path d="M8.75 12.25h6.5M8.75 15.75h6.5" />
+        </svg>
+      )
+    // SF Symbol: map
+    case 'map':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 6.2 9 4l6 2.2 5.5-2.2v13.8L15 20l-6-2.2-5.5 2.2V6.2Z" />
+          <path d="M9 4v13.8M15 6.2V20" />
+        </svg>
+      )
+    // SF Symbol: flask
+    case 'flask':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9.25 3.75h5.5" />
+          <path d="M10.25 3.75v5.1L5.7 16.9a2.1 2.1 0 0 0 1.82 3.15h8.96a2.1 2.1 0 0 0 1.82-3.15l-4.55-8.05v-5.1" />
+          <path d="M7.8 14.75h8.4" />
         </svg>
       )
   }

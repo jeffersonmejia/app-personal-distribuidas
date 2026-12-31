@@ -9,7 +9,8 @@ use crate::features::auth::{
     domain::{
         ACCESS_TOKEN_LIFETIME, AioPsRole, AuthError, AuthSession, AuthenticatedUser,
         BootstrappedAdministrator, ManagedAioPsUser, NewAdministrator, REFRESH_TOKEN_LIFETIME,
-        RefreshRotation, normalize_username, validate_password,
+        RefreshRotation, RoleModulePermissions, normalize_username,
+        validate_and_normalize_module_permissions, validate_password,
     },
 };
 
@@ -160,6 +161,10 @@ pub struct AioPsUserAdministrationService<'a> {
 }
 
 impl AioPsUserAdministrationService<'_> {
+    pub async fn list(&self) -> Result<Vec<ManagedAioPsUser>, AuthError> {
+        self.users.list_users().await
+    }
+
     pub async fn create(
         &self,
         username: &str,
@@ -194,6 +199,119 @@ impl AioPsUserAdministrationService<'_> {
         // The adapter performs the mutation lock + last-ADMIN check in one transaction.
         self.users
             .deactivate_user(user_id, actor_id, correlation_id, self.clock.now_unix_ms()?)
+            .await
+    }
+
+    pub async fn update_role(
+        &self,
+        user_id: Uuid,
+        role: AioPsRole,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        self.users
+            .update_user_role(
+                user_id,
+                role,
+                actor_id,
+                correlation_id,
+                self.clock.now_unix_ms()?,
+            )
+            .await
+    }
+
+    pub async fn set_active(
+        &self,
+        user_id: Uuid,
+        active: bool,
+        actor_id: Uuid,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        if !active && user_id == actor_id {
+            return Err(AuthError::CannotDeactivateSelf);
+        }
+        self.users
+            .set_user_active(
+                user_id,
+                active,
+                actor_id,
+                correlation_id,
+                self.clock.now_unix_ms()?,
+            )
+            .await
+    }
+
+    pub async fn get_module_permissions(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Option<Vec<String>>, AuthError> {
+        self.users.get_user_module_permissions(user_id).await
+    }
+
+    pub async fn update_permissions(
+        &self,
+        user_id: Uuid,
+        module_permissions: Option<Vec<String>>,
+        actor: &AuthenticatedUser,
+        correlation_id: Uuid,
+    ) -> Result<ManagedAioPsUser, AuthError> {
+        let normalized = validate_and_normalize_module_permissions(module_permissions)?;
+        if user_id == actor.id
+            && let Some(ref modules) = normalized
+            && !modules.iter().any(|m| m == "management")
+        {
+            return Err(AuthError::CannotRemoveOwnManagement);
+        }
+        self.users
+            .update_user_permissions(
+                user_id,
+                normalized,
+                actor.id,
+                &actor.username,
+                actor.role,
+                correlation_id,
+                self.clock.now_unix_ms()?,
+            )
+            .await
+    }
+
+    pub async fn list_role_permissions(&self) -> Result<Vec<RoleModulePermissions>, AuthError> {
+        self.users.list_role_permissions().await
+    }
+
+    pub async fn update_role_permissions(
+        &self,
+        role: AioPsRole,
+        module_permissions: Option<Vec<String>>,
+        actor: &AuthenticatedUser,
+        correlation_id: Uuid,
+    ) -> Result<RoleModulePermissions, AuthError> {
+        let is_reset = module_permissions.is_none();
+        let mut resolved = match validate_and_normalize_module_permissions(module_permissions)? {
+            Some(modules) => modules,
+            None => role.default_module_permissions(),
+        };
+        if role.is_developer() && resolved != AioPsRole::Desarrollador.default_module_permissions()
+        {
+            return Err(AuthError::CannotModifyDeveloperRole);
+        }
+        if !role.is_developer() {
+            resolved.retain(|key| key != "model");
+        }
+        if role == AioPsRole::Operador {
+            resolved.retain(|key| key != "management");
+        }
+        self.users
+            .update_role_permissions(
+                role,
+                resolved,
+                is_reset,
+                actor.id,
+                &actor.username,
+                actor.role,
+                correlation_id,
+                self.clock.now_unix_ms()?,
+            )
             .await
     }
 }

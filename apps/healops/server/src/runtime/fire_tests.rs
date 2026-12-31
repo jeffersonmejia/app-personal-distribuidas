@@ -17,7 +17,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
+use crate::features::auth::domain::AuthenticatedUser;
 
 pub fn protected_router() -> Router {
     Router::new().route("/api/v1/rules/fire-test", post(run_fire_test))
@@ -33,7 +33,28 @@ struct FireTestRequest {
     #[serde(default = "default_duration")]
     duration_seconds: u32,
     #[serde(default)]
+    ramp_up_seconds: Option<u32>,
+    #[serde(default)]
+    think_time_ms: Option<u64>,
+    #[serde(default)]
+    target_rps: Option<f64>,
+    #[serde(default)]
+    max_p95_ms: Option<f64>,
+    #[serde(default)]
+    max_error_rate_pct: Option<f64>,
+    #[serde(default)]
     confirm_non_production: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FireThresholdResult {
+    metric: &'static str,
+    label: &'static str,
+    measured: f64,
+    threshold: f64,
+    unit: &'static str,
+    passed: bool,
 }
 
 fn default_vus() -> u32 {
@@ -92,6 +113,11 @@ struct FireTestResponse {
     summary: String,
     timeline: Vec<FireTimelinePoint>,
     service_resources: Option<ServiceResourceSnapshot>,
+    ramp_up_seconds: u32,
+    think_time_ms: u64,
+    target_rps: Option<f64>,
+    thresholds_passed: bool,
+    threshold_results: Vec<FireThresholdResult>,
 }
 
 #[derive(Serialize)]
@@ -315,7 +341,7 @@ async fn run_fire_test(
     Extension(user): Extension<AuthenticatedUser>,
     Json(req): Json<FireTestRequest>,
 ) -> Response {
-    if user.role != AioPsRole::Admin {
+    if !user.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(FireTestError {
@@ -389,6 +415,18 @@ async fn run_fire_test(
                 summary,
                 timeline: Vec::new(),
                 service_resources: None,
+                ramp_up_seconds: 0,
+                think_time_ms: 0,
+                target_rps: None,
+                thresholds_passed: false,
+                threshold_results: vec![FireThresholdResult {
+                    metric: "availability",
+                    label: "Disponibilidad del servicio",
+                    measured: 0.0,
+                    threshold: 100.0,
+                    unit: "%",
+                    passed: false,
+                }],
             }),
         )
             .into_response();
@@ -396,7 +434,23 @@ async fn run_fire_test(
 
     let requested_vus = req.virtual_users.clamp(1, 1_000_000);
     let worker_concurrency = requested_vus.min(512);
-    let duration_secs = req.duration_seconds.clamp(3, 25);
+    let duration_secs = req.duration_seconds.clamp(3, 60);
+    let ramp_up_secs = req
+        .ramp_up_seconds
+        .unwrap_or(0)
+        .min(duration_secs.saturating_sub(1));
+    let target_rps = req
+        .target_rps
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v.clamp(1.0, 50_000.0));
+    let max_p95_threshold = req
+        .max_p95_ms
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(500.0);
+    let max_error_rate_threshold = req
+        .max_error_rate_pct
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(1.0);
 
     let effective_url = if test_type == "chaos_http_5xx" {
         // Hit a non-existent or protected API endpoint under high concurrency to trigger real error traffic.
@@ -424,7 +478,7 @@ async fn run_fire_test(
 
     let started = Instant::now();
     let deadline = started + Duration::from_secs(u64::from(duration_secs));
-    let think_ms = if requested_vus > 500 {
+    let default_think_ms = if requested_vus > 500 {
         0_u64
     } else {
         match test_type.as_str() {
@@ -434,9 +488,17 @@ async fn run_fire_test(
             _ => 5_u64,
         }
     };
+    let think_ms = req
+        .think_time_ms
+        .map(|v| v.min(5_000))
+        .unwrap_or(default_think_ms);
+    let per_worker_min_interval_ms: Option<u64> = target_rps.map(|rps| {
+        let interval = (1000.0 * f64::from(worker_concurrency) / rps).round() as u64;
+        interval.max(1)
+    });
 
     let mut handles = Vec::with_capacity(worker_concurrency as usize);
-    for _ in 0..worker_concurrency {
+    for worker_idx in 0..worker_concurrency {
         let client = client.clone();
         let url = effective_url.to_owned();
         let total = total.clone();
@@ -445,12 +507,22 @@ async fn run_fire_test(
         let err_5xx = err_5xx.clone();
         let net_err = net_err.clone();
         let latencies = latencies.clone();
+        let ramp_delay_ms = if ramp_up_secs > 0 && worker_concurrency > 1 {
+            (u64::from(ramp_up_secs) * 1000 * u64::from(worker_idx))
+                / u64::from(worker_concurrency - 1)
+        } else {
+            0
+        };
         handles.push(tokio::spawn(async move {
+            if ramp_delay_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(ramp_delay_ms)).await;
+            }
             let mut local_samples = Vec::with_capacity(128);
             while Instant::now() < deadline {
                 let req_start = Instant::now();
                 let res = client.get(&url).send().await;
-                let elapsed_ms = req_start.elapsed().as_secs_f64() * 1000.0;
+                let elapsed = req_start.elapsed();
+                let elapsed_ms = elapsed.as_secs_f64() * 1000.0;
                 let bucket_sec = started.elapsed().as_secs() as u32 + 1;
                 total.fetch_add(1, Ordering::Relaxed);
                 let is_err = match res {
@@ -475,8 +547,12 @@ async fn run_fire_test(
                     }
                 };
                 local_samples.push((bucket_sec, elapsed_ms, is_err));
-                if think_ms > 0 {
-                    tokio::time::sleep(Duration::from_millis(think_ms)).await;
+                let paced_sleep_ms = per_worker_min_interval_ms
+                    .map(|min_ms| min_ms.saturating_sub(elapsed.as_millis() as u64))
+                    .unwrap_or(0);
+                let sleep_ms = paced_sleep_ms.max(think_ms);
+                if sleep_ms > 0 && Instant::now() < deadline {
+                    tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
                 }
             }
             let mut guard = latencies.lock().await;
@@ -564,8 +640,38 @@ async fn run_fire_test(
         "HealOps Chaos Engine".to_owned()
     };
 
+    let total_errors = errors_4xx + errors_5xx + network_errors;
+    let error_rate_pct = if total_reqs > 0 {
+        (total_errors as f64 / total_reqs as f64) * 100.0
+    } else {
+        0.0
+    };
+    let p95_rounded = (p95_latency_ms * 10.0).round() / 10.0;
+    let error_rate_rounded = (error_rate_pct * 100.0).round() / 100.0;
+    let p95_passed = p95_rounded <= max_p95_threshold;
+    let err_passed = error_rate_rounded <= max_error_rate_threshold;
+    let thresholds_passed = p95_passed && err_passed;
+    let threshold_results = vec![
+        FireThresholdResult {
+            metric: "p95_latency_ms",
+            label: "Latencia p95 máxima",
+            measured: p95_rounded,
+            threshold: max_p95_threshold,
+            unit: "ms",
+            passed: p95_passed,
+        },
+        FireThresholdResult {
+            metric: "error_rate_pct",
+            label: "Errores HTTP máximos",
+            measured: error_rate_rounded,
+            threshold: max_error_rate_threshold,
+            unit: "%",
+            passed: err_passed,
+        },
+    ];
+
     let summary = format!(
-        "Prueba ejecutada sobre {} durante {:.1} s con {} usuarios virtuales: {} solicitudes ({:.1} req/s), latencia p95 {:.1} ms, {} exitosas y {} fallos.",
+        "Prueba ejecutada sobre {} durante {:.1} s con {} usuarios virtuales: {} solicitudes ({:.1} req/s), latencia p95 {:.1} ms, {} exitosas y {} fallos. Umbrales: {}.",
         req.service_id,
         elapsed_secs,
         requested_vus,
@@ -573,7 +679,12 @@ async fn run_fire_test(
         rps,
         p95_latency_ms,
         success_2xx,
-        errors_4xx + errors_5xx + network_errors
+        total_errors,
+        if thresholds_passed {
+            "aprobados"
+        } else {
+            "superados"
+        }
     );
 
     (
@@ -594,11 +705,16 @@ async fn run_fire_test(
             network_errors,
             requests_per_second: (rps * 10.0).round() / 10.0,
             avg_latency_ms: (avg_latency_ms * 10.0).round() / 10.0,
-            p95_latency_ms: (p95_latency_ms * 10.0).round() / 10.0,
+            p95_latency_ms: p95_rounded,
             max_latency_ms: (max_latency_ms * 10.0).round() / 10.0,
             summary,
             timeline,
             service_resources,
+            ramp_up_seconds: ramp_up_secs,
+            think_time_ms: think_ms,
+            target_rps,
+            thresholds_passed,
+            threshold_results,
         }),
     )
         .into_response()

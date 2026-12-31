@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { executeServiceAction, getApplication, getDatabaseMetrics, getOverview, getServicesHistory, getServicesRuntimeInfo, getTopology, loadCsrfToken, probeService, updateApplication } from '../../shared/api/client'
-import type { DatabaseMetricsItem, MetricPoint, RuleThresholds, ServiceHistoryItem, ServiceLifecycleAction, ServiceNode, ServiceRuntimeInfo, SupervisedApplicationDetail } from '../../shared/api/contracts'
+import { executeServiceAction, getApplication, getDatabaseMetrics, getObservabilityHistory, getOverview, getServicesHistory, getServicesRuntimeInfo, getTopology, loadCsrfToken, probeService, updateApplication } from '../../shared/api/client'
+import type { DatabaseMetricsItem, MetricPoint, MetricTimeRange, ObservabilityHistoryResponse, RuleThresholds, ServiceHistoryItem, ServiceLifecycleAction, ServiceNode, ServiceRuntimeInfo, SupervisedApplicationDetail } from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { MetricChart } from '../../shared/ui/MetricChart'
-import { EmptyState, ResourceMessage } from '../../shared/ui/ResourceMessage'
+import { ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { OverviewSectionSkeleton, OverviewSkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
 
 type HealthTone = 'accent' | 'blue' | 'red' | 'indigo' | 'cyan' | 'purple' | 'orange' | 'green' | 'teal' | 'pink' | 'gray'
@@ -583,7 +583,7 @@ function ErrorMiniBars({
   )
 }
 
-function ServiceTechGlyph({ name }: { name: string }) {
+function ServiceTechGlyph({ name, inheritColor = false }: { name: string; inheritColor?: boolean }) {
   const lower = name.toLowerCase()
   const baseProps = {
     width: 14,
@@ -618,7 +618,7 @@ function ServiceTechGlyph({ name }: { name: string }) {
   }
   if (lower.includes('postgres')) {
     return (
-      <svg {...baseProps} style={{ color: '#4169E1' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <svg {...baseProps} style={inheritColor ? undefined : { color: '#4169E1' }} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
         <path d="M4.5 5.5v13c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-13" />
         <path d="M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3" />
@@ -731,10 +731,11 @@ function ComparePicker({
 }
 
 const SECTION_SKELETON_MS = 220
+const OVERVIEW_TIME_RANGES: readonly MetricTimeRange[] = ['15m', '1h', '24h', '7d', '30d']
 
 export function OverviewPage() {
   const { session, csrfToken } = useAuth()
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
   const { activeApp, refreshMs } = useActiveApplication()
   const { lastEvent } = useLiveEvents()
   const [scope, setScope] = useState<OverviewScope>('app')
@@ -743,6 +744,8 @@ export function OverviewPage() {
   const [compareServiceIds, setCompareServiceIds] = useState<string[]>([])
   const [compareDbIds, setCompareDbIds] = useState<string[]>([])
   const [dbItems, setDbItems] = useState<DatabaseMetricsItem[]>([])
+  const [chartRange, setChartRange] = useState<MetricTimeRange>('1h')
+  const [appHistory, setAppHistory] = useState<ObservabilityHistoryResponse | null>(null)
   const [serviceHistoryMap, setServiceHistoryMap] = useState<Record<string, ServiceHistoryItem>>({})
   const [activeDbRing, setActiveDbRing] = useState<'active' | 'idle'>('active')
   const [dbActiveThresholdPct, setDbActiveThresholdPct] = useState<number>(() => readStoredThreshold('healops.threshold.dbActivePct', 50, 95, 80))
@@ -874,14 +877,16 @@ export function OverviewPage() {
   }
 
   const load = useCallback(async () => {
-    const [data, topo, dbs, svcHist] = await Promise.all([
+    const [data, topo, dbs, appHist, svcHist] = await Promise.all([
       getOverview(session!.accessToken),
       getTopology(session!.accessToken).catch(() => null),
       getDatabaseMetrics(session!.accessToken).catch(() => null),
-      getServicesHistory(session!.accessToken).catch(() => null),
+      getObservabilityHistory(session!.accessToken, chartRange).catch(() => null),
+      getServicesHistory(session!.accessToken, chartRange).catch(() => null),
     ])
     if (topo) setServiceNodes(topo.nodes)
     if (dbs) setDbItems(dbs.items)
+    if (appHist) setAppHistory(appHist)
     if (svcHist) {
       const next: Record<string, ServiceHistoryItem> = {}
       for (const item of svcHist.items) next[item.serviceId] = item
@@ -889,7 +894,7 @@ export function OverviewPage() {
     }
     window.dispatchEvent(new CustomEvent('healops:status-updated', { detail: data.collectionStatus }))
     return data
-  }, [session])
+  }, [session, chartRange])
   const resource = useResource(load, lastEvent, refreshMs)
 
   const runServiceLifecycle = useCallback(async (service: ServiceNode, action: ServiceLifecycleAction) => {
@@ -984,13 +989,8 @@ export function OverviewPage() {
   }
 
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>Inicio</h2>
-          <p>Resumen de salud y telemetría de tus servicios.</p>
-        </div>
-      </div>
+    <div className="page-stack page-top-rhythm">
+      <h2 className="sr-only">Inicio</h2>
 
       {initialSkeleton ? (
         <OverviewSkeleton />
@@ -1151,155 +1151,171 @@ export function OverviewPage() {
                     )}
                   </div>
 
-                  {isDatabaseScope && activeDb && (() => {
-                    const dbNode = serviceNodes.find(
-                      (n) => n.kind === 'DATABASE'
-                        && !INTERNAL_CONTROL_PLANE_IDS.has(n.id)
-                        && n.id.toLowerCase().includes(activeDb.schema.toLowerCase()),
-                    ) ?? serviceNodes.find(
-                      (n) => n.kind === 'DATABASE' && !INTERNAL_CONTROL_PLANE_IDS.has(n.id),
-                    ) ?? null
-                    const isDbRunning = dbNode ? dbNode.state !== 'DOWN' : (activeDb.connectionsMax !== null)
-                    return (
-                      <div className="overview-service-extras">
-                        <div className="overview-tech-pills" aria-label="Información de base de datos">
-                          <span className="overview-tech-pill">
-                            <ServiceTechGlyph name={activeDb.engine} />
-                            <span>{activeDb.engine}</span>
-                          </span>
-                          <span className="overview-tech-pill">
-                            <SfIcon name="bolt" size={12} />
-                            <span>:{activeDb.port}</span>
-                          </span>
-                          <button
-                            type="button"
-                            className="overview-tech-pill is-clickable"
-                            title={`Ver servicio ${activeDb.schema} en Servicios`}
-                            onClick={() => {
-                              setSelectedServiceId(activeDb.serviceId)
-                              selectScope('service')
-                            }}
-                          >
-                            <SfIcon name="server" size={12} />
-                            <span>{activeDb.schema}</span>
-                          </button>
-                        </div>
-
-                        {isAdmin && dbNode && (
-                          <div className="overview-service-controls" aria-label={`Controles de ${activeDb.name}`}>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={isDbRunning}
-                              aria-label={isDbRunning ? `Apagar ${activeDb.name}` : `Encender ${activeDb.name}`}
-                              title={isDbRunning ? `Apagar ${activeDb.name}` : `Encender ${activeDb.name}`}
-                              disabled={serviceBusy}
-                              className={`overview-power-switch${isDbRunning ? ' is-on' : ''}`}
-                              onClick={() => void runServiceLifecycle(dbNode, isDbRunning ? 'STOP' : 'START')}
-                            >
-                              <span className="overview-power-thumb" aria-hidden="true">
-                                <SfIcon name="power" size={11} />
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              className="overview-ctrl-icon-btn"
-                              aria-label={`Reiniciar ${activeDb.name}`}
-                              title={`Reiniciar ${activeDb.name}`}
-                              disabled={serviceBusy}
-                              onClick={() => void runServiceLifecycle(dbNode, 'RESTART')}
-                            >
-                              <SfIcon name="refresh" size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className="overview-ctrl-icon-btn"
-                              aria-label={`Probar salud de ${activeDb.name}`}
-                              title={`Probar salud de ${activeDb.name}`}
-                              disabled={serviceBusy}
-                              onClick={() => void runServiceProbe(dbNode)}
-                            >
-                              <SfIcon name="waveform" size={14} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })()}
-
-                  {isServiceScope && activeService && (() => {
-                    const runtime = runtimeMap[activeService.id]
-                    const isRunning = activeService.state !== 'DOWN'
-                    return (
-                      <div className="overview-service-extras">
-                        {runtime && (
-                          <div className="overview-tech-pills" aria-label="Tecnologías del servicio">
-                            <span className="overview-tech-pill" title={`Runtime: ${runtime.runtime}`}>
-                              <ServiceTechGlyph name={runtime.runtime} />
-                              <span>{runtime.runtime}</span>
+                  <div className="overview-service-extras">
+                    {isDatabaseScope && activeDb && (() => {
+                      const dbNode = serviceNodes.find(
+                        (n) => n.kind === 'DATABASE'
+                          && !INTERNAL_CONTROL_PLANE_IDS.has(n.id)
+                          && n.id.toLowerCase().includes(activeDb.schema.toLowerCase()),
+                      ) ?? serviceNodes.find(
+                        (n) => n.kind === 'DATABASE' && !INTERNAL_CONTROL_PLANE_IDS.has(n.id),
+                      ) ?? null
+                      const isDbRunning = dbNode ? dbNode.state !== 'DOWN' : (activeDb.connectionsMax !== null)
+                      return (
+                        <>
+                          <div className="overview-tech-pills" aria-label="Información de base de datos">
+                            <span className="overview-tech-pill">
+                              <ServiceTechGlyph name={activeDb.engine} />
+                              <span>{activeDb.engine}</span>
                             </span>
-                            <span className="overview-tech-pill" title={`Framework: ${runtime.framework}`}>
-                              <ServiceTechGlyph name={runtime.framework} />
-                              <span>{runtime.framework}</span>
+                            <span className="overview-tech-pill">
+                              <SfIcon name="bolt" size={12} />
+                              <span>:{activeDb.port}</span>
                             </span>
-                            {runtime.port !== null && (
-                              <span className="overview-tech-pill" title={`Puerto ${runtime.port}`}>
-                                <SfIcon name="bolt" size={12} />
-                                <span>:{runtime.port}</span>
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              className="overview-tech-pill is-clickable"
+                              title={`Ver servicio ${activeDb.schema} en Servicios`}
+                              onClick={() => {
+                                setSelectedServiceId(activeDb.serviceId)
+                                selectScope('service')
+                              }}
+                            >
+                              <SfIcon name="server" size={12} />
+                              <span>{activeDb.schema}</span>
+                            </button>
                           </div>
-                        )}
 
-                        {isAdmin && (
-                          <div className="overview-service-controls" aria-label={`Controles de ${activeService.name}`}>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={isRunning}
-                              aria-label={isRunning ? `Apagar ${activeService.name}` : `Encender ${activeService.name}`}
-                              title={isRunning ? `Apagar ${activeService.name}` : `Encender ${activeService.name}`}
-                              disabled={serviceBusy}
-                              className={`overview-power-switch${isRunning ? ' is-on' : ''}`}
-                              onClick={() => void runServiceLifecycle(activeService, isRunning ? 'STOP' : 'START')}
-                            >
-                              <span className="overview-power-thumb" aria-hidden="true">
-                                <SfIcon name="power" size={11} />
+                          {isAdmin && dbNode && (
+                            <div className="overview-service-controls" aria-label={`Controles de ${activeDb.name}`}>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={isDbRunning}
+                                aria-label={isDbRunning ? `Apagar ${activeDb.name}` : `Encender ${activeDb.name}`}
+                                title={isDbRunning ? `Apagar ${activeDb.name}` : `Encender ${activeDb.name}`}
+                                disabled={serviceBusy}
+                                className={`overview-power-switch${isDbRunning ? ' is-on' : ''}`}
+                                onClick={() => void runServiceLifecycle(dbNode, isDbRunning ? 'STOP' : 'START')}
+                              >
+                                <span className="overview-power-thumb" aria-hidden="true">
+                                  <SfIcon name="power" size={11} />
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="overview-ctrl-icon-btn"
+                                aria-label={`Reiniciar ${activeDb.name}`}
+                                title={`Reiniciar ${activeDb.name}`}
+                                disabled={serviceBusy}
+                                onClick={() => void runServiceLifecycle(dbNode, 'RESTART')}
+                              >
+                                <SfIcon name="refresh" size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="overview-ctrl-icon-btn"
+                                aria-label={`Probar salud de ${activeDb.name}`}
+                                title={`Probar salud de ${activeDb.name}`}
+                                disabled={serviceBusy}
+                                onClick={() => void runServiceProbe(dbNode)}
+                              >
+                                <SfIcon name="waveform" size={14} />
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )
+                    })()}
+
+                    {isServiceScope && activeService && (() => {
+                      const runtime = runtimeMap[activeService.id]
+                      const isRunning = activeService.state !== 'DOWN'
+                      return (
+                        <>
+                          {runtime && (
+                            <div className="overview-tech-pills" aria-label="Tecnologías del servicio">
+                              <span className="overview-tech-pill" title={`Runtime: ${runtime.runtime}`}>
+                                <ServiceTechGlyph name={runtime.runtime} />
+                                <span>{runtime.runtime}</span>
                               </span>
-                            </button>
-                            <button
-                              type="button"
-                              className="overview-ctrl-icon-btn"
-                              aria-label={`Reiniciar ${activeService.name}`}
-                              title={`Reiniciar ${activeService.name}`}
-                              disabled={serviceBusy}
-                              onClick={() => void runServiceLifecycle(activeService, 'RESTART')}
-                            >
-                              <SfIcon name="refresh" size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className="overview-ctrl-icon-btn"
-                              aria-label={`Probar salud de ${activeService.name}`}
-                              title={`Probar salud de ${activeService.name}`}
-                              disabled={serviceBusy}
-                              onClick={() => void runServiceProbe(activeService)}
-                            >
-                              <SfIcon name="waveform" size={14} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })()}
+                              <span className="overview-tech-pill" title={`Framework: ${runtime.framework}`}>
+                                <ServiceTechGlyph name={runtime.framework} />
+                                <span>{runtime.framework}</span>
+                              </span>
+                              {runtime.port !== null && (
+                                <span className="overview-tech-pill" title={`Puerto ${runtime.port}`}>
+                                  <SfIcon name="bolt" size={12} />
+                                  <span>:{runtime.port}</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {isAdmin && (
+                            <div className="overview-service-controls" aria-label={`Controles de ${activeService.name}`}>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={isRunning}
+                                aria-label={isRunning ? `Apagar ${activeService.name}` : `Encender ${activeService.name}`}
+                                title={isRunning ? `Apagar ${activeService.name}` : `Encender ${activeService.name}`}
+                                disabled={serviceBusy}
+                                className={`overview-power-switch${isRunning ? ' is-on' : ''}`}
+                                onClick={() => void runServiceLifecycle(activeService, isRunning ? 'STOP' : 'START')}
+                              >
+                                <span className="overview-power-thumb" aria-hidden="true">
+                                  <SfIcon name="power" size={11} />
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="overview-ctrl-icon-btn"
+                                aria-label={`Reiniciar ${activeService.name}`}
+                                title={`Reiniciar ${activeService.name}`}
+                                disabled={serviceBusy}
+                                onClick={() => void runServiceLifecycle(activeService, 'RESTART')}
+                              >
+                                <SfIcon name="refresh" size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="overview-ctrl-icon-btn"
+                                aria-label={`Probar salud de ${activeService.name}`}
+                                title={`Probar salud de ${activeService.name}`}
+                                disabled={serviceBusy}
+                                onClick={() => void runServiceProbe(activeService)}
+                              >
+                                <SfIcon name="waveform" size={14} />
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )
+                    })()}
+
+                    <div className="ios-segmented-control" role="tablist" aria-label="Rango temporal">
+                      {OVERVIEW_TIME_RANGES.map((rangeOption) => (
+                        <button
+                          key={rangeOption}
+                          type="button"
+                          role="tab"
+                          aria-selected={chartRange === rangeOption}
+                          className={`ios-segment${chartRange === rangeOption ? ' is-active' : ''}`}
+                          onClick={() => setChartRange(rangeOption)}
+                        >
+                          {rangeOption}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
-                {overview.collectionStatus === 'UNKNOWN' && (
-                  <EmptyState>
-                    La fuente de métricas aún no tiene una observación confiable. No se interpreta como saludable.
-                  </EmptyState>
-                )}
-
+                <div
+                  className={`overview-content-surface${overview.collectionStatus === 'UNKNOWN' ? ' is-warming-up' : ''}`}
+                  aria-disabled={overview.collectionStatus === 'UNKNOWN' || undefined}
+                  inert={overview.collectionStatus === 'UNKNOWN' || undefined}
+                >
                 {sectionLoading ? (
                   <OverviewSectionSkeleton cards={5} charts={2} />
                 ) : isDatabaseScope && activeDb ? (() => {
@@ -1345,7 +1361,7 @@ export function OverviewPage() {
                           >
                             <div className="health-card-top">
                               <span className="health-icon-badge" aria-hidden="true">
-                                <ServiceTechGlyph name={activeDb.engine} />
+                                <ServiceTechGlyph name={activeDb.engine} inheritColor />
                               </span>
                               <p>Pool de conexiones</p>
                               {!isComparingDb && (
@@ -1721,6 +1737,8 @@ export function OverviewPage() {
                                 points={activeDb.latencyHistory ?? []}
                                 series={dbSeries}
                                 suffix=" ms"
+                                range={chartRange}
+                                hideRangeSelector
                               />
                             )
                           })()}
@@ -1733,12 +1751,18 @@ export function OverviewPage() {
                     ? supervisedServices.filter((svc) => svc.id !== activeService.id && compareServiceIds.includes(svc.id))
                     : []
                   const isComparingService = comparedSvcs.length > 0
-                  const activeReqPoints = isServiceScope && activeService
-                    ? (serviceHistoryMap[activeService.id]?.requestHistory ?? overview.requestHistory)
+                  const appReqPoints = appHistory?.requestHistory.length
+                    ? appHistory.requestHistory
                     : overview.requestHistory
-                  const activeLatPoints = isServiceScope && activeService
-                    ? (serviceHistoryMap[activeService.id]?.latencyHistory ?? overview.latencyHistory)
+                  const appLatPoints = appHistory?.latencyHistory.length
+                    ? appHistory.latencyHistory
                     : overview.latencyHistory
+                  const activeReqPoints = isServiceScope && activeService
+                    ? (serviceHistoryMap[activeService.id]?.requestHistory ?? appReqPoints)
+                    : appReqPoints
+                  const activeLatPoints = isServiceScope && activeService
+                    ? (serviceHistoryMap[activeService.id]?.latencyHistory ?? appLatPoints)
+                    : appLatPoints
                   const reqCompareSeries = isComparingService && activeService
                     ? [
                         { id: activeService.id, label: activeService.name, color: 'var(--app-accent, #007AFF)', points: activeReqPoints },
@@ -1988,7 +2012,7 @@ export function OverviewPage() {
                           weight={1.28}
                         />
                         <HealthMetric
-                          label="Incidentes (24 h)"
+                          label={`Incidentes (${chartRange})`}
                           value={overview.activeIncidentCount}
                           unit=""
                           icon="bolt"
@@ -2004,7 +2028,7 @@ export function OverviewPage() {
                           thresholdControl={
                             !isComparingService ? (
                               <InlineThresholdSlider
-                                ariaLabel="Umbral de incidentes en 24 horas"
+                                ariaLabel={`Umbral de incidentes en ${chartRange}`}
                                 comparator="≤"
                                 value={incidentThreshold}
                                 min={0}
@@ -2025,13 +2049,30 @@ export function OverviewPage() {
 
                     <section className="health-section" aria-label="Tendencias principales">
                       <div className="chart-grid chart-grid-2 overview-expressive-charts">
-                        <MetricChart title="Solicitudes" points={activeReqPoints} series={reqCompareSeries} suffix=" req/s" />
-                        <MetricChart title="Latencia p95" points={activeLatPoints} series={latCompareSeries} suffix=" ms" />
+                        <MetricChart
+                          title="Solicitudes"
+                          points={activeReqPoints}
+                          series={reqCompareSeries}
+                          suffix=" req/s"
+                          range={chartRange}
+                          onRangeChange={setChartRange}
+                          hideRangeSelector
+                        />
+                        <MetricChart
+                          title="Latencia p95"
+                          points={activeLatPoints}
+                          series={latCompareSeries}
+                          suffix=" ms"
+                          range={chartRange}
+                          onRangeChange={setChartRange}
+                          hideRangeSelector
+                        />
                       </div>
                     </section>
                   </div>
                   )
                 })()}
+                </div>
               </>
             )
           }}

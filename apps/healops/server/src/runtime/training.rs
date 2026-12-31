@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::features::applications::infrastructure::postgres::PostgresApplicationsRepository;
-use crate::features::auth::domain::{AioPsRole, AuthenticatedUser};
+use crate::features::auth::domain::AuthenticatedUser;
 use crate::features::incidents::domain::{IncidentStatus, IncidentStatusEvent};
 use crate::features::intelligence::onnx_diagnosis::{OnnxPrediction, OnnxTreeEnsembleModel};
 use crate::features::observability::application::ports::TelemetrySnapshotSource;
@@ -487,12 +487,28 @@ struct ErrorBody {
     error: String,
 }
 
+fn resolve_default_artifacts_dir() -> PathBuf {
+    let rel = PathBuf::from(".local").join("training-artifacts");
+    if let Ok(cwd) = std::env::current_dir() {
+        // Prefer an existing `.local/training-artifacts` or the repository root (`compose.yaml`).
+        let mut cursor = Some(cwd.as_path());
+        while let Some(dir) = cursor {
+            let candidate = dir.join(&rel);
+            if candidate.is_dir() || dir.join("compose.yaml").is_file() {
+                return candidate;
+            }
+            cursor = dir.parent();
+        }
+    }
+    rel
+}
+
 impl TrainingHttpState {
     pub fn new(telemetry: Arc<dyn TelemetrySnapshotSource>) -> Self {
         let artifacts_dir = std::env::var_os("AIOPS_TRAINING_STATE_DIR")
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| PathBuf::from(".local").join("training-artifacts"));
+            .unwrap_or_else(resolve_default_artifacts_dir);
         let _ = fs::create_dir_all(&artifacts_dir);
         let state_file = artifacts_dir.join("training_state.json");
         let store = load_store(&state_file).unwrap_or_else(|| {
@@ -1102,6 +1118,7 @@ async fn get_model_usage_timeseries(
         Some("6h") => "6h",
         Some("24h") => "24h",
         Some("7d") => "7d",
+        Some("30d") => "30d",
         _ => "1h",
     };
     let (total_secs, buckets): (i64, usize) = match window {
@@ -1109,6 +1126,7 @@ async fn get_model_usage_timeseries(
         "6h" => (6 * 3600, 24),
         "24h" => (24 * 3600, 24),
         "7d" => (7 * 24 * 3600, 28),
+        "30d" => (30 * 24 * 3600, 30),
         _ => (3600, 24),
     };
 
@@ -1836,7 +1854,7 @@ async fn approve_onnx_decision(
     AxumPath(decision_id): AxumPath<String>,
     payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -1912,7 +1930,7 @@ async fn reject_onnx_decision(
     AxumPath(decision_id): AxumPath<String>,
     payload: Option<Json<DecisionActorRequest>>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_admin_or_dev() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
@@ -1960,9 +1978,9 @@ async fn get_training_state(
         sync_from_google_drive_if_configured(&bg_state).await;
     });
     let guard = state.inner.read();
-    let is_admin = actor.role == AioPsRole::Admin;
+    let is_dev = actor.role.is_developer();
     let response = TrainingStateResponse {
-        sync_token: if is_admin {
+        sync_token: if is_dev {
             Some(guard.sync_token.clone())
         } else {
             None
@@ -1992,11 +2010,11 @@ async fn update_retraining_schedule(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(body): Json<UpdateRetrainingScheduleRequest>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede configurar la programación automática."
+                error: "Solo un desarrollador puede configurar la programación automática."
                     .to_owned(),
             }),
         )
@@ -2094,11 +2112,11 @@ async fn run_colab_doctor_cmd() -> ColabWslStatusResponse {
 }
 
 async fn get_colab_wsl_status(Extension(actor): Extension<AuthenticatedUser>) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede consultar Colab WSL.".to_owned(),
+                error: "Solo un desarrollador puede consultar Colab WSL.".to_owned(),
             }),
         )
             .into_response();
@@ -2116,11 +2134,11 @@ async fn setup_colab_wsl_tools(
     Extension(actor): Extension<AuthenticatedUser>,
     axum::extract::Query(query): axum::extract::Query<SetupColabQuery>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede instalar herramientas en WSL.".to_owned(),
+                error: "Solo un desarrollador puede instalar herramientas en WSL.".to_owned(),
             }),
         )
             .into_response();
@@ -2191,11 +2209,11 @@ fi"#
 async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede autorizar Google Colab.".to_owned(),
+                error: "Solo un desarrollador puede autorizar Google Colab.".to_owned(),
             }),
         )
             .into_response();
@@ -2271,11 +2289,11 @@ async fn start_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) ->
 }
 
 async fn revoke_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede revocar credenciales.".to_owned(),
+                error: "Solo un desarrollador puede revocar credenciales.".to_owned(),
             }),
         )
             .into_response();
@@ -2621,13 +2639,54 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
 
     let target_seed = (INITIAL_SYNTHETIC_PER_CLASS * 8) as i64;
     if seed_count < target_seed {
-        let missing_per_class = ((target_seed - seed_count) as usize).div_ceil(8);
-        let rows = generate_synthetic_seed_rows(missing_per_class);
-        if insert_ml_sample_batch(pool, &rows).await {
-            tracing::info!(
-                inserted = rows.len(),
-                "Seeded initial 50,000 synthetic ML training samples into PostgreSQL"
-            );
+        let mut rehydrated_from_csv = false;
+        let seed_csv_path = state.artifacts_dir.join("initial_synthetic_seed.csv");
+        if seed_count == 0
+            && let Ok(csv) = fs::read_to_string(&seed_csv_path)
+        {
+            let mut rows = Vec::new();
+            for line in csv.lines().skip(1) {
+                let cols: Vec<&str> = line.trim().split(',').collect();
+                if cols.len() < 15 {
+                    continue;
+                }
+                rows.push(MlSampleRow {
+                    captured_at_iso: cols[0].trim().to_owned(),
+                    service_id: cols[1].trim().to_owned(),
+                    source: "synthetic_seed".to_owned(),
+                    rps: cols[2].trim().parse().unwrap_or(0.0),
+                    err: cols[3].trim().parse().unwrap_or(0.0),
+                    p50: cols[4].trim().parse().unwrap_or(0.0),
+                    p95: cols[5].trim().parse().unwrap_or(0.0),
+                    p99: cols[6].trim().parse().unwrap_or(0.0),
+                    cpu: cols[7].trim().parse().unwrap_or(0.0),
+                    mem: cols[8].trim().parse().unwrap_or(0.0),
+                    heap: cols[9].trim().parse().unwrap_or(0.0),
+                    hikari: cols[10].trim().parse().unwrap_or(0.0),
+                    dep_fail: cols[11].trim().parse().unwrap_or(0.0),
+                    running: cols[12].trim().parse().unwrap_or(1.0),
+                    label: cols[13].trim().to_owned(),
+                    inc60: cols[14].trim().parse().unwrap_or(0),
+                });
+            }
+            if !rows.is_empty() && insert_ml_sample_batch(pool, &rows).await {
+                tracing::info!(
+                    inserted = rows.len(),
+                    path = %seed_csv_path.display(),
+                    "Rehydrated ML synthetic seed samples into PostgreSQL from persisted CSV"
+                );
+                rehydrated_from_csv = true;
+            }
+        }
+        if !rehydrated_from_csv {
+            let missing_per_class = ((target_seed - seed_count) as usize).div_ceil(8);
+            let rows = generate_synthetic_seed_rows(missing_per_class);
+            if insert_ml_sample_batch(pool, &rows).await {
+                tracing::info!(
+                    inserted = rows.len(),
+                    "Seeded initial 50,000 synthetic ML training samples into PostgreSQL"
+                );
+            }
         }
     }
 
@@ -3052,11 +3111,11 @@ async fn run_colab_wsl_training(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo un administrador puede iniciar entrenamiento en Colab.".to_owned(),
+                error: "Solo un desarrollador puede iniciar entrenamiento en Colab.".to_owned(),
             }),
         )
             .into_response();
@@ -3506,9 +3565,22 @@ fn build_integrations_response(store: &TrainingStore) -> TrainingIntegrationsRes
     }
 }
 
-async fn get_training_integrations(State(state): State<TrainingHttpState>) -> impl IntoResponse {
+async fn get_training_integrations(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+) -> Response {
+    if !actor.role.is_developer() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo desarrolladores pueden consultar las conexiones del modelo."
+                    .to_owned(),
+            }),
+        )
+            .into_response();
+    }
     let guard = state.inner.read();
-    (StatusCode::OK, Json(build_integrations_response(&guard)))
+    (StatusCode::OK, Json(build_integrations_response(&guard))).into_response()
 }
 
 #[derive(Deserialize)]
@@ -3540,11 +3612,11 @@ async fn update_training_integrations(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<UpdateTrainingIntegrationsRequest>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden modificar integraciones de entrenamiento."
+                error: "Solo desarrolladores pueden modificar integraciones de entrenamiento."
                     .to_owned(),
             }),
         )
@@ -3693,11 +3765,11 @@ async fn test_drive_connection(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden probar Google Drive.".to_owned(),
+                error: "Solo desarrolladores pueden probar Google Drive.".to_owned(),
             }),
         )
             .into_response();
@@ -3917,11 +3989,11 @@ async fn rotate_sync_token(
     State(state): State<TrainingHttpState>,
     Extension(actor): Extension<AuthenticatedUser>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden rotar el token de entrenamiento.".to_owned(),
+                error: "Solo desarrolladores pueden rotar el token de entrenamiento.".to_owned(),
             }),
         )
             .into_response();
@@ -3976,8 +4048,18 @@ struct ServiceBaseline {
 
 async fn generate_dataset_csv(
     State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<GenerateDatasetRequest>,
 ) -> Response {
+    if !actor.role.is_developer() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "Solo desarrolladores pueden generar datasets de entrenamiento.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
     let preset = match scenario_presets()
         .into_iter()
         .find(|p| p.id == payload.scenario_id)
@@ -4371,11 +4453,11 @@ async fn upload_artifacts_from_ui(
     Extension(actor): Extension<AuthenticatedUser>,
     Json(payload): Json<ArtifactUploadRequest>,
 ) -> Response {
-    if actor.role != AioPsRole::Admin {
+    if !actor.role.is_developer() {
         return (
             StatusCode::FORBIDDEN,
             Json(ErrorBody {
-                error: "Solo administradores pueden cargar modelos ONNX.".to_owned(),
+                error: "Solo desarrolladores pueden cargar modelos ONNX.".to_owned(),
             }),
         )
             .into_response();

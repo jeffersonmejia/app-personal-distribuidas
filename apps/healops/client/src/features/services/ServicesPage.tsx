@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { executeServiceAction, getTopology, loadCsrfToken, probeService } from '../../shared/api/client'
-import type { ObservationState, ServiceLifecycleAction, ServiceNode } from '../../shared/api/contracts'
+import { executeServiceAction, getApplication, getTopology, listActiveSessions, loadCsrfToken, probeService } from '../../shared/api/client'
+import type { AppFeedbackItem, ObservationState, ServiceLifecycleAction, ServiceNode, SupervisedApplicationDetail } from '../../shared/api/contracts'
+import { readStoredLocation } from '../../shared/security/useDeviceLocation'
+import { FeedbackMapView } from '../settings/FeedbackMapView'
 import { useResource } from '../../shared/api/useResource'
 import { EmptyState, ResourceMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { ServicesTopologySkeleton } from '../../shared/ui/Skeleton'
 import { useActiveApplication } from '../applications/ActiveApplicationContext'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { useLiveEvents } from '../events/LiveEventsContext'
 import {
   NATS_NODE_ID,
@@ -387,14 +389,17 @@ function edgeTooltipDetails(edge: Edge): { title: string; body: string; icon: Sf
 
 export function ServicesPage() {
   const { session } = useAuth()
-  const { refreshMs } = useActiveApplication()
+  const { refreshMs, activeApp } = useActiveApplication()
   const { lastEvent } = useLiveEvents()
   const [initialSkeleton, setInitialSkeleton] = useState(true)
+  const [topologyView, setTopologyView] = useState<'architecture' | 'map'>('architecture')
+  const [appDetail, setAppDetail] = useState<SupervisedApplicationDetail | null>(null)
+  const [hostPublicIp, setHostPublicIp] = useState<string | null>(null)
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null)
   const [hoveredEdge, setHoveredEdge] = useState<HoveredEdgeInfo | null>(null)
   const flowWrapRef = useRef<HTMLDivElement>(null)
   const verifyTimersRef = useRef<Record<string, number>>({})
-  const isAdmin = session?.role === 'ADMIN'
+  const isAdmin = isAdminOrDev(session?.role)
 
   const load = useCallback(async () => {
     const data = await getTopology(session!.accessToken)
@@ -602,16 +607,203 @@ export function ServicesPage() {
     return toFlowEdges([...baseEdges, ...extraEdges])
   }, [resource])
 
+  useEffect(() => {
+    if (!session || !activeApp?.id) {
+      setAppDetail(null)
+      return
+    }
+    let active = true
+    void getApplication(session.accessToken, activeApp.id)
+      .then((detail) => {
+        if (active) setAppDetail(detail)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [session, activeApp?.id])
+
+  useEffect(() => {
+    if (topologyView !== 'map' || !session || hostPublicIp) return
+    let active = true
+    void listActiveSessions(session.accessToken)
+      .then((res) => {
+        if (!active) return
+        const current = res.items.find((it) => it.current) ?? res.items[0]
+        const resolved = current?.publicIp || current?.clientIp || null
+        if (resolved && resolved !== '127.0.0.1' && resolved !== '::1') {
+          setHostPublicIp(resolved)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [topologyView, session, hostPublicIp])
+
+  const serviceMapItems = useMemo<AppFeedbackItem[]>(() => {
+    if (resource.status !== 'ready') return []
+    const cachedLoc = readStoredLocation()
+    const defaultLocalLabel = cachedLoc?.label || 'Santo Domingo, Ecuador'
+    const envLabel = (appDetail?.environment || activeApp?.environment || 'LOCAL').toUpperCase()
+    const appName = appDetail?.name || activeApp?.name || 'HealOps'
+    const configuredByKey = new Map(
+      (appDetail?.services ?? []).map((svc) => [svc.serviceKey.toLowerCase(), svc]),
+    )
+
+    const formatShortIp = (ip: string): string => {
+      if (ip.includes(':') && ip.length > 22) {
+        const parts = ip.split(':').filter(Boolean)
+        if (parts.length >= 3) {
+          return `${parts[0]}:${parts[1]}:…:${parts[parts.length - 1]}`
+        }
+      }
+      return ip
+    }
+
+    const formatPublicEndpoint = (url: string | undefined, isDb: boolean): string => {
+      const publicLabel = hostPublicIp ? formatShortIp(hostPublicIp) : null
+      if (!url) {
+        if (publicLabel) return isDb ? `${publicLabel} · PostgreSQL` : publicLabel
+        return isDb ? 'PostgreSQL' : 'Red de servicios'
+      }
+      try {
+        const parsed = new URL(url)
+        const host = parsed.hostname.toLowerCase()
+        const isLocalHost =
+          host === '127.0.0.1'
+          || host === 'localhost'
+          || host === '::1'
+          || host.startsWith('192.168.')
+          || host.startsWith('10.')
+        if (isLocalHost) {
+          if (publicLabel) {
+            return parsed.port ? `${publicLabel} · Puerto ${parsed.port}` : publicLabel
+          }
+          return parsed.port ? `Puerto ${parsed.port}` : 'IP pública pendiente'
+        }
+        return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname
+      } catch {
+        return publicLabel || url
+      }
+    }
+
+    const inferRegionLocation = (url: string | undefined): { label: string; lat: number | null; lon: number | null } => {
+      const lower = (url || '').toLowerCase()
+      if (!lower || lower.includes('127.0.0.1') || lower.includes('localhost') || envLabel === 'LOCAL') {
+        return {
+          label: defaultLocalLabel,
+          lat: cachedLoc?.latitude ?? null,
+          lon: cachedLoc?.longitude ?? null,
+        }
+      }
+      if (lower.includes('eastus') || lower.includes('westus') || lower.includes('centralus') || lower.includes('us-east') || lower.includes('us-west')) {
+        return { label: 'Estados Unidos', lat: null, lon: null }
+      }
+      if (lower.includes('brazilsouth') || lower.includes('sa-east')) {
+        return { label: 'Brasil', lat: null, lon: null }
+      }
+      if (lower.includes('spaincentral')) {
+        return { label: 'España', lat: null, lon: null }
+      }
+      if (lower.includes('mexicocentral')) {
+        return { label: 'México', lat: null, lon: null }
+      }
+      if (lower.includes('chilecentral')) {
+        return { label: 'Chile', lat: null, lon: null }
+      }
+      if (lower.includes('canadacentral')) {
+        return { label: 'Canadá', lat: null, lon: null }
+      }
+      if (lower.includes('westeurope') || lower.includes('eu-west')) {
+        return { label: 'Alemania', lat: null, lon: null }
+      }
+      return {
+        label: defaultLocalLabel,
+        lat: cachedLoc?.latitude ?? null,
+        lon: cachedLoc?.longitude ?? null,
+      }
+    }
+
+    const envFriendly = envLabel === 'LOCAL' ? 'Local' : envLabel === 'PRODUCTION' ? 'Producción' : envLabel === 'STAGING' ? 'Staging' : envLabel
+
+    return resource.data.nodes
+      .filter(isSupervisedNode)
+      .map((node) => {
+        const cfg = configuredByKey.get(node.id.toLowerCase())
+        const loc = inferRegionLocation(cfg?.baseUrl)
+        const endpoint = formatPublicEndpoint(cfg?.baseUrl, node.kind === 'DATABASE')
+        const kindLabel = node.kind === 'DATABASE' ? 'Base de datos' : node.kind === 'APPLICATION' ? 'Aplicación' : 'Microservicio'
+        const mappedStatus =
+          node.state === 'UP'
+            ? 'Resuelto'
+            : node.state === 'DEGRADED'
+              ? 'En revisión'
+              : 'Nuevo'
+
+        return {
+          id: node.id,
+          userId: '',
+          authorName: kindLabel,
+          authorUsername: `${appName} · ${envFriendly}`,
+          type: 'Sugerencia',
+          category: node.name,
+          message: endpoint,
+          screenshot: null,
+          locationLabel: loc.label,
+          latitude: loc.lat,
+          longitude: loc.lon,
+          route: '/services',
+          theme: 'dark',
+          accentColor: '#007AFF',
+          viewport: '',
+          status: mappedStatus,
+          createdAt: node.observedAt || new Date().toISOString(),
+        }
+      })
+  }, [resource, appDetail, activeApp?.environment, activeApp?.name, hostPublicIp])
+
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <h2>Topología</h2>
-          <p>Comunicación y dependencias entre servicios y bases de datos.</p>
+    <div className="page-stack page-top-rhythm">
+      <h2 className="sr-only">Topología</h2>
+
+      <div className="overview-toolbar">
+        <div className="ios-segmented-control" role="tablist" aria-label="Vistas de topología">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={topologyView === 'architecture'}
+            className={`ios-segment${topologyView === 'architecture' ? ' is-active' : ''}`}
+            onClick={() => setTopologyView('architecture')}
+          >
+            Arquitectura
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={topologyView === 'map'}
+            className={`ios-segment${topologyView === 'map' ? ' is-active' : ''}`}
+            onClick={() => setTopologyView('map')}
+          >
+            Mapa
+          </button>
         </div>
       </div>
 
-      {initialSkeleton ? (
+      {topologyView === 'map' ? (
+        initialSkeleton ? (
+          <ServicesTopologySkeleton />
+        ) : (
+          <div className="section-fade-in">
+            <FeedbackMapView
+              mode="services"
+              items={serviceMapItems}
+              onSelectItem={() => setTopologyView('architecture')}
+              onOpenQuickLook={() => undefined}
+            />
+          </div>
+        )
+      ) : initialSkeleton ? (
         <ServicesTopologySkeleton />
       ) : (
         <ResourceMessage state={resource} onRetry={resource.reload} loadingFallback={<ServicesTopologySkeleton />}>

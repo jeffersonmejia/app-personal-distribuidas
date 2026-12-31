@@ -1,0 +1,609 @@
+/* Apple matte Feedback Geographic Map (World Natural Earth + INEC Ecuador 24 Provinces) */
+.fmap-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(17.5rem, 0.9fr);
+  gap: 1rem;
+  align-items: stretch;
+  width: 100%;
+}
+
+@media (max-width: 960px) {
+  .fmap-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fmap-canvas-card,
+.fmap-inspector-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 1.45rem;
+  background: #ffffff;
+  border: 1px solid rgb(15 23 42 / 8%);
+  overflow: hidden;
+}
+
+html[data-color-scheme='dark'] .fmap-canvas-card,
+html[data-color-scheme='dark'] .fmap-inspector-card {
+  background: #161922;
+  border-color: rgb(255 255 255 / 8%);
+}
+
+.fmap-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.85rem 1.15rem;
+  border-bottom: 0.5px solid rgb(15 23 42 / 7%);
+}
+html[data-color-scheme='dark'] .fmap-toolbar {
+  border-bottom-color: rgb(255 255 255 / 7%);
+}
+
+.fmap-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.fmap-crumb {
+  padding: 0.28rem 0.68rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.fmap-crumb:hover:not(.is-current) {
+  background: rgb(15 23 42 / 5%);
+  color: #0f172a;
+}
+.fmap-crumb.is-current {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 13%);
+  color: var(--app-accent, #007AFF);
+  cursor: default;
+}
+html[data-color-scheme='dark'] .fmap-crumb {
+  color: #94a3b8;
+}
+html[data-color-scheme='dark'] .fmap-crumb:hover:not(.is-current) {
+  background: rgb(255 255 255 / 8%);
+  color: #f8fafc;
+}
+html[data-color-scheme='dark'] .fmap-crumb.is-current {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+  color: var(--app-accent, #2997FF);
+}
+
+.fmap-crumb-sep {
+  color: #94a3b8;
+  font-size: 0.82rem;
+}
+
+.fmap-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.fmap-ecuador-btn,
+.fmap-unlocated-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.78rem;
+  border-radius: 9999px;
+  border: 0.5px solid rgb(15 23 42 / 12%);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.fmap-ecuador-btn {
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 26%);
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 10%);
+  color: var(--app-accent, #007AFF);
+}
+.fmap-ecuador-btn:hover {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 16%);
+}
+html[data-color-scheme='dark'] .fmap-ecuador-btn {
+  border-color: rgb(var(--app-accent-rgb, 10 132 255) / 32%);
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 16%);
+  color: var(--app-accent, #2997FF);
+}
+html[data-color-scheme='dark'] .fmap-ecuador-btn:hover {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 24%);
+}
+html[data-color-scheme='dark'] .fmap-unlocated-pill {
+  border-color: rgb(255 255 255 / 12%);
+  background: #1d212b;
+  color: #cbd5e1;
+}
+.fmap-unlocated-pill.is-active {
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 34%);
+  color: var(--app-accent, #007AFF);
+}
+
+.fmap-svg-stage {
+  position: relative;
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  min-height: 22rem;
+  padding: 0.75rem 1rem;
+  background: #fafbfd;
+}
+html[data-color-scheme='dark'] .fmap-svg-stage {
+  background: #12151d;
+}
+
+.fmap-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 26rem;
+}
+
+.fmap-region {
+  fill: #e2e8f0;
+  stroke: #ffffff;
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
+  transition: fill 160ms ease, opacity 160ms ease, stroke 160ms ease;
+}
+html[data-color-scheme='dark'] .fmap-region {
+  fill: #242937;
+  stroke: #12151d;
+}
+.fmap-region.is-interactive {
+  cursor: pointer;
+}
+.fmap-region.is-interactive:hover {
+  opacity: 0.86;
+  stroke: var(--app-accent, #007AFF);
+  stroke-width: 1.25;
+}
+.fmap-region.is-selected {
+  stroke: var(--app-accent, #007AFF);
+  stroke-width: 1.6;
+}
+
+.fmap-ecuador-beacon {
+  cursor: pointer;
+}
+.fmap-beacon-ring {
+  fill: rgb(var(--app-accent-rgb, 0 122 255) / 14%);
+  stroke: var(--app-accent, #007AFF);
+  stroke-width: 1.2;
+  stroke-dasharray: 2.5 2.5;
+}
+.fmap-beacon-dot {
+  fill: var(--app-accent, #007AFF);
+}
+
+.fmap-inset-rect {
+  fill: rgb(15 23 42 / 2.5%);
+  stroke: rgb(15 23 42 / 12%);
+  stroke-width: 1;
+}
+html[data-color-scheme='dark'] .fmap-inset-rect {
+  fill: rgb(255 255 255 / 3%);
+  stroke: rgb(255 255 255 / 12%);
+}
+.fmap-inset-title {
+  font-size: 11px;
+  font-weight: 600;
+  fill: #64748b;
+}
+html[data-color-scheme='dark'] .fmap-inset-title {
+  fill: #94a3b8;
+}
+
+.fmap-count-badge {
+  cursor: pointer;
+}
+.fmap-count-circle {
+  fill: #0f172a;
+  stroke: #ffffff;
+  stroke-width: 1.5;
+}
+html[data-color-scheme='dark'] .fmap-count-circle {
+  fill: #f8fafc;
+  stroke: #161922;
+}
+.fmap-count-text {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+html[data-color-scheme='dark'] .fmap-count-text {
+  fill: #0f172a;
+}
+
+.fmap-tooltip {
+  position: absolute;
+  z-index: 12;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.32rem 0.68rem;
+  border-radius: 9999px;
+  background: rgb(15 23 42 / 90%);
+  color: #ffffff;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 22%);
+}
+.fmap-tooltip span {
+  color: rgb(255 255 255 / 72%);
+}
+
+.fmap-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.7rem 1.15rem;
+  border-top: 0.5px solid rgb(15 23 42 / 7%);
+  font-size: 0.74rem;
+  color: #64748b;
+}
+html[data-color-scheme='dark'] .fmap-footer {
+  border-top-color: rgb(255 255 255 / 7%);
+  color: #94a3b8;
+}
+
+.fmap-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.fmap-swatch {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 0.2rem;
+}
+.fmap-swatch.s0 { background: #e2e8f0; }
+html[data-color-scheme='dark'] .fmap-swatch.s0 { background: #242937; }
+.fmap-swatch.s1 { background: color-mix(in srgb, var(--app-accent, #007AFF) 30%, transparent); }
+.fmap-swatch.s2 { background: color-mix(in srgb, var(--app-accent, #007AFF) 46%, transparent); }
+.fmap-swatch.s3 { background: color-mix(in srgb, var(--app-accent, #007AFF) 66%, transparent); }
+.fmap-swatch.s4 { background: color-mix(in srgb, var(--app-accent, #007AFF) 88%, transparent); }
+
+/* Right Inspector Panel */
+.fmap-inspector-card {
+  padding: 1rem 1.1rem;
+  gap: 0.75rem;
+  max-height: 33.5rem;
+}
+
+.fmap-inspector-head {
+  display: grid;
+  gap: 0.16rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 0.5px solid rgb(15 23 42 / 7%);
+}
+html[data-color-scheme='dark'] .fmap-inspector-head {
+  border-bottom-color: rgb(255 255 255 / 7%);
+}
+.fmap-inspector-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.fmap-inspector-head h3 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 660;
+  color: #0f172a;
+}
+html[data-color-scheme='dark'] .fmap-inspector-head h3 {
+  color: #f8fafc;
+}
+.fmap-inspector-head p {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #64748b;
+}
+html[data-color-scheme='dark'] .fmap-inspector-head p {
+  color: #94a3b8;
+}
+
+.fmap-back-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-accent, #007AFF);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fmap-back-link:hover {
+  text-decoration: underline;
+}
+
+.fmap-empty {
+  margin: 0.5rem 0;
+  font-size: 0.8rem;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.fmap-area-list,
+.fmap-report-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+  overflow-y: auto;
+  align-content: start;
+}
+
+.fmap-area-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.65rem 0.78rem;
+  border-radius: 0.9rem;
+  border: 0.5px solid rgb(15 23 42 / 8%);
+  background: #f8fafc;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.fmap-area-row:hover {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 8%);
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 24%);
+}
+html[data-color-scheme='dark'] .fmap-area-row {
+  background: #1b1f2a;
+  border-color: rgb(255 255 255 / 7%);
+  color: #f8fafc;
+}
+html[data-color-scheme='dark'] .fmap-area-row:hover {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 14%);
+  border-color: rgb(var(--app-accent-rgb, 10 132 255) / 30%);
+}
+.fmap-area-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 0.08rem;
+}
+.fmap-area-copy strong {
+  font-size: 0.84rem;
+  font-weight: 620;
+}
+.fmap-area-copy small {
+  font-size: 0.73rem;
+  color: #64748b;
+}
+html[data-color-scheme='dark'] .fmap-area-copy small {
+  color: #94a3b8;
+}
+.fmap-area-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 9999px;
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 13%);
+  color: var(--app-accent, #007AFF);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+html[data-color-scheme='dark'] .fmap-area-count {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+  color: var(--app-accent, #2997FF);
+}
+.fmap-area-chevron {
+  color: #94a3b8;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.fmap-city-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.fmap-city-chip {
+  padding: 0.26rem 0.65rem;
+  border-radius: 9999px;
+  border: 0.5px solid rgb(15 23 42 / 10%);
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.fmap-city-chip.is-active {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 13%);
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 28%);
+  color: var(--app-accent, #007AFF);
+}
+html[data-color-scheme='dark'] .fmap-city-chip {
+  background: #1b1f2a;
+  border-color: rgb(255 255 255 / 9%);
+  color: #94a3b8;
+}
+html[data-color-scheme='dark'] .fmap-city-chip.is-active {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 18%);
+  border-color: rgb(var(--app-accent-rgb, 10 132 255) / 34%);
+  color: var(--app-accent, #2997FF);
+}
+
+.fmap-report-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.9rem;
+  border: 0.5px solid rgb(15 23 42 / 8%);
+  background: #f8fafc;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.fmap-report-card:hover {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 6%);
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 22%);
+}
+html[data-color-scheme='dark'] .fmap-report-card {
+  background: #1b1f2a;
+  border-color: rgb(255 255 255 / 7%);
+}
+.fmap-report-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 0.3rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fmap-report-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.fmap-report-type {
+  font-size: 0.74rem;
+  font-weight: 660;
+  color: #0f172a;
+}
+html[data-color-scheme='dark'] .fmap-report-type {
+  color: #f8fafc;
+}
+.fmap-report-msg {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.38;
+  color: #334155;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html[data-color-scheme='dark'] .fmap-report-msg {
+  color: #cbd5e1;
+}
+.fmap-report-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.71rem;
+  color: #64748b;
+}
+html[data-color-scheme='dark'] .fmap-report-meta {
+  color: #94a3b8;
+}
+.fmap-report-shot-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.fmap-report-shot-btn:hover {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 14%);
+  color: var(--app-accent, #007AFF);
+}
+
+.fmap-pager {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 0.5px solid rgb(15 23 42 / 7%);
+}
+html[data-color-scheme='dark'] .fmap-pager {
+  border-top-color: rgb(255 255 255 / 7%);
+}
+.fmap-pager-btn {
+  padding: 0.28rem 0.68rem;
+  border-radius: 9999px;
+  border: 0.5px solid rgb(15 23 42 / 12%);
+  background: transparent;
+  color: #0f172a;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.fmap-pager-btn:hover:not(:disabled) {
+  background: rgb(15 23 42 / 5%);
+}
+.fmap-pager-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+html[data-color-scheme='dark'] .fmap-pager-btn {
+  border-color: rgb(255 255 255 / 12%);
+  color: #f8fafc;
+}
+html[data-color-scheme='dark'] .fmap-pager-btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 8%);
+}
+.fmap-pager-meta {
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+}
+html[data-color-scheme='dark'] .fmap-pager-meta {
+  color: #94a3b8;
+}
+
+.fmap-grouped-lists {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.fmap-group-section {
+  display: grid;
+  gap: 0.42rem;
+}
+
+.fmap-group-heading {
+  font-size: 0.71rem;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  color: #64748b;
+  padding-left: 0.15rem;
+}
+
+html[data-color-scheme='dark'] .fmap-group-heading {
+  color: #94a3b8;
+}

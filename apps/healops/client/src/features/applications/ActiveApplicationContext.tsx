@@ -11,18 +11,21 @@ import {
   applyAccentColorWithCircle,
   DEFAULT_ACCENT_COLOR,
 } from '../../shared/theme/initializeTheme'
-import { useAuth } from '../auth/AuthContext'
+import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 
 const SELECTED_APP_KEY = 'srap.selectedAppId'
-const DEFAULT_REFRESH_SECONDS = 3
+const DEFAULT_REFRESH_SECONDS = 5
 
 interface ActiveApplicationContextValue {
   apps: SupervisedApplicationSummary[]
   activeApp: SupervisedApplicationSummary | null
   refreshSeconds: number
   refreshMs: number
+  pollingPaused: boolean
   savingColor: boolean
   savingRefresh: boolean
+  setPollingPaused: (paused: boolean) => void
+  togglePollingPaused: () => void
   selectApp: (id: string, origin?: HTMLElement | null) => void
   setActiveAppAccentColor: (hex: string, origin?: HTMLElement | null) => Promise<void>
   setActiveAppRefreshSeconds: (seconds: number) => Promise<void>
@@ -34,8 +37,12 @@ const ActiveApplicationContext = createContext<ActiveApplicationContextValue | n
 export function ActiveApplicationProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth()
   const [apps, setApps] = useState<SupervisedApplicationSummary[]>([])
+  const [pollingPaused, setPollingPaused] = useState(false)
   const [savingColor, setSavingColor] = useState(false)
   const [savingRefresh, setSavingRefresh] = useState(false)
+  const togglePollingPaused = useCallback(() => {
+    setPollingPaused((paused) => !paused)
+  }, [])
   const [selectedId, setSelectedId] = useState<string>(() => {
     try {
       return window.localStorage.getItem(SELECTED_APP_KEY) ?? ''
@@ -96,7 +103,7 @@ export function ActiveApplicationProvider({ children }: { children: ReactNode })
   }, [apps])
 
   const setActiveAppAccentColor = useCallback(async (hex: string, origin?: HTMLElement | null) => {
-    if (!session || session.role !== 'ADMIN' || !activeApp || savingColor) return
+    if (!session || !isAdminOrDev(session.role) || !activeApp || savingColor) return
     const previousColor = activeApp.accentColor
     applyAccentColorWithCircle(hex, origin)
     setApps((prev) => prev.map((item) => (item.id === activeApp.id ? { ...item, accentColor: hex } : item)))
@@ -116,7 +123,7 @@ export function ActiveApplicationProvider({ children }: { children: ReactNode })
 
   const setActiveAppRefreshSeconds = useCallback(async (rawSeconds: number) => {
     const clamped = Math.min(Math.max(Math.round(rawSeconds), 1), 3600)
-    if (!session || session.role !== 'ADMIN' || !activeApp || savingRefresh) return
+    if (!session || !isAdminOrDev(session.role) || !activeApp || savingRefresh) return
     if (activeApp.scrapeIntervalSeconds === clamped) return
     const previousSeconds = activeApp.scrapeIntervalSeconds
     setApps((prev) => prev.map((item) => (
@@ -137,15 +144,18 @@ export function ActiveApplicationProvider({ children }: { children: ReactNode })
   }, [session, activeApp, savingRefresh])
 
   const refreshSeconds = activeApp?.scrapeIntervalSeconds ?? DEFAULT_REFRESH_SECONDS
-  const refreshMs = refreshSeconds * 1_000
+  const refreshMs = pollingPaused ? 0 : refreshSeconds * 1_000
 
   const value = useMemo<ActiveApplicationContextValue>(() => ({
     apps,
     activeApp,
     refreshSeconds,
     refreshMs,
+    pollingPaused,
     savingColor,
     savingRefresh,
+    setPollingPaused,
+    togglePollingPaused,
     selectApp,
     setActiveAppAccentColor,
     setActiveAppRefreshSeconds,
@@ -155,8 +165,10 @@ export function ActiveApplicationProvider({ children }: { children: ReactNode })
     activeApp,
     refreshSeconds,
     refreshMs,
+    pollingPaused,
     savingColor,
     savingRefresh,
+    togglePollingPaused,
     selectApp,
     setActiveAppAccentColor,
     setActiveAppRefreshSeconds,
@@ -176,10 +188,13 @@ export function useActiveApplication(): ActiveApplicationContextValue {
     return {
       apps: [],
       activeApp: null,
-      refreshSeconds: DEFAULT_REFRESH_SECONDS,
-      refreshMs: DEFAULT_REFRESH_SECONDS * 1_000,
+      refreshSeconds: 3,
+      refreshMs: 3_000,
+      pollingPaused: false,
       savingColor: false,
       savingRefresh: false,
+      setPollingPaused: () => {},
+      togglePollingPaused: () => {},
       selectApp: () => {},
       setActiveAppAccentColor: async () => {},
       setActiveAppRefreshSeconds: async () => {},

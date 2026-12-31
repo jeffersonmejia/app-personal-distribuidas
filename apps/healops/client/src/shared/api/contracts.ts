@@ -13,6 +13,17 @@ export interface MetricPoint {
   value: number
 }
 
+export interface WarmupEstimate {
+  applicationId: string
+  isWarmingUp: boolean
+  elapsedSeconds: number
+  estimatedTotalSeconds: number
+  remainingSeconds: number
+  progressPercent: number
+  historicalSamples: number
+  lastWarmupSeconds: number | null
+}
+
 export interface ObservabilityOverview {
   collectionStatus: ObservationState
   observedAt: string | null
@@ -35,6 +46,7 @@ export interface ObservabilityOverview {
   latencyHistory: MetricPoint[]
   latencyP50History: MetricPoint[]
   latencyP99History: MetricPoint[]
+  warmupEstimate?: WarmupEstimate | null
 }
 
 export interface ServiceNode {
@@ -105,6 +117,14 @@ export interface DatabaseMetricsItem {
 
 export interface DatabaseMetricsList {
   items: DatabaseMetricsItem[]
+}
+
+export type MetricTimeRange = '15m' | '1h' | '24h' | '7d' | '30d'
+
+export interface ObservabilityHistoryResponse {
+  range: MetricTimeRange
+  requestHistory: MetricPoint[]
+  latencyHistory: MetricPoint[]
 }
 
 export interface ServiceHistoryItem {
@@ -356,13 +376,27 @@ export interface IncidentStatusEvent {
   payload: { status: IncidentStatus }
 }
 
+export type UserRole = 'ADMIN' | 'DESARROLLADOR' | 'OPERADOR'
+
+export type AppModuleKey =
+  | 'overview'
+  | 'topology'
+  | 'incidents'
+  | 'logs'
+  | 'audit'
+  | 'lab'
+  | 'model'
+  | 'management'
+  | 'settings'
+
 export interface AccessTokenResponse {
   accessToken: string
   tokenType: 'Bearer'
   expiresInSeconds: 900
   userId: string
   username: string
-  role: 'ADMIN' | 'OPERADOR'
+  role: UserRole
+  modulePermissions?: AppModuleKey[] | null
 }
 
 export interface ActiveSession {
@@ -372,6 +406,10 @@ export interface ActiveSession {
   expiresAt: string
   userAgent: string | null
   clientIp: string | null
+  publicIp?: string | null
+  isp?: string | null
+  locationLabel?: string | null
+  locationSource?: 'precise' | 'ip' | null
   current: boolean
 }
 
@@ -388,4 +426,250 @@ export interface ApiProblem {
   status: number
   code: string
   correlationId: string
+}
+
+
+export type AppFeedbackType = 'Fallo de la app' | 'Sugerencia'
+export type AppFeedbackStatus = 'Nuevo' | 'En revisión' | 'Resuelto'
+
+export const FEEDBACK_SECTIONS = [
+  'Inicio',
+  'Topología',
+  'Incidentes',
+  'Ajustes y reglas',
+  'Isla y apariencia',
+  'Mi cuenta',
+  'General',
+] as const
+
+export type FeedbackSection = (typeof FEEDBACK_SECTIONS)[number]
+
+export const FEEDBACK_SUBTOPICS: Record<AppFeedbackType, Record<FeedbackSection, readonly string[]>> = {
+  'Fallo de la app': {
+    Inicio: [
+      'No cargan los datos o gráficas',
+      'Los números no coinciden',
+      'Tarda demasiado en cargar',
+      'Algo se ve desalineado',
+      'Otro problema',
+    ],
+    Topología: [
+      'No carga el mapa de servicios',
+      'Un servicio muestra mal su estado',
+      'Un botón de acción no responde',
+      'Algo se ve cortado o superpuesto',
+      'Otro problema',
+    ],
+    Incidentes: [
+      'No cargan los incidentes',
+      'No funciona aprobar o rechazar',
+      'Falta información del diagnóstico',
+      'La alerta no se actualiza',
+      'Otro problema',
+    ],
+    'Ajustes y reglas': [
+      'No guarda mis cambios',
+      'Un filtro o tabla no responde',
+      'Error al configurar app o regla',
+      'Problema con Drive o el modelo',
+      'Otro problema',
+    ],
+    'Isla y apariencia': [
+      'La Isla Dinámica se corta o traba',
+      'Problema con modo claro u oscuro',
+      'Colores o contraste difíciles de leer',
+      'Error con el menú lateral',
+      'Otro problema',
+    ],
+    'Mi cuenta': [
+      'Problema al iniciar o cerrar sesión',
+      'No guarda mi foto o mis datos',
+      'Error en sesiones o ubicación',
+      'Otro problema',
+    ],
+    General: [
+      'La app va lenta o se congela',
+      'Un botón no hace nada',
+      'Error inesperado en pantalla',
+      'Otro problema',
+    ],
+  },
+  Sugerencia: {
+    Inicio: [
+      'Nueva métrica o gráfica',
+      'Mejorar lectura de las tarjetas',
+      'Personalizar la vista',
+      'Otra idea',
+    ],
+    Topología: [
+      'Más detalle por servicio',
+      'Mejorar navegación del mapa',
+      'Nuevas acciones rápidas',
+      'Otra idea',
+    ],
+    Incidentes: [
+      'Mejorar el flujo de aprobación',
+      'Más contexto en el diagnóstico',
+      'Nuevos filtros o alertas',
+      'Otra idea',
+    ],
+    'Ajustes y reglas': [
+      'Simplificar la configuración',
+      'Nuevas reglas o plantillas',
+      'Mejorar conexiones e integraciones',
+      'Otra idea',
+    ],
+    'Isla y apariencia': [
+      'Nuevo control en la Isla Dinámica',
+      'Mejorar diseño o animaciones',
+      'Más opciones de accesibilidad',
+      'Otra idea',
+    ],
+    'Mi cuenta': [
+      'Más opciones de seguridad',
+      'Mejorar gestión de perfil',
+      'Otra idea',
+    ],
+    General: [
+      'Nueva función para HealOps',
+      'Hacer la app más rápida',
+      'Mejorar textos o claridad',
+      'Otra idea',
+    ],
+  },
+}
+
+export function formatFeedbackCategory(section: FeedbackSection, subtopic: string): string {
+  return `${section} — ${subtopic}`
+}
+
+export function parseFeedbackCategory(raw: string): { section: string; subtopic: string | null } {
+  const parts = raw.split(' — ')
+  if (parts.length >= 2) {
+    return { section: parts[0].trim(), subtopic: parts.slice(1).join(' — ').trim() }
+  }
+  return { section: raw.trim() || 'General', subtopic: null }
+}
+
+export interface AppFeedbackItem {
+  id: string
+  userId: string
+  authorName: string
+  authorUsername: string
+  type: AppFeedbackType
+  category: string
+  message: string
+  screenshot: string | null
+  locationLabel: string | null
+  latitude: number | null
+  longitude: number | null
+  route: string
+  theme: 'light' | 'dark'
+  accentColor: string
+  viewport: string
+  status: AppFeedbackStatus
+  createdAt: string
+}
+
+export interface CreateAppFeedbackRequest {
+  type: AppFeedbackType
+  category: string
+  message: string
+  screenshot?: string | null
+  locationLabel?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  route: string
+  theme: 'light' | 'dark'
+  accentColor: string
+  viewport: string
+}
+
+export interface AppFeedbackListResponse {
+  items: AppFeedbackItem[]
+}
+
+export type LokiLogLevel = 'info' | 'warn' | 'error' | 'debug'
+
+export interface LokiLogEntry {
+  id: string
+  timestamp: string
+  level: LokiLogLevel
+  service: string
+  message: string
+  labels: Record<string, string>
+  structuredJson: unknown | null
+}
+
+export interface LokiQueryResponse {
+  connected: boolean
+  query: string
+  entries: LokiLogEntry[]
+  error?: string | null
+}
+
+export interface LokiLabelsResponse {
+  connected: boolean
+  labels: string[]
+  error?: string | null
+}
+
+export interface LokiLabelValuesResponse {
+  connected: boolean
+  values: string[]
+  error?: string | null
+}
+
+export interface AuditLogItem {
+  id: string
+  actorId: string | null
+  actorName?: string | null
+  actorUsername: string
+  actorRole: string
+  action: string
+  resource: string
+  details: string | null
+  clientIp: string | null
+  locationLabel: string | null
+  createdAt: string
+}
+
+export interface AuditLogListResponse {
+  items: AuditLogItem[]
+  actors: string[]
+  actions: string[]
+}
+
+export type ManagedUserRole = 'ADMIN' | 'DESARROLLADOR' | 'OPERADOR'
+
+export interface ManagedUserItem {
+  id: string
+  username: string
+  displayName?: string | null
+  role: ManagedUserRole
+  active: boolean
+  createdAt: string
+  modulePermissions?: AppModuleKey[] | null
+}
+
+export interface ManagedUserListResponse {
+  items: ManagedUserItem[]
+}
+
+export interface CreateManagedUserRequest {
+  username: string
+  password: string
+  role: ManagedUserRole
+}
+
+export interface RolePermissionsItem {
+  role: ManagedUserRole
+  modulePermissions: AppModuleKey[]
+  userCount: number
+  isCustomized?: boolean
+  updatedAt?: string
+}
+
+export interface RolePermissionsListResponse {
+  items: RolePermissionsItem[]
 }
