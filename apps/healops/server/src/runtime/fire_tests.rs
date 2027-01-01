@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     process::Command,
     sync::{
         Arc,
@@ -9,18 +10,87 @@ use std::{
 
 use axum::{
     Extension, Json, Router,
+    extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::post,
 };
+use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::features::auth::domain::AuthenticatedUser;
 
-pub fn protected_router() -> Router {
-    Router::new().route("/api/v1/rules/fire-test", post(run_fire_test))
+#[derive(Clone, Debug)]
+pub struct ActiveLabFault {
+    pub run_id: String,
+    pub service_id: String,
+    pub test_type: String,
+    pub diagnosis_label: String,
+    pub started_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Default)]
+pub struct ActiveLabFaultRegistry {
+    inner: Arc<RwLock<HashMap<String, ActiveLabFault>>>,
+}
+
+pub struct ActiveLabFaultGuard {
+    registry: ActiveLabFaultRegistry,
+    service_id: String,
+    run_id: String,
+}
+
+impl Drop for ActiveLabFaultGuard {
+    fn drop(&mut self) {
+        let mut guard = self.registry.inner.write();
+        if guard
+            .get(&self.service_id)
+            .is_some_and(|entry| entry.run_id == self.run_id)
+        {
+            guard.remove(&self.service_id);
+        }
+    }
+}
+
+impl ActiveLabFaultRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&self, fault: ActiveLabFault) -> ActiveLabFaultGuard {
+        let service_id = fault.service_id.clone();
+        let run_id = fault.run_id.clone();
+        self.inner.write().insert(service_id.clone(), fault);
+        ActiveLabFaultGuard {
+            registry: self.clone(),
+            service_id,
+            run_id,
+        }
+    }
+
+    pub fn get_active(&self, service_id: &str) -> Option<ActiveLabFault> {
+        self.inner.read().get(service_id).cloned()
+    }
+}
+
+fn map_test_type_to_diagnosis_label(test_type: &str) -> &'static str {
+    match test_type {
+        "chaos_latency" => "elevated_latency",
+        "chaos_errors" | "chaos_http_5xx" => "http_5xx",
+        "chaos_service_down" => "dependency_unavailable",
+        "stress" | "spike" | "soak" | "breakpoint" => "resource_saturation",
+        "load" | "smoke" => "healthy",
+        _ => "healthy",
+    }
+}
+
+pub fn protected_router(lab_faults: ActiveLabFaultRegistry) -> Router {
+    Router::new()
+        .route("/api/v1/rules/fire-test", post(run_fire_test))
+        .with_state(lab_faults)
 }
 
 #[derive(Deserialize)]
@@ -338,6 +408,7 @@ fn stop_port_process(port: u16) -> bool {
 }
 
 async fn run_fire_test(
+    State(lab_faults): State<ActiveLabFaultRegistry>,
     Extension(user): Extension<AuthenticatedUser>,
     Json(req): Json<FireTestRequest>,
 ) -> Response {
@@ -376,6 +447,20 @@ async fn run_fire_test(
 
     let test_type = req.test_type.trim().to_owned();
     let k6_script = k6_script_for(&test_type).map(str::to_owned);
+    let started_at_utc = Utc::now();
+    let run_id = format!(
+        "lab-{}-{}",
+        test_type.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "-"),
+        started_at_utc.format("%Y%m%d%H%M%S%3f")
+    );
+    let diagnosis_label = map_test_type_to_diagnosis_label(&test_type).to_owned();
+    let _lab_fault_guard = lab_faults.register(ActiveLabFault {
+        run_id,
+        service_id: req.service_id.trim().to_owned(),
+        test_type: test_type.clone(),
+        diagnosis_label,
+        started_at: started_at_utc,
+    });
 
     if test_type == "chaos_service_down" {
         let stopped = tokio::task::spawn_blocking(move || stop_port_process(port))

@@ -886,3 +886,39 @@ export function parseIncidentEvent(raw: string): import('./contracts').IncidentS
     return null
   }
 }
+
+export function parseTrainingProgressEvent(raw: string): import('./contracts').TrainingProgressEvent | null {
+  try {
+    const event: unknown = JSON.parse(raw)
+    if (!event || typeof event !== 'object' || Array.isArray(event)) return null
+    const candidate = event as Record<string, unknown>
+    if (
+      candidate.type !== 'training_progress' ||
+      typeof candidate.runId !== 'string' ||
+      candidate.runId.trim().length === 0 ||
+      typeof candidate.phaseIndex !== 'number' ||
+      !Number.isFinite(candidate.phaseIndex) ||
+      typeof candidate.totalPhases !== 'number' ||
+      !Number.isFinite(candidate.totalPhases) ||
+      (candidate.progress !== null &&
+        (typeof candidate.progress !== 'number' || !Number.isFinite(candidate.progress))) ||
+      (candidate.state !== 'running' && candidate.state !== 'success' && candidate.state !== 'error') ||
+      typeof candidate.title !== 'string' ||
+      (candidate.detail !== undefined && typeof candidate.detail !== 'string')
+    ) {
+      return null
+    }
+    return {
+      type: 'training_progress',
+      runId: candidate.runId,
+      phaseIndex: candidate.phaseIndex,
+      totalPhases: candidate.totalPhases,
+      progress: candidate.progress as number | null,
+      state: candidate.state,
+      title: candidate.title,
+      ...(typeof candidate.detail === 'string' ? { detail: candidate.detail } : {}),
+    }
+  } catch {
+    return null
+  }
+}

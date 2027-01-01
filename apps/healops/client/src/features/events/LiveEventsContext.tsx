@@ -1,20 +1,26 @@
 /* oxlint-disable react/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { createEventTicket, eventWebSocketUrl, parseIncidentEvent } from '../../shared/api/client'
-import type { IncidentStatusEvent } from '../../shared/api/contracts'
+import { createEventTicket, eventWebSocketUrl, parseIncidentEvent, parseTrainingProgressEvent } from '../../shared/api/client'
+import type { IncidentStatusEvent, TrainingProgressEvent } from '../../shared/api/contracts'
 import { useAuth } from '../auth/AuthContext'
 
 type ConnectionState = 'offline' | 'connecting' | 'connected' | 'reconnecting'
 interface LiveEventsValue {
   connection: ConnectionState
   lastEvent: IncidentStatusEvent | null
+  lastTrainingEvent: TrainingProgressEvent | null
 }
-const LiveEventsContext = createContext<LiveEventsValue>({ connection: 'offline', lastEvent: null })
+const LiveEventsContext = createContext<LiveEventsValue>({
+  connection: 'offline',
+  lastEvent: null,
+  lastTrainingEvent: null,
+})
 
 export function LiveEventsProvider({ children }: { children: ReactNode }) {
   const { session, csrfToken } = useAuth()
   const [connection, setConnection] = useState<ConnectionState>('offline')
   const [lastEvent, setLastEvent] = useState<IncidentStatusEvent | null>(null)
+  const [lastTrainingEvent, setLastTrainingEvent] = useState<TrainingProgressEvent | null>(null)
 
   useEffect(() => {
     if (!session || !csrfToken) {
@@ -41,6 +47,11 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
         }
         connectionSocket.onmessage = (message) => {
           if (typeof message.data !== 'string') return
+          const trainingEvent = parseTrainingProgressEvent(message.data)
+          if (trainingEvent && active) {
+            setLastTrainingEvent(trainingEvent)
+            return
+          }
           const event = parseIncidentEvent(message.data)
           if (event && active) setLastEvent(event)
         }
@@ -71,7 +82,14 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
     }
   }, [session, csrfToken])
 
-  const value = useMemo(() => ({ connection: session ? connection : 'offline', lastEvent: session ? lastEvent : null }), [connection, lastEvent, session])
+  const value = useMemo(
+    () => ({
+      connection: session ? connection : 'offline',
+      lastEvent: session ? lastEvent : null,
+      lastTrainingEvent: session ? lastTrainingEvent : null,
+    }),
+    [connection, lastEvent, lastTrainingEvent, session],
+  )
   return <LiveEventsContext.Provider value={value}>{children}</LiveEventsContext.Provider>
 }
 

@@ -22,7 +22,7 @@ import { attachLiquidSliders } from '../../shared/ui/liquidSlider'
 import { useSyncPulse } from '../../shared/ui/RefreshIntervalPicker'
 import { SfIcon, type SfIconName } from '../../shared/ui/SfIcon'
 import { FeedbackModal } from './FeedbackModal'
-import { ISLAND_ACTIVITY_EVENT, type IslandActivityPayload } from './islandActivity'
+import { dispatchIslandActivity, ISLAND_ACTIVITY_EVENT, type IslandActivityPayload } from './islandActivity'
 import './dynamic-island.css'
 
 interface IslandTelemetrySnapshot {
@@ -244,7 +244,7 @@ export function AppShell() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [toggleSidebar, navigate])
-  const { lastEvent, connection } = useLiveEvents()
+  const { lastEvent, lastTrainingEvent, connection } = useLiveEvents()
   const [asideAvatarBroken, setAsideAvatarBroken] = useState(false)
   const {
     apps,
@@ -433,9 +433,9 @@ export function AppShell() {
   }, [session])
 
   useEffect(() => {
-    if (!session) return
+    if (!session || pollingPaused) return
     fetchStatus()
-  }, [session, fetchStatus, lastEvent])
+  }, [session, pollingPaused, fetchStatus, lastEvent])
 
   useEffect(() => {
     if (!session || pollingPaused || refreshMs <= 0) return
@@ -785,6 +785,28 @@ export function AppShell() {
     window.addEventListener('healops:island', onIslandEvent)
     return () => window.removeEventListener('healops:island', onIslandEvent)
   }, [showIslandAlert])
+
+  useEffect(() => {
+    if (!lastTrainingEvent) return
+    const tone =
+      lastTrainingEvent.state === 'error'
+        ? 'red'
+        : lastTrainingEvent.state === 'success'
+          ? 'green'
+          : 'accent'
+    const detail =
+      lastTrainingEvent.detail ??
+      `Fase ${lastTrainingEvent.phaseIndex} de ${lastTrainingEvent.totalPhases}`
+    dispatchIslandActivity({
+      id: `training-${lastTrainingEvent.runId}`,
+      icon: 'cpu',
+      title: lastTrainingEvent.title,
+      detail,
+      progress: lastTrainingEvent.progress,
+      tone,
+      state: lastTrainingEvent.state,
+    })
+  }, [lastTrainingEvent])
 
   useEffect(() => {
     if (!lastEvent) return

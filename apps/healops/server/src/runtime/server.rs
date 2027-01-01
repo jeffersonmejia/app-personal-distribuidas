@@ -236,12 +236,16 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Failed to seed microservices-lab encrypted secrets")?;
 
     let (events, _) = tokio::sync::broadcast::channel(256);
+    let (training_events, _) = tokio::sync::broadcast::channel(128);
+    let lab_faults = super::fire_tests::ActiveLabFaultRegistry::new();
     let training_state = super::training::TrainingHttpState::new(telemetry_source.clone())
         .with_runtime_deps(
             pool.clone(),
             applications_repository.clone(),
             events.clone(),
-        );
+        )
+        .with_training_events(training_events.clone())
+        .with_lab_faults(lab_faults.clone());
     let _onnx_monitor_task = super::training::spawn_onnx_monitor(training_state.clone());
 
     let _rule_diagnosis_task = super::hybrid_diagnosis::spawn(
@@ -311,58 +315,60 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
         );
 
-    let app =
-        Router::new()
-            .merge(prometheus_exporter_router(runtime_metrics.clone()))
-            .merge(health_router(pool.clone()))
-            .nest("/api/v1/auth", auth_router(auth_state.clone()))
-            .merge(super::avatar_files::public_router())
-            .merge(
-                super::avatar_files::protected_router(pool.clone()).route_layer(
-                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-                ),
-            )
-            .merge(super::feedback::router(pool.clone(), auth_state.clone()))
-            .merge(super::audit::router(pool.clone(), auth_state.clone()))
-            .merge(super::logs::router(auth_state.clone()))
-            .merge(super::fire_tests::protected_router().route_layer(
+    let app = Router::new()
+        .merge(prometheus_exporter_router(runtime_metrics.clone()))
+        .merge(health_router(pool.clone()))
+        .nest("/api/v1/auth", auth_router(auth_state.clone()))
+        .merge(super::avatar_files::public_router())
+        .merge(
+            super::avatar_files::protected_router(pool.clone()).route_layer(
                 middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-            ))
-            .merge(super::training::colab_sync_router(training_state.clone()))
-            .merge(
-                super::training::protected_router(training_state).route_layer(
-                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-                ),
-            )
-            .merge(protected_incidents)
-            .merge(protected_recovery)
-            .merge(protected_rules)
-            .merge(protected_applications)
-            .merge(
-                observability_router(telemetry_source.clone(), pool.clone()).route_layer(
-                    middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
-                ),
-            )
-            .merge(websocket_router(IncidentWebSocketState::new(
+            ),
+        )
+        .merge(super::feedback::router(pool.clone(), auth_state.clone()))
+        .merge(super::audit::router(pool.clone(), auth_state.clone()))
+        .merge(super::logs::router(auth_state.clone()))
+        .merge(super::fire_tests::protected_router(lab_faults).route_layer(
+            middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+        ))
+        .merge(super::training::colab_sync_router(training_state.clone()))
+        .merge(
+            super::training::protected_router(training_state).route_layer(
+                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+            ),
+        )
+        .merge(protected_incidents)
+        .merge(protected_recovery)
+        .merge(protected_rules)
+        .merge(protected_applications)
+        .merge(
+            observability_router(telemetry_source.clone(), pool.clone()).route_layer(
+                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+            ),
+        )
+        .merge(websocket_router(
+            IncidentWebSocketState::new(
                 Arc::new(ticket_grants),
                 origins.clone(),
                 events,
                 auth_repository.clone(),
-            )))
-            .layer(middleware::from_fn_with_state(
-                audit_middleware_state,
-                super::audit::audit_middleware,
-            ))
-            .layer(middleware::from_fn_with_state(
-                Arc::new(origins.into_iter().collect::<HashSet<_>>()),
-                cors,
-            ))
-            .layer(middleware::from_fn_with_state(
-                runtime_metrics,
-                observe_request,
-            ))
-            .layer(middleware::from_fn(require_csrf))
-            .layer(middleware::from_fn(security_headers));
+            )
+            .with_training_events(training_events),
+        ))
+        .layer(middleware::from_fn_with_state(
+            audit_middleware_state,
+            super::audit::audit_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            Arc::new(origins.into_iter().collect::<HashSet<_>>()),
+            cors,
+        ))
+        .layer(middleware::from_fn_with_state(
+            runtime_metrics,
+            observe_request,
+        ))
+        .layer(middleware::from_fn(require_csrf))
+        .layer(middleware::from_fn(security_headers));
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let operational_cleanup = super::retention::daily_time_from_env(

@@ -16,6 +16,7 @@ use axum::{
     routing::get,
 };
 use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
@@ -25,6 +26,44 @@ use crate::features::incidents::{
     },
     domain::IncidentStatusEvent,
 };
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrainingProgressEvent {
+    #[serde(rename = "type")]
+    pub event_type: String,
+    pub run_id: String,
+    pub phase_index: u8,
+    pub total_phases: u8,
+    pub progress: Option<u8>,
+    pub state: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl TrainingProgressEvent {
+    pub fn new(
+        run_id: impl Into<String>,
+        phase_index: u8,
+        total_phases: u8,
+        progress: Option<u8>,
+        state: impl Into<String>,
+        title: impl Into<String>,
+        detail: Option<String>,
+    ) -> Self {
+        Self {
+            event_type: "training_progress".to_owned(),
+            run_id: run_id.into(),
+            phase_index,
+            total_phases,
+            progress: progress.map(|p| p.min(100)),
+            state: state.into(),
+            title: title.into(),
+            detail,
+        }
+    }
+}
 
 const EVENT_PATH: &str = "/api/v1/events/incidents";
 const EVENT_PROTOCOL: &str = "aiops.events.v1";
@@ -52,6 +91,7 @@ pub struct IncidentWebSocketState {
     tickets: Arc<dyn EventTicketGrantStore>,
     allowed_origins: Arc<HashSet<String>>,
     events: broadcast::Sender<IncidentStatusEvent>,
+    training_events: Option<broadcast::Sender<TrainingProgressEvent>>,
     accounts: Arc<dyn SocketAccountStatus>,
 }
 
@@ -71,8 +111,17 @@ impl IncidentWebSocketState {
             tickets,
             allowed_origins: Arc::new(allowed_origins),
             events,
+            training_events: None,
             accounts,
         }
+    }
+
+    pub fn with_training_events(
+        mut self,
+        training_events: broadcast::Sender<TrainingProgressEvent>,
+    ) -> Self {
+        self.training_events = Some(training_events);
+        self
     }
 }
 
@@ -141,10 +190,22 @@ async fn upgrade_incident_stream(
     // Subscribe before completing the handshake so events emitted while the
     // upgrade is in flight are retained by the bounded broadcast channel.
     let receiver = state.events.subscribe();
+    let training_receiver = state
+        .training_events
+        .as_ref()
+        .map(broadcast::Sender::subscribe);
     ws.protocols([EVENT_PROTOCOL])
         .max_message_size(MAX_SOCKET_MESSAGE_BYTES)
         .max_frame_size(MAX_SOCKET_MESSAGE_BYTES)
-        .on_upgrade(move |socket| serve_events(socket, receiver, user_id, state.accounts.clone()))
+        .on_upgrade(move |socket| {
+            serve_events(
+                socket,
+                receiver,
+                training_receiver,
+                user_id,
+                state.accounts.clone(),
+            )
+        })
 }
 
 fn validate_handshake(
@@ -190,6 +251,7 @@ fn validate_handshake(
 async fn serve_events(
     socket: WebSocket,
     mut receiver: broadcast::Receiver<IncidentStatusEvent>,
+    mut training_receiver: Option<broadcast::Receiver<TrainingProgressEvent>>,
     user_id: Uuid,
     accounts: Arc<dyn SocketAccountStatus>,
 ) {
@@ -225,6 +287,29 @@ async fn serve_events(
                     // reloads authoritative current state via REST instead of implying replay.
                     Err(broadcast::error::RecvError::Lagged(_)) => break,
                     Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            training_event = async {
+                match training_receiver.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match training_event {
+                    Ok(event) => {
+                        if !matches!(accounts.is_active(user_id).await, Ok(true)) { break; }
+                        let payload = match serde_json::to_string(&event) {
+                            Ok(payload) => payload,
+                            Err(_) => break,
+                        };
+                        if sink.send(Message::Text(payload.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => {
+                        training_receiver = None;
+                    }
                 }
             }
         }

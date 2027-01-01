@@ -14,6 +14,7 @@ import {
 import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 
 const SELECTED_APP_KEY = 'srap.selectedAppId'
+const POLLING_PAUSED_KEY = 'healops.pollingPaused'
 const DEFAULT_REFRESH_SECONDS = 5
 
 interface ActiveApplicationContextValue {
@@ -37,11 +38,41 @@ const ActiveApplicationContext = createContext<ActiveApplicationContextValue | n
 export function ActiveApplicationProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth()
   const [apps, setApps] = useState<SupervisedApplicationSummary[]>([])
-  const [pollingPaused, setPollingPaused] = useState(false)
+  const [pollingPaused, setPollingPausedState] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem(POLLING_PAUSED_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const setPollingPaused = useCallback((paused: boolean) => {
+    setPollingPausedState(paused)
+    try {
+      if (paused) {
+        window.sessionStorage.setItem(POLLING_PAUSED_KEY, '1')
+      } else {
+        window.sessionStorage.removeItem(POLLING_PAUSED_KEY)
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
   const [savingColor, setSavingColor] = useState(false)
   const [savingRefresh, setSavingRefresh] = useState(false)
   const togglePollingPaused = useCallback(() => {
-    setPollingPaused((paused) => !paused)
+    setPollingPausedState((paused) => {
+      const next = !paused
+      try {
+        if (next) {
+          window.sessionStorage.setItem(POLLING_PAUSED_KEY, '1')
+        } else {
+          window.sessionStorage.removeItem(POLLING_PAUSED_KEY)
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
   }, [])
   const [selectedId, setSelectedId] = useState<string>(() => {
     try {

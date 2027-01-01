@@ -128,6 +128,11 @@ const MIGRATIONS: &[Migration] = &[
         script: "V23__operator_default_without_settings.sql",
         sql: include_str!("../../migrations/V23__operator_default_without_settings.sql"),
     },
+    Migration {
+        version: 24,
+        script: "V24__ml_training_samples_run_id.sql",
+        sql: include_str!("../../migrations/V24__ml_training_samples_run_id.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]
