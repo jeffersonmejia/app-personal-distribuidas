@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{Duration, Utc};
+use chrono::{Datelike, Duration, TimeZone, Utc};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use parking_lot::RwLock;
 use reqwest::Client;
@@ -19,11 +19,13 @@ use uuid::Uuid;
 use crate::features::applications::infrastructure::postgres::PostgresApplicationsRepository;
 use crate::features::auth::domain::AuthenticatedUser;
 use crate::features::incidents::domain::{IncidentStatus, IncidentStatusEvent};
+use crate::features::incidents::presentation::websocket::TrainingProgressEvent;
 use crate::features::intelligence::onnx_diagnosis::{OnnxPrediction, OnnxTreeEnsembleModel};
 use crate::features::observability::application::ports::TelemetrySnapshotSource;
 use crate::features::observability::domain::{ObservationState, ServiceNode};
 use crate::features::rules::application::hybrid_diagnosis::DiagnosisModelEvidence;
 use crate::features::rules::domain::RuleThresholds;
+use crate::runtime::fire_tests::ActiveLabFaultRegistry;
 
 const MAX_ARTIFACT_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 const DEFAULT_GITHUB_REPO: &str = "jeffersonmejia/app-personal-distribuidas";
@@ -51,7 +53,10 @@ pub struct TrainingHttpState {
     pool: Option<deadpool_postgres::Pool>,
     applications: Option<Arc<PostgresApplicationsRepository>>,
     events: Option<tokio::sync::broadcast::Sender<IncidentStatusEvent>>,
+    training_events: Option<tokio::sync::broadcast::Sender<TrainingProgressEvent>>,
+    lab_faults: ActiveLabFaultRegistry,
     db_sample_count: Arc<std::sync::atomic::AtomicUsize>,
+    retraining_in_flight: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -539,7 +544,10 @@ impl TrainingHttpState {
             pool: None,
             applications: None,
             events: None,
+            training_events: None,
+            lab_faults: ActiveLabFaultRegistry::new(),
             db_sample_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            retraining_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         state.reload_onnx_models();
         state
@@ -555,6 +563,41 @@ impl TrainingHttpState {
         self.applications = Some(applications);
         self.events = Some(events);
         self
+    }
+
+    pub fn with_training_events(
+        mut self,
+        training_events: tokio::sync::broadcast::Sender<TrainingProgressEvent>,
+    ) -> Self {
+        self.training_events = Some(training_events);
+        self
+    }
+
+    pub fn with_lab_faults(mut self, lab_faults: ActiveLabFaultRegistry) -> Self {
+        self.lab_faults = lab_faults;
+        self
+    }
+
+    fn emit_training_progress(
+        &self,
+        run_id: &str,
+        phase_index: u8,
+        progress: Option<u8>,
+        state: &str,
+        title: impl Into<String>,
+        detail: Option<String>,
+    ) {
+        if let Some(tx) = &self.training_events {
+            let _ = tx.send(TrainingProgressEvent::new(
+                run_id,
+                phase_index,
+                6,
+                progress,
+                state,
+                title,
+                detail,
+            ));
+        }
     }
 
     pub fn read_manifest(&self) -> Option<serde_json::Value> {
@@ -586,7 +629,8 @@ impl TrainingHttpState {
         let now_iso = now_dt.to_rfc3339();
         let mut lines = String::new();
         if needs_header {
-            lines.push_str("timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s\n");
+            lines.push_str(TRAINING_CSV_HEADER);
+            lines.push('\n');
         }
         let mut db_rows: Vec<MlSampleRow> = Vec::new();
         for node in snapshot.topology.nodes {
@@ -610,7 +654,7 @@ impl TrainingHttpState {
             } else {
                 1.0
             };
-            let label = if node.state == ObservationState::Down {
+            let observed_label = if node.state == ObservationState::Down {
                 "dependency_unavailable"
             } else if err >= 0.05 {
                 "http_5xx"
@@ -621,15 +665,30 @@ impl TrainingHttpState {
             } else {
                 "healthy"
             };
+            let (label, source, run_id) = match self.lab_faults.get_active(&node.id) {
+                Some(active_fault) => {
+                    let gt_label = if active_fault.diagnosis_label == "healthy" {
+                        observed_label.to_owned()
+                    } else {
+                        active_fault.diagnosis_label
+                    };
+                    (gt_label, "lab_ground_truth".to_owned(), active_fault.run_id)
+                }
+                None => (
+                    observed_label.to_owned(),
+                    "observed".to_owned(),
+                    String::new(),
+                ),
+            };
             let inc_next = i16::from(label != "healthy");
             lines.push_str(&format!(
-                "{now_iso},{},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},0.2000,0.0000,{running:.1},{label},{inc_next}\n",
+                "{now_iso},{},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},0.2000,0.0000,{running:.1},{label},{inc_next},{run_id}\n",
                 node.id
             ));
             db_rows.push(MlSampleRow {
                 captured_at_iso: now_iso.clone(),
                 service_id: node.id,
-                source: "observed".to_owned(),
+                source,
                 rps,
                 err,
                 p50,
@@ -641,8 +700,9 @@ impl TrainingHttpState {
                 hikari: 0.2,
                 dep_fail: 0.0,
                 running,
-                label: label.to_owned(),
+                label,
                 inc60: inc_next,
+                run_id,
             });
         }
         if !db_rows.is_empty() {
@@ -1248,6 +1308,8 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
     let seed_state = state.clone();
     tokio::spawn(async move {
         ensure_training_samples_table_and_seed(&seed_state).await;
+        // Run catch-up verification once on startup right after DB/state initialization.
+        maybe_run_scheduled_retraining(&seed_state).await;
     });
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
@@ -1258,7 +1320,9 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
             tick_count = tick_count.wrapping_add(1);
             if tick_count % 6 == 1 {
                 state.append_real_telemetry_sample();
-                maybe_run_scheduled_retraining(&state).await;
+                if tick_count > 1 {
+                    maybe_run_scheduled_retraining(&state).await;
+                }
             }
             let (diag_opt, pred_opt) = {
                 let guard = state.models.read();
@@ -2312,7 +2376,7 @@ async fn revoke_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -
     (StatusCode::OK, Json(run_colab_doctor_cmd().await)).into_response()
 }
 
-const TRAINING_CSV_HEADER: &str = "timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s";
+const TRAINING_CSV_HEADER: &str = "timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s,run_id";
 const INITIAL_SYNTHETIC_PER_CLASS: usize = 6_250; // 8 classes * 6,250 = 50,000 initial samples
 
 struct MlSampleRow {
@@ -2332,12 +2396,13 @@ struct MlSampleRow {
     running: f64,
     label: String,
     inc60: i16,
+    run_id: String,
 }
 
 impl MlSampleRow {
     fn to_csv_line(&self) -> String {
         format!(
-            "{},{},{:.3},{:.4},{:.2},{:.2},{:.2},{:.4},{:.4},{:.4},{:.4},{:.4},{:.2},{},{}",
+            "{},{},{:.3},{:.4},{:.2},{:.2},{:.2},{:.4},{:.4},{:.4},{:.4},{:.4},{:.2},{},{},{}",
             self.captured_at_iso,
             self.service_id,
             self.rps,
@@ -2353,6 +2418,7 @@ impl MlSampleRow {
             self.running,
             self.label,
             self.inc60,
+            self.run_id,
         )
     }
 }
@@ -2516,6 +2582,7 @@ fn generate_synthetic_seed_rows(per_class: usize) -> Vec<MlSampleRow> {
                 running: up,
                 label: label.to_owned(),
                 inc60,
+                run_id: String::new(),
             });
             row_idx += 1;
         }
@@ -2547,6 +2614,7 @@ async fn insert_ml_sample_batch(pool: &deadpool_postgres::Pool, rows: &[MlSample
         let running: Vec<f64> = chunk.iter().map(|r| r.running).collect();
         let label: Vec<&str> = chunk.iter().map(|r| r.label.as_str()).collect();
         let inc60: Vec<i16> = chunk.iter().map(|r| r.inc60).collect();
+        let run_id: Vec<&str> = chunk.iter().map(|r| r.run_id.as_str()).collect();
 
         let res = conn
             .execute(
@@ -2555,30 +2623,30 @@ async fn insert_ml_sample_batch(pool: &deadpool_postgres::Pool, rows: &[MlSample
                     requests_per_second, http_error_rate, http_p50_ms, http_p95_ms, http_p99_ms,
                     cpu_usage_ratio, memory_usage_ratio, jvm_heap_usage_ratio,
                     hikari_active_ratio, dependency_failure_ratio, container_running_ratio,
-                    diagnosis_label, incident_in_next_60s
+                    diagnosis_label, incident_in_next_60s, run_id
                 )
                 SELECT
                     t.captured_at::timestamptz, t.service_id, t.source,
                     t.rps, t.err, t.p50, t.p95, t.p99,
                     t.cpu, t.mem, t.heap,
                     t.hikari, t.dep_fail, t.running,
-                    t.label, t.inc60
+                    t.label, t.inc60, t.run_id
                 FROM UNNEST(
                     $1::text[], $2::text[], $3::text[],
                     $4::float8[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
                     $9::float8[], $10::float8[], $11::float8[],
                     $12::float8[], $13::float8[], $14::float8[],
-                    $15::text[], $16::int2[]
+                    $15::text[], $16::int2[], $17::text[]
                 ) AS t(
                     captured_at, service_id, source,
                     rps, err, p50, p95, p99,
                     cpu, mem, heap,
                     hikari, dep_fail, running,
-                    label, inc60
+                    label, inc60, run_id
                 )",
                 &[
                     &ts, &svc, &src, &rps, &err, &p50, &p95, &p99, &cpu, &mem, &heap, &hikari,
-                    &dep_fail, &running, &label, &inc60,
+                    &dep_fail, &running, &label, &inc60, &run_id,
                 ],
             )
             .await;
@@ -2616,12 +2684,18 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
             dependency_failure_ratio DOUBLE PRECISION NOT NULL,
             container_running_ratio DOUBLE PRECISION NOT NULL,
             diagnosis_label TEXT NOT NULL,
-            incident_in_next_60s SMALLINT NOT NULL
+            incident_in_next_60s SMALLINT NOT NULL,
+            run_id TEXT NOT NULL DEFAULT ''
         );
+        ALTER TABLE aiops.ml_training_samples
+            ADD COLUMN IF NOT EXISTS run_id TEXT NOT NULL DEFAULT '';
         CREATE INDEX IF NOT EXISTS idx_ml_samples_source_label
             ON aiops.ml_training_samples (source, diagnosis_label);
         CREATE INDEX IF NOT EXISTS idx_ml_samples_captured_at
             ON aiops.ml_training_samples (captured_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_ml_samples_run_id
+            ON aiops.ml_training_samples (run_id)
+            WHERE run_id <> '';
     ";
     if let Err(e) = conn.batch_execute(ddl).await {
         tracing::warn!(error = %e, "Failed creating aiops.ml_training_samples table");
@@ -2667,6 +2741,10 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
                     running: cols[12].trim().parse().unwrap_or(1.0),
                     label: cols[13].trim().to_owned(),
                     inc60: cols[14].trim().parse().unwrap_or(0),
+                    run_id: cols
+                        .get(15)
+                        .map(|v| v.trim().to_owned())
+                        .unwrap_or_default(),
                 });
             }
             if !rows.is_empty() && insert_ml_sample_batch(pool, &rows).await {
@@ -2724,6 +2802,10 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
                 running: cols[12].trim().parse().unwrap_or(1.0),
                 label: cols[13].trim().to_owned(),
                 inc60: cols[14].trim().parse().unwrap_or(0),
+                run_id: cols
+                    .get(15)
+                    .map(|v| v.trim().to_owned())
+                    .unwrap_or_default(),
             });
         }
         if !backfilled.is_empty() {
@@ -2756,7 +2838,7 @@ async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8
                     requests_per_second, http_error_rate, http_p50_ms, http_p95_ms, http_p99_ms,
                     cpu_usage_ratio, memory_usage_ratio, jvm_heap_usage_ratio,
                     hikari_active_ratio, dependency_failure_ratio, container_running_ratio,
-                    diagnosis_label, incident_in_next_60s
+                    diagnosis_label, incident_in_next_60s, COALESCE(run_id, '')
                  FROM aiops.ml_training_samples
                  ORDER BY captured_at ASC",
                 &[],
@@ -2785,6 +2867,7 @@ async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8
                 running: row.get(12),
                 label: label.clone(),
                 inc60: row.get(14),
+                run_id: row.get(15),
             };
             by_class
                 .entry(label.trim().to_owned())
@@ -2807,10 +2890,15 @@ async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8
             let trimmed = line.trim();
             let cols: Vec<&str> = trimmed.split(',').collect();
             if cols.len() >= 15 && !cols[13].trim().is_empty() {
+                let normalized = if cols.len() == 15 {
+                    format!("{trimmed},")
+                } else {
+                    trimmed.to_owned()
+                };
                 by_class
                     .entry(cols[13].trim().to_owned())
                     .or_default()
-                    .push(trimmed.to_owned());
+                    .push(normalized);
             }
         }
     }
@@ -2975,136 +3063,191 @@ async fn execute_healops_colab_training(
     run_id: &str,
     dataset_path: &Path,
 ) -> Result<usize, String> {
-    let session = "ml";
-    let sessions_out = run_wsl_colab(&["sessions".to_owned()]).await?;
-    let has_session = sessions_out.lines().any(|line| {
-        let trimmed = line.trim();
-        let name = trimmed
-            .strip_prefix('[')
-            .and_then(|rest| rest.split_once(']').map(|(n, _)| n))
-            .or_else(|| trimmed.split_whitespace().next());
-        name == Some(session)
-    });
-    if !has_session {
-        run_wsl_colab(&["new".to_owned(), "-s".to_owned(), session.to_owned()]).await?;
-    }
+    let result: Result<usize, String> = async {
+        let session = "ml";
+        state.emit_training_progress(
+            run_id,
+            1,
+            Some(15),
+            "running",
+            "Conectando con Google Colab",
+            Some("Verificando sesión remota en Ubuntu WSL…".to_owned()),
+        );
+        let sessions_out = run_wsl_colab(&["sessions".to_owned()]).await?;
+        let has_session = sessions_out.lines().any(|line| {
+            let trimmed = line.trim();
+            let name = trimmed
+                .strip_prefix('[')
+                .and_then(|rest| rest.split_once(']').map(|(n, _)| n))
+                .or_else(|| trimmed.split_whitespace().next());
+            name == Some(session)
+        });
+        if !has_session {
+            run_wsl_colab(&["new".to_owned(), "-s".to_owned(), session.to_owned()]).await?;
+        }
 
-    let trainer_path = locate_healops_colab_trainer().ok_or_else(|| {
-        "No se encontró train_healops_colab.py en apps/workloads/ml/src/".to_owned()
-    })?;
+        let trainer_path = locate_healops_colab_trainer().ok_or_else(|| {
+            "No se encontró train_healops_colab.py en apps/workloads/ml/src/".to_owned()
+        })?;
 
-    let dataset_wsl = to_wsl_path(dataset_path)?;
-    let trainer_wsl = to_wsl_path(&trainer_path)?;
+        let dataset_wsl = to_wsl_path(dataset_path)?;
+        let trainer_wsl = to_wsl_path(&trainer_path)?;
 
-    // Upload balanced stratified dataset and trainer script to Colab VM
-    run_wsl_colab(&[
-        "upload".to_owned(),
-        "-s".to_owned(),
-        session.to_owned(),
-        dataset_wsl,
-        "/content/balanced_stratified_dataset.csv".to_owned(),
-    ])
-    .await?;
-
-    run_wsl_colab(&[
-        "upload".to_owned(),
-        "-s".to_owned(),
-        session.to_owned(),
-        trainer_wsl,
-        "/content/train_healops_colab.py".to_owned(),
-    ])
-    .await?;
-
-    // Ensure skl2onnx and onnxruntime are available on the Colab VM
-    let deps_script = state.artifacts_dir.join("_colab_ensure_deps.py");
-    let _ = fs::write(
-        &deps_script,
-        "import subprocess, sys\ntry:\n    import skl2onnx, onnxruntime, onnx, sklearn\nexcept ImportError:\n    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'scikit-learn', 'onnx', 'onnxruntime', 'skl2onnx'])\nprint('deps-ok')\n",
-    );
-    let deps_wsl = to_wsl_path(&deps_script)?;
-    run_wsl_colab(&[
-        "exec".to_owned(),
-        "-s".to_owned(),
-        session.to_owned(),
-        "--timeout".to_owned(),
-        "300".to_owned(),
-        "-f".to_owned(),
-        deps_wsl,
-    ])
-    .await?;
-
-    // Run training on Colab VM
-    let launcher_script = state.artifacts_dir.join("_colab_run_healops.py");
-    let _ = fs::write(
-        &launcher_script,
-        "import runpy\nrunpy.run_path('/content/train_healops_colab.py', run_name='__main__')\n",
-    );
-    let launcher_wsl = to_wsl_path(&launcher_script)?;
-    let train_out = run_wsl_colab(&[
-        "exec".to_owned(),
-        "-s".to_owned(),
-        session.to_owned(),
-        "--timeout".to_owned(),
-        "0".to_owned(),
-        "--env".to_owned(),
-        format!("HEALOPS_RUN_ID={run_id}"),
-        "--env".to_owned(),
-        "HEALOPS_DATASET_PATH=/content/balanced_stratified_dataset.csv".to_owned(),
-        "--env".to_owned(),
-        "HEALOPS_OUTPUT_DIR=/content/healops-out".to_owned(),
-        "-f".to_owned(),
-        launcher_wsl,
-    ])
-    .await?;
-    tracing::info!(run_id = %run_id, output = %train_out.trim(), "Colab remote training finished");
-
-    // Download trained ONNX artifacts and manifest directly into artifacts_dir
-    let mut downloaded = 0usize;
-    let now_iso = Utc::now().to_rfc3339();
-    let mut pulled = Vec::new();
-    for name in [
-        "diagnosis_rf_healops.onnx",
-        "prediction_rf_healops.onnx",
-        "manifest.json",
-    ] {
-        let local_target = state.artifacts_dir.join(name);
-        let target_wsl = to_wsl_path(&local_target)?;
+        state.emit_training_progress(
+            run_id,
+            2,
+            Some(30),
+            "running",
+            "Subiendo dataset a Colab",
+            Some("Transfiriendo dataset balanceado y script de entrenamiento…".to_owned()),
+        );
+        // Upload balanced stratified dataset and trainer script to Colab VM
         run_wsl_colab(&[
-            "download".to_owned(),
+            "upload".to_owned(),
             "-s".to_owned(),
             session.to_owned(),
-            format!("/content/healops-out/{name}"),
-            target_wsl,
+            dataset_wsl,
+            "/content/balanced_stratified_dataset.csv".to_owned(),
         ])
         .await?;
-        if let Ok(bytes) = fs::read(&local_target)
-            && !bytes.is_empty()
+
+        run_wsl_colab(&[
+            "upload".to_owned(),
+            "-s".to_owned(),
+            session.to_owned(),
+            trainer_wsl,
+            "/content/train_healops_colab.py".to_owned(),
+        ])
+        .await?;
+
+        state.emit_training_progress(
+            run_id,
+            3,
+            Some(45),
+            "running",
+            "Preparando entorno Colab",
+            Some("Verificando dependencias ONNX y scikit-learn…".to_owned()),
+        );
+        // Ensure skl2onnx and onnxruntime are available on the Colab VM
+        let deps_script = state.artifacts_dir.join("_colab_ensure_deps.py");
+        let _ = fs::write(
+            &deps_script,
+            "import subprocess, sys\ntry:\n    import skl2onnx, onnxruntime, onnx, sklearn\nexcept ImportError:\n    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'scikit-learn', 'onnx', 'onnxruntime', 'skl2onnx'])\nprint('deps-ok')\n",
+        );
+        let deps_wsl = to_wsl_path(&deps_script)?;
+        run_wsl_colab(&[
+            "exec".to_owned(),
+            "-s".to_owned(),
+            session.to_owned(),
+            "--timeout".to_owned(),
+            "300".to_owned(),
+            "-f".to_owned(),
+            deps_wsl,
+        ])
+        .await?;
+
+        state.emit_training_progress(
+            run_id,
+            4,
+            Some(65),
+            "running",
+            "Entrenando modelos en Colab",
+            Some("Ejecutando Random Forest de diagnóstico y predicción…".to_owned()),
+        );
+        // Run training on Colab VM
+        let launcher_script = state.artifacts_dir.join("_colab_run_healops.py");
+        let _ = fs::write(
+            &launcher_script,
+            "import runpy\nrunpy.run_path('/content/train_healops_colab.py', run_name='__main__')\n",
+        );
+        let launcher_wsl = to_wsl_path(&launcher_script)?;
+        let train_out = run_wsl_colab(&[
+            "exec".to_owned(),
+            "-s".to_owned(),
+            session.to_owned(),
+            "--timeout".to_owned(),
+            "0".to_owned(),
+            "--env".to_owned(),
+            format!("HEALOPS_RUN_ID={run_id}"),
+            "--env".to_owned(),
+            "HEALOPS_DATASET_PATH=/content/balanced_stratified_dataset.csv".to_owned(),
+            "--env".to_owned(),
+            "HEALOPS_OUTPUT_DIR=/content/healops-out".to_owned(),
+            "-f".to_owned(),
+            launcher_wsl,
+        ])
+        .await?;
+        tracing::info!(run_id = %run_id, output = %train_out.trim(), "Colab remote training finished");
+
+        state.emit_training_progress(
+            run_id,
+            5,
+            Some(85),
+            "running",
+            "Descargando artefactos ONNX",
+            Some("Obteniendo modelos entrenados y manifiesto…".to_owned()),
+        );
+        // Download trained ONNX artifacts and manifest directly into artifacts_dir
+        let mut downloaded = 0usize;
+        let now_iso = Utc::now().to_rfc3339();
+        let mut pulled = Vec::new();
+        for name in [
+            "diagnosis_rf_healops.onnx",
+            "prediction_rf_healops.onnx",
+            "manifest.json",
+        ] {
+            let local_target = state.artifacts_dir.join(name);
+            let target_wsl = to_wsl_path(&local_target)?;
+            run_wsl_colab(&[
+                "download".to_owned(),
+                "-s".to_owned(),
+                session.to_owned(),
+                format!("/content/healops-out/{name}"),
+                target_wsl,
+            ])
+            .await?;
+            if let Ok(bytes) = fs::read(&local_target)
+                && !bytes.is_empty()
+            {
+                pulled.push(UploadedArtifactInfo {
+                    filename: name.to_owned(),
+                    kind: classify_artifact_kind(name),
+                    size_bytes: bytes.len(),
+                    sha256: hex::encode(Sha256::digest(&bytes)),
+                    uploaded_at: now_iso.clone(),
+                    source: "colab-wsl".to_owned(),
+                });
+                downloaded += 1;
+            }
+        }
+        if downloaded < 3 {
+            return Err("Colab no generó todos los artefactos ONNX esperados.".to_owned());
+        }
         {
-            pulled.push(UploadedArtifactInfo {
-                filename: name.to_owned(),
-                kind: classify_artifact_kind(name),
-                size_bytes: bytes.len(),
-                sha256: hex::encode(Sha256::digest(&bytes)),
-                uploaded_at: now_iso.clone(),
-                source: "colab-wsl".to_owned(),
-            });
-            downloaded += 1;
+            let mut guard = state.inner.write();
+            for info in pulled {
+                guard
+                    .active_artifacts
+                    .retain(|existing| existing.filename != info.filename);
+                guard.active_artifacts.push(info);
+            }
+            state.persist(&guard);
         }
+        Ok(downloaded)
     }
-    if downloaded < 3 {
-        return Err("Colab no generó todos los artefactos ONNX esperados.".to_owned());
+    .await;
+
+    if let Err(ref raw_err) = result {
+        state.emit_training_progress(
+            run_id,
+            6,
+            None,
+            "error",
+            "Error en entrenamiento Colab",
+            Some(humanize_colab_error(raw_err)),
+        );
     }
-    {
-        let mut guard = state.inner.write();
-        for info in pulled {
-            guard
-                .active_artifacts
-                .retain(|existing| existing.filename != info.filename);
-            guard.active_artifacts.push(info);
-        }
-        state.persist(&guard);
-    }
-    Ok(downloaded)
+    result
 }
 
 async fn run_colab_wsl_training(
@@ -3255,6 +3398,16 @@ async fn run_colab_wsl_training(
                     Some("Modelo ONNX activo y verificado.".to_owned()),
                     "completed",
                 );
+                bg_state.emit_training_progress(
+                    &bg_run_id,
+                    6,
+                    Some(100),
+                    "success",
+                    "Modelo ONNX actualizado",
+                    Some(format!(
+                        "{total_rows} muestras balanceadas activadas en inferencia."
+                    )),
+                );
                 format!(
                     "Entrenamiento {bg_run_id} completado ({total_rows} muestras balanceadas y estratificadas)."
                 )
@@ -3282,39 +3435,103 @@ async fn run_colab_wsl_training(
         .into_response()
 }
 
+fn local_window_at(date: chrono::NaiveDate, hour: u32) -> Option<chrono::DateTime<chrono::Local>> {
+    let naive = date.and_hms_opt(hour, 0, 0)?;
+    chrono::Local
+        .from_local_datetime(&naive)
+        .earliest()
+        .or_else(|| chrono::Local.from_local_datetime(&naive).latest())
+}
+
+fn compute_last_due_window(
+    now_local: chrono::DateTime<chrono::Local>,
+    frequency: &str,
+    schedule_hour: u8,
+) -> chrono::DateTime<Utc> {
+    let hour = u32::from(schedule_hour.min(23));
+    let today = now_local.date_naive();
+    let chosen_local = match frequency {
+        "every_12h" => {
+            let h1 = hour % 12;
+            let h2 = h1 + 12;
+            let yesterday = today - Duration::days(1);
+            [
+                local_window_at(yesterday, h1),
+                local_window_at(yesterday, h2),
+                local_window_at(today, h1),
+                local_window_at(today, h2),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|dt| *dt <= now_local)
+            .max()
+        }
+        "weekly" => {
+            let days_from_monday = i64::from(now_local.weekday().num_days_from_monday());
+            let this_monday = today - Duration::days(days_from_monday);
+            let prev_monday = this_monday - Duration::days(7);
+            match local_window_at(this_monday, hour) {
+                Some(dt) if dt <= now_local => Some(dt),
+                _ => local_window_at(prev_monday, hour),
+            }
+        }
+        _ => {
+            let yesterday = today - Duration::days(1);
+            match local_window_at(today, hour) {
+                Some(dt) if dt <= now_local => Some(dt),
+                _ => local_window_at(yesterday, hour),
+            }
+        }
+    };
+    chosen_local
+        .map(|dt| dt.with_timezone(&Utc))
+        .unwrap_or_else(|| now_local.with_timezone(&Utc))
+}
+
+struct RetrainingInFlightGuard(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for RetrainingInFlightGuard {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
 async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
-    let (schedule, integrations) = {
+    let (schedule, integrations, active_running) = {
         let guard = state.inner.read();
+        let active_running = guard
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.status == "running");
         (
             guard.retraining_schedule.clone(),
             guard.integrations.clone(),
+            active_running,
         )
     };
-    if !schedule.enabled {
+    if !schedule.enabled || active_running {
         return;
     }
 
-    let now = Utc::now();
-    let local_hour = chrono::Local::now()
-        .format("%H")
-        .to_string()
-        .parse::<u8>()
-        .unwrap_or(0);
+    let now_local = chrono::Local::now();
+    let now = now_local.with_timezone(&Utc);
     let min_interval_hours: i64 = match schedule.frequency.as_str() {
         "every_12h" => 12,
         "weekly" => 168,
         _ => 24,
     };
+    let last_due_window = compute_last_due_window(now_local, &schedule.frequency, schedule.hour);
 
     if let Some(last_iso) = schedule.last_triggered_at.as_deref()
         && let Ok(last_dt) = chrono::DateTime::parse_from_rfc3339(last_iso)
-        && (now - last_dt.with_timezone(&Utc)).num_hours() < min_interval_hours
     {
-        return;
-    }
-
-    if schedule.frequency != "every_12h" && local_hour != schedule.hour {
-        return;
+        let last_utc = last_dt.with_timezone(&Utc);
+        if last_utc >= last_due_window {
+            return;
+        }
+        if (now - last_utc).num_hours() < min_interval_hours {
+            return;
+        }
     }
 
     let current_samples = state.real_samples_count();
@@ -3323,7 +3540,21 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
         return;
     }
 
-    let (csv_bytes, _total_rows, _class_count) = build_balanced_stratified_dataset(state).await;
+    if state
+        .retraining_in_flight
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return;
+    }
+    let in_flight_guard = RetrainingInFlightGuard(state.retraining_in_flight.clone());
+
+    let (csv_bytes, total_rows, _class_count) = build_balanced_stratified_dataset(state).await;
     if integrations.drive_configured() {
         let upload_res =
             upload_csv_to_google_drive(&state.http_client, &integrations, &csv_bytes).await;
@@ -3337,18 +3568,38 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
         &csv_bytes,
     );
     if schedule.execution_mode == "colab_wsl" {
+        let run_id = format!("healops-sched-{}", now.format("%Y%m%d-%H%M%S"));
         let doctor = run_colab_doctor_cmd().await;
         if !doctor.ready {
+            let msg = "Requiere autorizar Google Colab en Ajustes → Modelo IA.".to_owned();
+            state.emit_training_progress(
+                &run_id,
+                1,
+                None,
+                "error",
+                "Reentrenamiento pendiente",
+                Some(msg.clone()),
+            );
             let mut guard = state.inner.write();
-            guard.retraining_schedule.last_status =
-                Some("Requiere autorizar Google Colab en Ajustes → Modelo IA.".to_owned());
+            guard.retraining_schedule.last_status = Some(msg);
             state.persist(&guard);
             return;
         }
-        let run_id = format!("healops-sched-{}", now.format("%Y%m%d-%H%M%S"));
+
+        state.emit_training_progress(
+            &run_id,
+            1,
+            Some(10),
+            "running",
+            "Reentrenamiento automático",
+            Some(format!(
+                "Iniciando Colab WSL con {total_rows} muestras balanceadas…"
+            )),
+        );
         let bg_state = state.clone();
         let bg_run_id = run_id.clone();
         tokio::spawn(async move {
+            let _guard = in_flight_guard;
             let dataset_path = bg_state
                 .artifacts_dir
                 .join("balanced_stratified_dataset.csv");
@@ -3361,7 +3612,17 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
             {
                 Ok(_) => {
                     bg_state.reload_onnx_models();
-                    format!("Entrenamiento automático {bg_run_id} completado en Colab WSL.")
+                    let ok_msg =
+                        format!("Entrenamiento automático {bg_run_id} completado en Colab WSL.");
+                    bg_state.emit_training_progress(
+                        &bg_run_id,
+                        6,
+                        Some(100),
+                        "success",
+                        "Modelo ONNX actualizado",
+                        Some(ok_msg.clone()),
+                    );
+                    ok_msg
                 }
                 Err(raw_err) => {
                     tracing::warn!(run_id = %bg_run_id, error = %raw_err, "Scheduled Colab training failed");
@@ -4136,9 +4397,8 @@ async fn generate_dataset_csv(
     let baseline_end_utc = (start + Duration::seconds(baseline_end_idx as i64)).to_rfc3339();
 
     let mut csv = String::with_capacity(row_count * 125);
-    csv.push_str(
-        "timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s\n",
-    );
+    csv.push_str(TRAINING_CSV_HEADER);
+    csv.push('\n');
 
     let mut rng = Rng64::new((now.timestamp_nanos_opt().unwrap_or(20261225) as u64) ^ 0x5A17_C0DE);
     let mut label_counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -4261,7 +4521,7 @@ async fn generate_dataset_csv(
         *label_counts.entry(label.to_owned()).or_insert(0) += 1;
 
         csv.push_str(&format!(
-            "{ts},{svc_id},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},{hikari:.4},{dep_fail:.4},{running:.1},{label},{incident_next_60s}\n"
+            "{ts},{svc_id},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},{hikari:.4},{dep_fail:.4},{running:.1},{label},{incident_next_60s},\n"
         ));
     }
 
@@ -4285,8 +4545,12 @@ async fn generate_dataset_csv(
     let real_buffer_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
     if let Ok(real_buf) = fs::read_to_string(&real_buffer_path) {
         for line in real_buf.lines().skip(1) {
-            if !line.trim().is_empty() {
-                csv.push_str(line);
+            let trimmed = line.trim();
+            if !trimmed.is_empty() {
+                csv.push_str(trimmed);
+                if trimmed.split(',').count() == 15 {
+                    csv.push(',');
+                }
                 csv.push('\n');
             }
         }
@@ -4444,6 +4708,29 @@ async fn report_colab_phase(
         state.persist(&guard);
         cloned
     };
+
+    let phase_title = updated_run
+        .phases
+        .iter()
+        .find(|p| p.index == payload.phase_index)
+        .map(|p| p.title.clone())
+        .unwrap_or_else(|| format!("Fase {}/6", payload.phase_index));
+    let ws_state = if payload.status == "failed" || payload.status == "error" {
+        "error"
+    } else if payload.phase_index == 6 && payload.status == "completed" {
+        "success"
+    } else {
+        "running"
+    };
+    let progress = ((u16::from(payload.phase_index) * 100) / 6).min(100) as u8;
+    state.emit_training_progress(
+        &payload.run_id,
+        payload.phase_index,
+        Some(progress),
+        ws_state,
+        phase_title,
+        payload.summary.clone(),
+    );
 
     (StatusCode::OK, Json(updated_run)).into_response()
 }
