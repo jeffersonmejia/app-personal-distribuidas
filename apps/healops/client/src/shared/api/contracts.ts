@@ -376,6 +376,17 @@ export interface IncidentStatusEvent {
   payload: { status: IncidentStatus }
 }
 
+export interface TrainingProgressEvent {
+  type: 'training_progress'
+  runId: string
+  phaseIndex: number
+  totalPhases: number
+  progress: number | null
+  state: 'running' | 'success' | 'error'
+  title: string
+  detail?: string
+}
+
 export type UserRole = 'ADMIN' | 'DESARROLLADOR' | 'OPERADOR'
 
 export type AppModuleKey =

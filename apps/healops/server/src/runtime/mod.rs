@@ -4,7 +4,7 @@ mod audit;
 mod avatar_files;
 pub mod containers;
 mod feedback;
-mod fire_tests;
+pub mod fire_tests;
 mod hybrid_diagnosis;
 mod logs;
 pub mod migrations;
