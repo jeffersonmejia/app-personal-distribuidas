@@ -748,7 +748,7 @@ export function TrainingPage() {
                 {wizardStep === 1
                   ? 'Instala automáticamente las herramientas necesarias dentro de tu Ubuntu WSL.'
                   : wizardStep === 2
-                    ? 'Aprueba el acceso oficial de Google Colab y Google Drive. Tus credenciales se quedan solo en tu Ubuntu WSL.'
+                    ? 'Aprueba el acceso oficial de Google Colab. Tus credenciales se quedan solo en tu Ubuntu WSL.'
                     : 'El servidor ya puede entrenar automáticamente según tu horario.'}
               </p>
             </div>

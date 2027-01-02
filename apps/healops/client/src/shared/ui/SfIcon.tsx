@@ -45,6 +45,11 @@ export type SfIconName =
   | 'docText'
   | 'map'
   | 'flask'
+  | 'pencil'
+  | 'globe'
+  | 'github'
+  | 'gitBranch'
+  | 'terminal'
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName
@@ -408,6 +413,54 @@ export function SfIcon({ name, size = 18, className, ...rest }: SfIconProps) {
           <path d="M9.25 3.75h5.5" />
           <path d="M10.25 3.75v5.1L5.7 16.9a2.1 2.1 0 0 0 1.82 3.15h8.96a2.1 2.1 0 0 0 1.82-3.15l-4.55-8.05v-5.1" />
           <path d="M7.8 14.75h8.4" />
+        </svg>
+      )
+    // SF Symbol: pencil
+    case 'pencil':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M16.86 3.94a2.12 2.12 0 0 1 3 3L8.25 18.55 4 19.75l1.2-4.25L16.86 3.94Z" />
+          <path d="m14.75 6.05 3.2 3.2" />
+        </svg>
+      )
+    // SF Symbol: globe
+    case 'globe':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M3.8 12h16.4" />
+          <path d="M12 3.5c2.6 2.3 4 5.3 4 8.5s-1.4 6.2-4 8.5c-2.6-2.3-4-5.3-4-8.5s1.4-6.2 4-8.5Z" />
+        </svg>
+      )
+    // Brand: GitHub mark
+    case 'github':
+      return (
+        <svg {...shared} fill="currentColor">
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M12 2.25a9.75 9.75 0 0 0-3.08 19c.49.09.67-.21.67-.47v-1.7c-2.72.59-3.29-1.15-3.29-1.15-.44-1.13-1.09-1.43-1.09-1.43-.89-.61.07-.6.07-.6.98.07 1.5 1.01 1.5 1.01.87 1.5 2.29 1.06 2.85.81.09-.63.34-1.06.62-1.31-2.17-.25-4.46-1.09-4.46-4.84 0-1.07.38-1.94 1.01-2.63-.1-.25-.44-1.24.1-2.59 0 0 .82-.26 2.68 1a9.35 9.35 0 0 1 4.88 0c1.86-1.26 2.68-1 2.68-1 .54 1.35.2 2.34.1 2.59.63.69 1.01 1.56 1.01 2.63 0 3.76-2.29 4.59-4.47 4.83.35.3.66.9.66 1.81v2.68c0 .26.18.57.68.47A9.75 9.75 0 0 0 12 2.25Z"
+          />
+        </svg>
+      )
+    // Git branch
+    case 'gitBranch':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="7" cy="6" r="2.25" />
+          <circle cx="7" cy="18" r="2.25" />
+          <circle cx="17" cy="8.5" r="2.25" />
+          <path d="M7 8.25v7.5" />
+          <path d="M17 10.75a5.5 5.5 0 0 1-5.5 5.5H9.25" />
+        </svg>
+      )
+    // SF Symbol: terminal
+    case 'terminal':
+      return (
+        <svg {...shared} fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3.25" y="4.5" width="17.5" height="15" rx="3" />
+          <path d="m7.75 9.5 2.75 2.5-2.75 2.5" />
+          <path d="M12.5 14.5h3.75" />
         </svg>
       )
   }

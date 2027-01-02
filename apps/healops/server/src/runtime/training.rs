@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -682,7 +682,7 @@ impl TrainingHttpState {
             };
             let inc_next = i16::from(label != "healthy");
             lines.push_str(&format!(
-                "{now_iso},{},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},0.2000,0.0000,{running:.1},{label},{inc_next},{run_id}\n",
+                "{now_iso},{},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},0.2000,0.0000,{running:.1},{label},{inc_next},{run_id},{source}\n",
                 node.id
             ));
             db_rows.push(MlSampleRow {
@@ -2376,8 +2376,9 @@ async fn revoke_colab_wsl_auth(Extension(actor): Extension<AuthenticatedUser>) -
     (StatusCode::OK, Json(run_colab_doctor_cmd().await)).into_response()
 }
 
-const TRAINING_CSV_HEADER: &str = "timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s,run_id";
+const TRAINING_CSV_HEADER: &str = "timestamp_utc,service_id,requests_per_second,http_error_rate,http_p50_ms,http_p95_ms,http_p99_ms,cpu_usage_ratio,memory_usage_ratio,jvm_heap_usage_ratio,hikari_active_ratio,dependency_failure_ratio,container_running_ratio,diagnosis_label,incident_in_next_60s,run_id,source";
 const INITIAL_SYNTHETIC_PER_CLASS: usize = 6_250; // 8 classes * 6,250 = 50,000 initial samples
+const MAX_SYNTHETIC_FALLBACK_PER_CLASS: usize = 500;
 
 struct MlSampleRow {
     captured_at_iso: String,
@@ -2401,8 +2402,13 @@ struct MlSampleRow {
 
 impl MlSampleRow {
     fn to_csv_line(&self) -> String {
+        let source = if self.source.trim().is_empty() {
+            "observed"
+        } else {
+            self.source.trim()
+        };
         format!(
-            "{},{},{:.3},{:.4},{:.2},{:.2},{:.2},{:.4},{:.4},{:.4},{:.4},{:.4},{:.2},{},{},{}",
+            "{},{},{:.3},{:.4},{:.2},{:.2},{:.2},{:.4},{:.4},{:.4},{:.4},{:.4},{:.2},{},{},{},{}",
             self.captured_at_iso,
             self.service_id,
             self.rps,
@@ -2419,8 +2425,37 @@ impl MlSampleRow {
             self.label,
             self.inc60,
             self.run_id,
+            source,
         )
     }
+}
+
+fn parse_real_buffer_csv_line(trimmed: &str) -> Option<(String, String, String)> {
+    let cols: Vec<&str> = trimmed.split(',').collect();
+    if cols.len() < 15 {
+        return None;
+    }
+    let label = cols[13].trim();
+    if label.is_empty() {
+        return None;
+    }
+    let run_id = cols.get(15).map(|v| v.trim()).unwrap_or("");
+    let source = cols
+        .get(16)
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .unwrap_or(if run_id.is_empty() {
+            "live_telemetry"
+        } else {
+            "lab_ground_truth"
+        });
+    let normalized = match cols.len() {
+        15 => format!("{trimmed},,{source}"),
+        16 => format!("{trimmed},{source}"),
+        _ if cols[16].trim().is_empty() => format!("{},{source}", cols[..16].join(",")),
+        _ => trimmed.to_owned(),
+    };
+    Some((label.to_owned(), source.to_owned(), normalized))
 }
 
 fn generate_synthetic_seed_rows(per_class: usize) -> Vec<MlSampleRow> {
@@ -2785,10 +2820,26 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
             if cols.len() < 15 {
                 continue;
             }
+            let run_id = cols
+                .get(15)
+                .map(|v| v.trim().to_owned())
+                .unwrap_or_default();
+            let source = cols
+                .get(16)
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| {
+                    if run_id.is_empty() {
+                        "observed".to_owned()
+                    } else {
+                        "lab_ground_truth".to_owned()
+                    }
+                });
             backfilled.push(MlSampleRow {
                 captured_at_iso: cols[0].trim().to_owned(),
                 service_id: cols[1].trim().to_owned(),
-                source: "observed".to_owned(),
+                source,
                 rps: cols[2].trim().parse().unwrap_or(0.0),
                 err: cols[3].trim().parse().unwrap_or(0.0),
                 p50: cols[4].trim().parse().unwrap_or(0.0),
@@ -2802,10 +2853,7 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
                 running: cols[12].trim().parse().unwrap_or(1.0),
                 label: cols[13].trim().to_owned(),
                 inc60: cols[14].trim().parse().unwrap_or(0),
-                run_id: cols
-                    .get(15)
-                    .map(|v| v.trim().to_owned())
-                    .unwrap_or_default(),
+                run_id,
             });
         }
         if !backfilled.is_empty() {
@@ -2826,7 +2874,8 @@ async fn ensure_training_samples_table_and_seed(state: &TrainingHttpState) {
 
 async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8>, usize, usize) {
     let latest_path = state.artifacts_dir.join("latest_dataset.csv");
-    let mut by_class: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut real_by_class: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut synthetic_by_class: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     if let Some(pool) = state.pool.as_ref()
         && let Ok(conn) = pool.get().await
@@ -2838,7 +2887,8 @@ async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8
                     requests_per_second, http_error_rate, http_p50_ms, http_p95_ms, http_p99_ms,
                     cpu_usage_ratio, memory_usage_ratio, jvm_heap_usage_ratio,
                     hikari_active_ratio, dependency_failure_ratio, container_running_ratio,
-                    diagnosis_label, incident_in_next_60s, COALESCE(run_id, '')
+                    diagnosis_label, incident_in_next_60s, COALESCE(run_id, ''),
+                    COALESCE(NULLIF(BTRIM(source), ''), 'observed')
                  FROM aiops.ml_training_samples
                  ORDER BY captured_at ASC",
                 &[],
@@ -2847,13 +2897,15 @@ async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8
     {
         for row in rows {
             let label: String = row.get(13);
-            if label.trim().is_empty() {
+            let label_trimmed = label.trim();
+            if label_trimmed.is_empty() {
                 continue;
             }
+            let source: String = row.get(16);
             let sample = MlSampleRow {
                 captured_at_iso: row.get(0),
                 service_id: row.get(1),
-                source: String::new(),
+                source: source.clone(),
                 rps: row.get(2),
                 err: row.get(3),
                 p50: row.get(4),
@@ -2865,77 +2917,92 @@ async fn build_balanced_stratified_dataset(state: &TrainingHttpState) -> (Vec<u8
                 hikari: row.get(10),
                 dep_fail: row.get(11),
                 running: row.get(12),
-                label: label.clone(),
+                label: label_trimmed.to_owned(),
                 inc60: row.get(14),
                 run_id: row.get(15),
             };
-            by_class
-                .entry(label.trim().to_owned())
-                .or_default()
-                .push(sample.to_csv_line());
+            if source.trim() == "synthetic_seed" {
+                synthetic_by_class
+                    .entry(label_trimmed.to_owned())
+                    .or_default()
+                    .push(sample.to_csv_line());
+            } else {
+                real_by_class
+                    .entry(label_trimmed.to_owned())
+                    .or_default()
+                    .push(sample.to_csv_line());
+            }
         }
     }
 
-    if by_class.is_empty() {
-        for sample in generate_synthetic_seed_rows(INITIAL_SYNTHETIC_PER_CLASS) {
-            by_class
-                .entry(sample.label.clone())
-                .or_default()
-                .push(sample.to_csv_line());
-        }
+    if real_by_class.is_empty() {
         let observed_csv =
             fs::read_to_string(state.artifacts_dir.join("real_telemetry_buffer.csv"))
                 .unwrap_or_default();
         for line in observed_csv.lines().skip(1) {
-            let trimmed = line.trim();
-            let cols: Vec<&str> = trimmed.split(',').collect();
-            if cols.len() >= 15 && !cols[13].trim().is_empty() {
-                let normalized = if cols.len() == 15 {
-                    format!("{trimmed},")
+            if let Some((label, source, normalized)) = parse_real_buffer_csv_line(line.trim()) {
+                if source == "synthetic_seed" {
+                    synthetic_by_class
+                        .entry(label)
+                        .or_default()
+                        .push(normalized);
                 } else {
-                    trimmed.to_owned()
-                };
-                by_class
-                    .entry(cols[13].trim().to_owned())
-                    .or_default()
-                    .push(normalized);
+                    real_by_class.entry(label).or_default().push(normalized);
+                }
             }
         }
     }
 
-    let max_per_class = by_class
-        .values()
-        .map(Vec::len)
-        .max()
-        .unwrap_or(INITIAL_SYNTHETIC_PER_CLASS);
-    let target_per_class = max_per_class.clamp(INITIAL_SYNTHETIC_PER_CLASS, 12_500);
-    let mut balanced_buckets: Vec<Vec<String>> = Vec::with_capacity(by_class.len());
-    for rows in by_class.into_values() {
-        let len = rows.len();
-        let mut bucket = Vec::with_capacity(target_per_class);
-        if len >= target_per_class {
-            for idx in 0..target_per_class {
-                let pick = (idx * len) / target_per_class;
-                bucket.push(rows[pick].clone());
-            }
+    if real_by_class.is_empty() && synthetic_by_class.is_empty() {
+        for sample in generate_synthetic_seed_rows(MAX_SYNTHETIC_FALLBACK_PER_CLASS) {
+            synthetic_by_class
+                .entry(sample.label.clone())
+                .or_default()
+                .push(sample.to_csv_line());
+        }
+    }
+
+    let all_classes: BTreeSet<String> = real_by_class
+        .keys()
+        .chain(synthetic_by_class.keys())
+        .cloned()
+        .collect();
+
+    let mut real_lines: Vec<String> = Vec::new();
+    let mut synthetic_lines: Vec<String> = Vec::new();
+    for class_name in &all_classes {
+        let real_count = if let Some(rows) = real_by_class.get(class_name) {
+            real_lines.extend(rows.iter().cloned());
+            rows.len()
         } else {
-            for idx in 0..target_per_class {
-                bucket.push(rows[idx % len].clone());
+            0
+        };
+
+        let synth_budget = MAX_SYNTHETIC_FALLBACK_PER_CLASS.saturating_sub(real_count);
+        if synth_budget > 0
+            && let Some(synth_rows) = synthetic_by_class.get(class_name)
+            && !synth_rows.is_empty()
+        {
+            let take = synth_budget.min(synth_rows.len());
+            for idx in 0..take {
+                let pick = (idx * synth_rows.len()) / take;
+                synthetic_lines.push(synth_rows[pick].clone());
             }
         }
-        balanced_buckets.push(bucket);
     }
 
-    let class_count = balanced_buckets.len();
-    let total_rows = class_count * target_per_class;
-    let mut out = String::with_capacity(total_rows * 125 + 256);
+    let class_count = all_classes.len();
+    let total_rows = real_lines.len() + synthetic_lines.len();
+    let mut out = String::with_capacity(total_rows * 140 + 256);
     out.push_str(TRAINING_CSV_HEADER);
     out.push('\n');
-    for row_i in 0..target_per_class {
-        for bucket in &balanced_buckets {
-            out.push_str(&bucket[row_i]);
-            out.push('\n');
-        }
+    for line in &real_lines {
+        out.push_str(line);
+        out.push('\n');
+    }
+    for line in &synthetic_lines {
+        out.push_str(line);
+        out.push('\n');
     }
 
     let bytes = out.into_bytes();
@@ -3128,11 +3195,11 @@ async fn execute_healops_colab_training(
             "Preparando entorno Colab",
             Some("Verificando dependencias ONNX y scikit-learn…".to_owned()),
         );
-        // Ensure skl2onnx and onnxruntime are available on the Colab VM
+        // Ensure ML, ONNX, and Hugging Face dataset dependencies are available on the Colab VM
         let deps_script = state.artifacts_dir.join("_colab_ensure_deps.py");
         let _ = fs::write(
             &deps_script,
-            "import subprocess, sys\ntry:\n    import skl2onnx, onnxruntime, onnx, sklearn\nexcept ImportError:\n    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'scikit-learn', 'onnx', 'onnxruntime', 'skl2onnx'])\nprint('deps-ok')\n",
+            "import subprocess, sys\ntry:\n    import huggingface_hub, onnx, onnxruntime, pandas, pyarrow, skl2onnx, sklearn\nexcept ImportError:\n    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'scikit-learn', 'onnx', 'onnxruntime', 'skl2onnx', 'huggingface_hub', 'pandas', 'pyarrow'])\nprint('deps-ok')\n",
         );
         let deps_wsl = to_wsl_path(&deps_script)?;
         run_wsl_colab(&[
@@ -4521,7 +4588,7 @@ async fn generate_dataset_csv(
         *label_counts.entry(label.to_owned()).or_insert(0) += 1;
 
         csv.push_str(&format!(
-            "{ts},{svc_id},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},{hikari:.4},{dep_fail:.4},{running:.1},{label},{incident_next_60s},\n"
+            "{ts},{svc_id},{rps:.2},{err:.4},{p50:.2},{p95:.2},{p99:.2},{cpu:.4},{mem:.4},{heap:.4},{hikari:.4},{dep_fail:.4},{running:.1},{label},{incident_next_60s},,synthetic_seed\n"
         ));
     }
 
@@ -4545,12 +4612,8 @@ async fn generate_dataset_csv(
     let real_buffer_path = state.artifacts_dir.join("real_telemetry_buffer.csv");
     if let Ok(real_buf) = fs::read_to_string(&real_buffer_path) {
         for line in real_buf.lines().skip(1) {
-            let trimmed = line.trim();
-            if !trimmed.is_empty() {
-                csv.push_str(trimmed);
-                if trimmed.split(',').count() == 15 {
-                    csv.push(',');
-                }
+            if let Some((_, _, normalized)) = parse_real_buffer_csv_line(line.trim()) {
+                csv.push_str(&normalized);
                 csv.push('\n');
             }
         }
