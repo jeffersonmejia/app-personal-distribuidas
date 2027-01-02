@@ -287,66 +287,54 @@ html[data-color-scheme='dark'] .incidents-table tbody td {
 }
 
 .incidents-status-pill.tone-green {
-  background: rgb(52 199 89 / 12%);
-  border-color: rgb(52 199 89 / 24%);
-  color: #157F3C;
+  background: rgb(var(--status-ok-rgb, 48 209 88) / 13%);
+  border-color: rgb(var(--status-ok-rgb, 48 209 88) / 26%);
+  color: var(--status-ok-text, #15803d);
 }
 .incidents-status-pill.tone-green .incidents-status-dot {
-  background: #28CD41;
+  background: var(--status-ok, #30d158);
 }
 
 .incidents-status-pill.tone-amber {
-  background: rgb(255 159 10 / 13%);
-  border-color: rgb(255 159 10 / 26%);
-  color: #A65A00;
+  background: rgb(var(--status-warn-rgb, 255 159 10) / 14%);
+  border-color: rgb(var(--status-warn-rgb, 255 159 10) / 28%);
+  color: var(--status-warn-text, #b45309);
 }
 .incidents-status-pill.tone-amber .incidents-status-dot {
-  background: #FF9F0A;
+  background: var(--status-warn, #ff9f0a);
 }
 
 .incidents-status-pill.tone-red {
-  background: rgb(255 59 48 / 11%);
-  border-color: rgb(255 59 48 / 24%);
-  color: #C81E1E;
+  background: rgb(var(--status-crit-rgb, 255 69 58) / 13%);
+  border-color: rgb(var(--status-crit-rgb, 255 69 58) / 26%);
+  color: var(--status-crit-text, #dc2626);
 }
 .incidents-status-pill.tone-red .incidents-status-dot {
-  background: #FF3B30;
+  background: var(--status-crit, #ff453a);
 }
 
 .incidents-status-pill.tone-gray {
-  background: rgb(15 23 42 / 5.5%);
-  border-color: rgb(15 23 42 / 10%);
+  background: rgb(var(--status-unknown-rgb, 142 142 147) / 10%);
+  border-color: rgb(var(--status-unknown-rgb, 142 142 147) / 20%);
   color: var(--md-sys-color-on-surface-variant);
 }
 .incidents-status-pill.tone-gray .incidents-status-dot {
-  background: #8E8E93;
+  background: var(--status-unknown, #8e8e93);
 }
 
 html[data-color-scheme='dark'] .incidents-status-pill.tone-green {
-  background: rgb(48 209 88 / 15%);
-  border-color: rgb(48 209 88 / 28%);
-  color: #4ADE80;
-}
-html[data-color-scheme='dark'] .incidents-status-pill.tone-green .incidents-status-dot {
-  background: #30D158;
+  background: rgb(var(--status-ok-rgb, 48 209 88) / 17%);
+  border-color: rgb(var(--status-ok-rgb, 48 209 88) / 30%);
 }
 
 html[data-color-scheme='dark'] .incidents-status-pill.tone-amber {
-  background: rgb(255 159 10 / 16%);
-  border-color: rgb(255 159 10 / 28%);
-  color: #FBBF24;
-}
-html[data-color-scheme='dark'] .incidents-status-pill.tone-amber .incidents-status-dot {
-  background: #FFB340;
+  background: rgb(var(--status-warn-rgb, 255 159 10) / 18%);
+  border-color: rgb(var(--status-warn-rgb, 255 159 10) / 30%);
 }
 
 html[data-color-scheme='dark'] .incidents-status-pill.tone-red {
-  background: rgb(255 69 58 / 15%);
-  border-color: rgb(255 69 58 / 28%);
-  color: #FF7B72;
-}
-html[data-color-scheme='dark'] .incidents-status-pill.tone-red .incidents-status-dot {
-  background: #FF453A;
+  background: rgb(var(--status-crit-rgb, 255 69 58) / 17%);
+  border-color: rgb(var(--status-crit-rgb, 255 69 58) / 30%);
 }
 
 html[data-color-scheme='dark'] .incidents-status-pill.tone-gray {
@@ -355,27 +343,8 @@ html[data-color-scheme='dark'] .incidents-status-pill.tone-gray {
   color: #CBD5E1;
 }
 
-html[data-colorblind='true'] .incidents-status-pill.tone-green {
-  background: rgb(0 119 182 / 12%);
-  border-color: rgb(0 119 182 / 26%);
-  color: #006494;
-}
-html[data-colorblind='true'] .incidents-status-pill.tone-green .incidents-status-dot {
-  background: #0077B6;
-}
-html[data-colorblind='true'] .incidents-status-pill.tone-red {
-  background: rgb(213 94 0 / 13%);
-  border-color: rgb(213 94 0 / 26%);
-  color: #B84C00;
-}
-html[data-colorblind='true'] .incidents-status-pill.tone-red .incidents-status-dot {
-  background: #D55E00;
-}
-html[data-color-scheme='dark'][data-colorblind='true'] .incidents-status-pill.tone-green {
-  color: #60A5FA;
-}
-html[data-color-scheme='dark'][data-colorblind='true'] .incidents-status-pill.tone-red {
-  color: #FF8A5B;
+html[data-vision-theme='high-contrast'] .incidents-status-pill {
+  border-width: 1.5px;
 }
 
 .incidents-actions-sub {

@@ -103,12 +103,12 @@ html[data-color-scheme='dark'] .ios-switch {
 }
 
 .ios-switch.is-checked {
-  background: #34C759;
+  background: var(--status-ok, #34c759);
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.04);
 }
 
 html[data-color-scheme='dark'] .ios-switch.is-checked {
-  background: #30D158;
+  background: var(--status-ok, #30d158);
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
 }
 
@@ -352,13 +352,13 @@ html[data-color-scheme='dark'] .management-perms-section + .management-perms-sec
 }
 
 .management-perms-module.is-allowed .management-perms-module-icon {
-  background: rgba(52, 199, 89, 0.16);
-  color: #248A3D;
+  background: rgb(var(--status-ok-rgb, 52 199 89) / 16%);
+  color: var(--status-ok-text, #248A3D);
 }
 
 html[data-color-scheme='dark'] .management-perms-module.is-allowed .management-perms-module-icon {
-  background: rgba(48, 209, 88, 0.2);
-  color: #30D158;
+  background: rgb(var(--status-ok-rgb, 48 209 88) / 20%);
+  color: var(--status-ok, #30d158);
 }
 
 .management-perms-module.is-restricted {

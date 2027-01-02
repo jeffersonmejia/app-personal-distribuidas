@@ -180,23 +180,85 @@ export function applyAccentColorWithCircle(
   )
 }
 
-const COLORBLIND_STORAGE_KEY = 'healops.a11y.colorblind'
+export type VisionTheme = 'default' | 'protanopia' | 'tritanopia' | 'high-contrast'
+
+export interface VisionThemeOption {
+  readonly id: VisionTheme
+  readonly label: string
+  readonly shortLabel: string
+  readonly description: string
+  readonly hint: string
+  readonly swatches: readonly [string, string, string]
+}
+
+export const VISION_THEMES: readonly VisionThemeOption[] = [
+  {
+    id: 'default',
+    label: 'Estándar',
+    shortLabel: 'Estándar',
+    description: 'Paleta semántica habitual en verde, ámbar y rojo',
+    hint: 'Colores habituales',
+    swatches: ['#30D158', '#FF9F0A', '#FF453A'],
+  },
+  {
+    id: 'protanopia',
+    label: 'Protanopía',
+    shortLabel: 'Protanopía',
+    description: 'Paleta segura para daltonismo rojo y verde',
+    hint: 'Daltonismo rojo y verde',
+    swatches: ['#58A6FF', '#E3B341', '#FF6B4A'],
+  },
+  {
+    id: 'tritanopia',
+    label: 'Tritanopía',
+    shortLabel: 'Tritanopía',
+    description: 'Paleta segura para daltonismo azul y amarillo',
+    hint: 'Daltonismo azul y amarillo',
+    swatches: ['#2DD4BF', '#FF7AA2', '#FF4D5A'],
+  },
+  {
+    id: 'high-contrast',
+    label: 'Alto contraste',
+    shortLabel: 'Alto contraste',
+    description: 'Bordes nítidos, texto reforzado y colores más marcados',
+    hint: 'Mayor nitidez y bordes',
+    swatches: ['#26CD4D', '#F0B72F', '#FF5C5C'],
+  },
+] as const
+
+const VISION_THEME_STORAGE_KEY = 'healops.a11y.visionTheme'
+const LEGACY_COLORBLIND_STORAGE_KEY = 'healops.a11y.colorblind'
 const DIFFERENTIATE_STORAGE_KEY = 'healops.a11y.differentiateWithoutColor'
 
-export function getColorblindMode(): boolean {
+function isVisionTheme(value: string | null): value is VisionTheme {
+  return (
+    value === 'default' ||
+    value === 'protanopia' ||
+    value === 'tritanopia' ||
+    value === 'high-contrast'
+  )
+}
+
+export function getVisionTheme(): VisionTheme {
   try {
-    return localStorage.getItem(COLORBLIND_STORAGE_KEY) === '1'
+    const stored = localStorage.getItem(VISION_THEME_STORAGE_KEY)
+    if (isVisionTheme(stored)) return stored
+    if (localStorage.getItem(LEGACY_COLORBLIND_STORAGE_KEY) === '1') {
+      return 'protanopia'
+    }
+    return 'default'
   } catch {
-    return false
+    return 'default'
   }
 }
 
-export function setColorblindMode(enabled: boolean): void {
+export function setVisionTheme(theme: VisionTheme): void {
   const root = document.documentElement
-  if (enabled) root.dataset.colorblind = 'true'
-  else delete root.dataset.colorblind
+  root.dataset.visionTheme = theme
+  delete root.dataset.colorblind
   try {
-    localStorage.setItem(COLORBLIND_STORAGE_KEY, enabled ? '1' : '0')
+    localStorage.setItem(VISION_THEME_STORAGE_KEY, theme)
+    localStorage.removeItem(LEGACY_COLORBLIND_STORAGE_KEY)
   } catch {
     // Ignore storage errors.
   }
@@ -231,6 +293,6 @@ export function initializeTheme(): void {
     // The default theme still works when browser storage is unavailable.
   }
   applyColorScheme(preference === 'dark' ? 'dark' : 'light')
-  setColorblindMode(getColorblindMode())
+  setVisionTheme(getVisionTheme())
   setDifferentiateWithoutColor(getDifferentiateWithoutColor())
 }
