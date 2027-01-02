@@ -73,11 +73,11 @@ pub fn commit(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     }
-    if util::prompt("Create commit with staged files? [y/N] ")?.to_ascii_lowercase() != "y" {
+    if !util::prompt("Create commit with staged files? [y/N] ")?.eq_ignore_ascii_case("y") {
         println!("cancelled");
         return Ok(());
     }
-    let temp = std::env::temp_dir().join(format!("dev-tools-commit-{}.txt", std::process::id()));
+    let temp = std::env::temp_dir().join(format!("tool-commit-{}.txt", std::process::id()));
     std::fs::write(&temp, message)?;
     let result = util::run(
         "git",
@@ -128,77 +128,5 @@ pub fn sync(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     util::run("git", ["rebase", "origin/dev"], root)?;
     util::run("git", ["push", "origin", "dev"], root)?;
     println!("dev synchronized and pushed to origin/dev");
-    Ok(())
-}
-
-pub fn commit_metrics(root: &Path, message: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let branch = util::checked_output(
-        util::command("git", ["branch", "--show-current"], root)?,
-        "current branch",
-    )?;
-    if branch != "dev" {
-        return Err(
-            format!("metrics commit requires branch 'dev'; current branch is '{branch}'").into(),
-        );
-    }
-    let conventional = message
-        .split_once(':')
-        .is_some_and(|(kind, rest)| !kind.trim().is_empty() && !rest.trim().is_empty());
-    if !conventional {
-        return Err("message must follow Conventional Commits".into());
-    }
-
-    let staged = util::checked_output(
-        util::command("git", ["diff", "--cached", "--name-only"], root)?,
-        "staged file list",
-    )?;
-    if !staged.is_empty() {
-        return Err("metrics commit requires an empty index".into());
-    }
-    let status_output = util::command(
-        "git",
-        ["status", "--porcelain", "--untracked-files=all"],
-        root,
-    )?;
-    if !status_output.status.success() {
-        return Err(format!(
-            "working tree status failed: {}",
-            String::from_utf8_lossy(&status_output.stderr).trim()
-        )
-        .into());
-    }
-    let status = String::from_utf8_lossy(&status_output.stdout);
-    let status_lines: Vec<&str> = status.lines().filter(|line| !line.is_empty()).collect();
-    if status_lines
-        .iter()
-        .any(|line| line.get(3..) != Some("README.md"))
-    {
-        return Err("metrics commit only accepts changes to README.md".into());
-    }
-    if status_lines.is_empty() {
-        return Err("README.md has no metrics update to commit".into());
-    }
-
-    util::run("git", ["add", "--", "README.md"], root)?;
-    let staged = util::checked_output(
-        util::command("git", ["diff", "--cached", "--name-only"], root)?,
-        "staged file list",
-    )?;
-    if staged != "README.md" {
-        return Err("metrics commit must stage only README.md".into());
-    }
-    util::run("git", ["config", "user.name", "github-actions[bot]"], root)?;
-    util::run(
-        "git",
-        [
-            "config",
-            "user.email",
-            "41898282+github-actions[bot]@users.noreply.github.com",
-        ],
-        root,
-    )?;
-    util::run("git", ["commit", "--message", message], root)?;
-    util::run("git", ["push", "origin", "dev"], root)?;
-    println!("README metrics committed and pushed to origin/dev");
     Ok(())
 }

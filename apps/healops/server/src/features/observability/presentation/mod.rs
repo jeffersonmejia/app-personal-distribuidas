@@ -1347,13 +1347,13 @@ fn find_repo_root() -> Option<PathBuf> {
             .join("tools")
             .join("target")
             .join("release")
-            .join("dev-tools.exe")
+            .join("tool.exe")
             .is_file()
             || current
                 .join("tools")
                 .join("target")
                 .join("release")
-                .join("dev-tools")
+                .join("tool")
                 .is_file()
         {
             return Some(current);
@@ -1388,21 +1388,21 @@ fn start_local_microservice(
 ) -> Result<(), (StatusCode, &'static str, &'static str)> {
     let repo_root = find_repo_root().ok_or((
         StatusCode::INTERNAL_SERVER_ERROR,
-        "DEV_TOOLS_NOT_FOUND",
-        "No se encontró dev-tools para levantar el servicio.",
+        "TOOL_CLI_NOT_FOUND",
+        "No se encontró el binario tool para levantar el servicio.",
     ))?;
     let binary = if cfg!(windows) {
         repo_root
             .join("tools")
             .join("target")
             .join("release")
-            .join("dev-tools.exe")
+            .join("tool.exe")
     } else {
         repo_root
             .join("tools")
             .join("target")
             .join("release")
-            .join("dev-tools")
+            .join("tool")
     };
     Command::new(binary)
         .current_dir(&repo_root)

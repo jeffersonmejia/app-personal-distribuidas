@@ -102,7 +102,7 @@ pub fn require_files(root: &Path, names: &[&str]) -> io::Result<()> {
         if !root.join(".secrets").join(name).is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("missing local secret '{name}'; run `dev-tools bootstrap init`"),
+                format!("missing local secret '{name}'; run `tool bootstrap init`"),
             ));
         }
     }

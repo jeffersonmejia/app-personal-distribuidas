@@ -432,6 +432,8 @@ export function LineSeriesChart({
   )
 }
 
+const MAX_VIRTUAL_USERS = 2000
+
 export function FireTestPanel({
   thresholds,
   onCompleted,
@@ -494,16 +496,17 @@ export function FireTestPanel({
     }
   }
 
-  const parsedCustomVus = Number(customVus)
+  const parsedCustomVus = customVus.trim() === '' ? Number.NaN : Number(customVus)
   const effectiveVus = vus === '__custom__'
     ? (Number.isFinite(parsedCustomVus) ? Math.round(parsedCustomVus) : 0)
     : Number(vus)
-  const customVusInvalid = vus === '__custom__' && (!Number.isFinite(parsedCustomVus) || parsedCustomVus < 1 || parsedCustomVus > 1_000_000)
+  const customVusAboveMax = vus === '__custom__' && Number.isFinite(parsedCustomVus) && parsedCustomVus > MAX_VIRTUAL_USERS
+  const customVusInvalid = vus === '__custom__' && (!Number.isFinite(parsedCustomVus) || parsedCustomVus < 1 || parsedCustomVus > MAX_VIRTUAL_USERS)
   const requiresDoubleConfirm = activeScenario.id !== 'chaos_service_down' && effectiveVus > 500
 
   const openConfirmModal = () => {
     if (customVusInvalid) {
-      setError('Indica una cantidad válida entre 1 y 1 000 000 usuarios virtuales.')
+      setError('Indica una cantidad válida entre 1 y 2.000 usuarios virtuales.')
       return
     }
     setError(null)
@@ -568,7 +571,7 @@ export function FireTestPanel({
       const res = await runFireTest(session.accessToken, csrf, {
         testType: activeScenario.id,
         serviceId,
-        virtualUsers: Math.min(1_000_000, Math.max(1, effectiveVus || activeScenario.defaultVus)),
+        virtualUsers: Math.min(MAX_VIRTUAL_USERS, Math.max(1, effectiveVus || activeScenario.defaultVus)),
         durationSeconds: durationSec,
         rampUpSeconds: rampUpSec,
         thinkTimeMs: Number(thinkTime) >= 0 ? Number(thinkTime) : undefined,
@@ -728,21 +731,31 @@ export function FireTestPanel({
                     <label htmlFor="fire-vus-custom">Cantidad personalizada</label>
                     <input
                       id="fire-vus-custom"
-                      type="text"
+                      type="number"
                       inputMode="numeric"
-                      maxLength={7}
+                      min={1}
+                      max={MAX_VIRTUAL_USERS}
+                      step={1}
                       value={customVus}
+                      aria-invalid={customVusInvalid}
+                      aria-describedby="fire-vus-custom-hint"
                       onChange={(event) => {
-                        const digits = event.target.value.replace(/\D/g, '').slice(0, 7)
-                        if (!digits) {
-                          setCustomVus('')
-                          return
-                        }
-                        const numeric = Math.min(1_000_000, Number.parseInt(digits, 10))
-                        setCustomVus(String(numeric))
+                        const digits = event.target.value.replace(/\D/g, '').slice(0, 6)
+                        setCustomVus(digits)
                       }}
-                      placeholder="Ej. 150 (máx. 1 000 000)"
+                      placeholder="Ej. 150"
                     />
+                    <small
+                      id="fire-vus-custom-hint"
+                      className={customVusInvalid ? 'field-error' : 'field-hint'}
+                      role={customVusInvalid ? 'alert' : undefined}
+                    >
+                      {customVusAboveMax
+                        ? 'Máximo 2.000 usuarios virtuales por nodo.'
+                        : customVusInvalid
+                          ? 'Indica entre 1 y 2.000 usuarios virtuales.'
+                          : 'Máximo 2.000 usuarios virtuales por nodo.'}
+                    </small>
                   </div>
                 )}
 

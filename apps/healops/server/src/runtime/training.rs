@@ -1877,11 +1877,11 @@ fn trigger_local_service_recovery(service_id: &str) -> Option<String> {
         "microservices-orders" => "orders",
         _ => return None,
     };
-    let dev_tools = PathBuf::from("tools/target/release/dev-tools.exe");
-    if !dev_tools.is_file() {
+    let tool_cli = PathBuf::from("tools/target/release/tool.exe");
+    if !tool_cli.is_file() {
         return None;
     }
-    let spawned = std::process::Command::new(&dev_tools)
+    let spawned = std::process::Command::new(&tool_cli)
         .args(["microservices", "start", cli_service])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

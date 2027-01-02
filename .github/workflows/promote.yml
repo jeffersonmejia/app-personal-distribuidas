@@ -37,13 +37,8 @@ jobs:
         env:
           BASE_BRANCH: ${{ steps.promotion.outputs.base }}
           HEAD_BRANCH: ${{ github.ref_name }}
-          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         shell: bash
         run: |
-          if [[ "$HEAD_BRANCH" == "dev" && "$HEAD_COMMIT_MESSAGE" == "docs: update staging-to-main lead-time badges"* ]]; then
-            echo "has_changes=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           git fetch origin "$BASE_BRANCH" "$HEAD_BRANCH"
           if git merge-base --is-ancestor "origin/$HEAD_BRANCH" "origin/$BASE_BRANCH"; then
             echo "has_changes=false" >> "$GITHUB_OUTPUT"

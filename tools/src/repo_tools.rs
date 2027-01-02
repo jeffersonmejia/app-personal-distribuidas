@@ -24,10 +24,10 @@ pub fn context(
     if let Some(parent) = file.parent() {
         let mut included = BTreeSet::new();
         for name in ["README.md", "Cargo.toml", "package.json", "pom.xml"] {
-            if let Some(candidate) = nearest_file(root, parent, name) {
-                if included.insert(candidate.clone()) {
-                    add_file(&mut sections, root, &candidate);
-                }
+            if let Some(candidate) = nearest_file(root, parent, name)
+                && included.insert(candidate.clone())
+            {
+                add_file(&mut sections, root, &candidate);
             }
         }
     }
@@ -194,6 +194,6 @@ fn print_map(root: &Path) {
         }
     }
     println!(
-        "\nUse `dev-tools repo context --file <path>` to print scoped instructions and nearby project files."
+        "\nUse `tool repo context --file <path>` to print scoped instructions and nearby project files."
     );
 }

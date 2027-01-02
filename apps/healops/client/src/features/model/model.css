@@ -16,6 +16,65 @@
   flex-wrap: wrap;
 }
 
+.model-top-bar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.model-top-bar-right:empty {
+  display: none;
+}
+
+.model-top-samples {
+  font-size: 0.8rem;
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: #475569;
+  white-space: nowrap;
+}
+
+html[data-color-scheme='dark'] .model-top-samples {
+  color: #a1a1aa;
+}
+
+.model-top-bar .training-schedule-island,
+.model-top-bar .training-train-pill {
+  background: #ffffff;
+  border: 1px solid rgb(15 23 42 / 10%);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 5%);
+}
+
+html[data-color-scheme='dark'] .model-top-bar .training-schedule-island,
+html[data-color-scheme='dark'] .model-top-bar .training-train-pill {
+  background: #1c1c1e;
+  border-color: rgb(255 255 255 / 12%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
+}
+
+.model-top-bar .training-train-pill:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+html[data-color-scheme='dark'] .model-top-bar .training-train-pill:hover:not(:disabled) {
+  background: #2c2c2e;
+}
+
+.model-top-bar .training-schedule-island.is-expanded {
+  background: rgb(var(--app-accent-rgb, 0 122 255) / 10%);
+  border-color: rgb(var(--app-accent-rgb, 0 122 255) / 26%);
+  box-shadow: none;
+}
+
+html[data-color-scheme='dark'] .model-top-bar .training-schedule-island.is-expanded {
+  background: rgb(var(--app-accent-rgb, 10 132 255) / 16%);
+  border-color: rgb(var(--app-accent-rgb, 10 132 255) / 32%);
+  box-shadow: none;
+}
+
 .model-stage {
   display: grid;
   gap: 1.25rem;
@@ -33,7 +92,7 @@
    Solid HIG cards (no distracting glass/blur on content or form cards)
    ============================================================================ */
 
-.model-page .training-header-card,
+.model-page .training-live-card,
 .model-page .training-metric-card,
 .model-page .training-usage-card,
 .model-page .model-integration-card,
@@ -45,7 +104,7 @@
   -webkit-backdrop-filter: none;
 }
 
-html[data-color-scheme='dark'] .model-page .training-header-card,
+html[data-color-scheme='dark'] .model-page .training-live-card,
 html[data-color-scheme='dark'] .model-page .training-metric-card,
 html[data-color-scheme='dark'] .model-page .training-usage-card,
 html[data-color-scheme='dark'] .model-page .model-integration-card,
@@ -63,30 +122,9 @@ html[data-color-scheme='dark'] .model-page .setup-card {
   gap: 1.15rem;
 }
 
-.model-page .training-header-card {
-  padding: 1.35rem 1.5rem;
-  border-radius: 1.5rem;
-}
-
-.model-page .training-results-head h3 {
-  font-family: var(--font-display);
-  font-size: 1.12rem;
-  font-weight: 680;
-  letter-spacing: -0.024em;
-  color: #0f172a;
-}
-
-html[data-color-scheme='dark'] .model-page .training-results-head h3 {
-  color: #f8fafc;
-}
-
-.model-page .training-results-head p {
-  font-size: 0.85rem;
-  color: #475569;
-}
-
-html[data-color-scheme='dark'] .model-page .training-results-head p {
-  color: #a1a1aa;
+.model-page .training-live-card {
+  padding: 0.95rem 1.35rem;
+  border-radius: 1.25rem;
 }
 
 .model-page .training-metric-card,
@@ -806,7 +844,7 @@ html[data-color-scheme='dark'] .model-page .model-integration-save-btn:disabled 
    High-contrast vision theme overrides (Light & Dark)
    ============================================================================ */
 
-html[data-vision-theme='high-contrast'] .model-page .training-header-card,
+html[data-vision-theme='high-contrast'] .model-page .training-live-card,
 html[data-vision-theme='high-contrast'] .model-page .training-metric-card,
 html[data-vision-theme='high-contrast'] .model-page .training-usage-card,
 html[data-vision-theme='high-contrast'] .model-page .model-integration-card,
@@ -814,6 +852,16 @@ html[data-vision-theme='high-contrast'] .model-page .setup-card {
   background: #ffffff;
   border: 1.5px solid rgb(15 23 42 / 46%);
   box-shadow: 0 4px 14px rgb(15 23 42 / 10%);
+}
+
+html[data-vision-theme='high-contrast'] .model-top-samples {
+  color: #0f172a;
+}
+
+html[data-vision-theme='high-contrast'] .model-top-bar .training-schedule-island,
+html[data-vision-theme='high-contrast'] .model-top-bar .training-train-pill {
+  background: #ffffff;
+  border: 1.5px solid rgb(15 23 42 / 46%);
 }
 
 html[data-vision-theme='high-contrast'] .model-page .model-readonly-item,
@@ -839,7 +887,7 @@ html[data-vision-theme='high-contrast'] .model-page .model-integration-footer {
   background: #f6f8fa;
 }
 
-html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-header-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-live-card,
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-metric-card,
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-usage-card,
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-integration-card,
@@ -847,6 +895,16 @@ html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .s
   background: #0d1117;
   border: 1.5px solid rgb(255 255 255 / 44%);
   box-shadow: 0 8px 22px rgb(0 0 0 / 55%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-top-samples {
+  color: #f8fafc;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-top-bar .training-schedule-island,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-top-bar .training-train-pill {
+  background: #0d1117;
+  border: 1.5px solid rgb(255 255 255 / 44%);
 }
 
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-readonly-item,

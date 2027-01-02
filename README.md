@@ -6,7 +6,7 @@
 
 **Autonomous Distributed Systems Diagnosis and Recovery Platform**
 
-Observe distributed systems, review incidents, and support diagnosis, backed by a controlled group of microservices for authentication, products, and orders.
+Observe distributed systems, diagnose anomalies with deterministic rules and ONNX models, run controlled load and chaos tests, and coordinate authorized recovery alongside a microservices suite for authentication, products, and orders.
 
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Axum](https://img.shields.io/badge/Axum-0.8.9-CE412B?logo=rust&logoColor=white)](https://github.com/tokio-rs/axum)
@@ -20,68 +20,43 @@ Observe distributed systems, review incidents, and support diagnosis, backed by 
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 
-[Overview](#overview) &nbsp;|&nbsp;
-[Architecture](#architecture) &nbsp;|&nbsp;
-[Quick start](#quick-start) &nbsp;|&nbsp;
-[ML workload](#ml-workload) &nbsp;|&nbsp;
-[Documentation](#documentation) &nbsp;|&nbsp;
-[Quality](#quality) &nbsp;|&nbsp;
-[Delivery pipeline](#delivery-pipeline)
+[Overview](#overview) | [Architecture](#architecture) | [Quick start](#quick-start) | [Workspace CLI](#workspace-cli) | [ML workload](#ml-workload) | [Delivery pipeline](#delivery-pipeline)
 
 </div>
 
 ---
 
 > [!TIP]
-> **Start the full app in one command** (databases, NATS, microservices, HealOps backend, and web UI at `http://127.0.0.1:5173/`):
+> Start the full local stack in one command, including databases, NATS, microservices, the HealOps backend, and the web client at `http://127.0.0.1:5173/`.
 > ```powershell
-> dev-tools          # Interactive menu (press Enter for option 1: start full app)
-> dev-tools up       # Direct one-liner to start the full app
-> dev-tools down     # Stop local Docker containers
+> .\tool         # Interactive workspace menu
+> .\tool up      # Start the full local stack
+> .\tool down    # Stop local Docker containers and preserve volumes
 > ```
-> Build the CLI once from the repository root with `cargo build --manifest-path tools/Cargo.toml --release` (or run `.\tools\target\release\dev-tools.exe` directly).
-
----
-
-<a id="table-of-contents"></a>
-## <img src="https://api.iconify.design/lucide/list.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Table of contents
-
-1. [Overview](#overview)
-2. [Architecture](#architecture)
-3. [Technology stack](#technology-stack)
-4. [Prerequisites](#prerequisites)
-5. [Quick start](#quick-start)
-6. [Utilities CLI](#utilities-cli)
-7. [ML workload](#ml-workload)
-8. [Documentation](#documentation)
-9. [Quality](#quality)
-10. [Delivery pipeline](#delivery-pipeline)
+> Run `.\tool` on Windows or `./tool` on Git Bash, WSL, and Linux from the repository root. The launcher compiles `tools/target/release/tool` automatically on first run.
 
 ---
 
 <a id="overview"></a>
-## 1. <img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Overview
+## <img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Overview
 
-This monorepo contains two independent functional areas, plus an optional ML workload and the local infrastructure used to run and observe everything.
+This monorepo groups the HealOps platform, a controlled microservices workload, local observability infrastructure, and an optional machine learning pipeline.
 
 | | Area | Description |
 |:-:|---|---|
-| <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | **HealOps** | Rust backend and React client for observing services, reviewing incidents, and supporting diagnosis. |
-| <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%230078D4" width="20" height="20" alt=""> | **Microservices** | Auth (Quarkus), Products and Orders (Spring Boot). A controlled backend environment for validating authentication, the product catalog, and order flows. |
-| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | **ML workload** | Model training and evaluation. Runs **only when requested** and is not part of the normal startup. |
-
-> [!NOTE]
-> HealOps and Microservices use **separate databases**, and the ML workload is fully independent of platform startup.
+| <img src="https://api.iconify.design/lucide/activity.svg?color=%230078D4" width="20" height="20" alt=""> | **HealOps** | Rust backend and React web client for live observability, incident diagnosis, load testing, audit logs, and role-based access. |
+| <img src="https://api.iconify.design/lucide/flask-conical.svg?color=%230078D4" width="20" height="20" alt=""> | **Microservices** | Auth built with Quarkus, plus Products and Orders built with Spring Boot for realistic service traffic and fault scenarios. |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | **ML workload** | Offline and Colab training for diagnosis and 60-second incident prediction ONNX models using RCAEval real telemetry and live HealOps samples. |
 
 ---
 
 <a id="architecture"></a>
-## 2. <img src="https://api.iconify.design/lucide/network.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Architecture
+## <img src="https://api.iconify.design/lucide/network.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Architecture
 
 ```mermaid
 flowchart LR
     subgraph HealOps
-        HC[HealOps Client<br/>React] --> HS[HealOps Server<br/>Rust, Axum]
+        HC[HealOps Client<br/>React] --> HS[HealOps Server<br/>Rust and Axum]
         HS --> HDB[(HealOps DB<br/>PostgreSQL)]
     end
 
@@ -99,254 +74,100 @@ flowchart LR
     PROM -.->|observes| HS
 ```
 
-### Part 1. Repository layout
+### Repository layout
 
 | | Path | Responsibility |
 |:-:|---|---|
-| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | `apps/healops/server/` | HealOps API and services in Rust. |
-| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | `apps/healops/client/` | HealOps web interface in React. |
-| <img src="https://api.iconify.design/lucide/file-text.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/contracts/` | Shared HealOps contracts, including OpenAPI and events. |
-| <img src="https://api.iconify.design/lucide/lock.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/auth/` | Microservices identity service (Quarkus). |
-| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/products/` | Products service (Spring Boot). |
-| <img src="https://api.iconify.design/lucide/receipt.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/orders/` | Orders service (Spring Boot). |
-| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/ml/` | ML model training and evaluation. |
-| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | `infrastructure/` | PostgreSQL, Prometheus, Grafana, and infrastructure configuration. |
-| <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `tools/` | Rust `dev-tools` CLI for bootstrap, startup, quality, Git, observability, and ML operations. |
-| <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="20" height="20" alt=""> | `quality/` | Integration and performance checks, plus SonarQube resources. |
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | `apps/healops/server/` | HealOps Rust API, rule engine, ONNX inference, and training scheduler. |
+| <img src="https://api.iconify.design/simple-icons/react.svg?color=%2361DAFB" width="20" height="20" alt=""> | `apps/healops/client/` | HealOps React web interface. |
+| <img src="https://api.iconify.design/lucide/file-text.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/healops/contracts/` | Shared OpenAPI and event contracts. |
+| <img src="https://api.iconify.design/lucide/lock.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/auth/` | Authentication service in Quarkus. |
+| <img src="https://api.iconify.design/lucide/package.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/products/` | Products service in Spring Boot. |
+| <img src="https://api.iconify.design/lucide/receipt.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/microservices/orders/` | Orders service in Spring Boot. |
+| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | `apps/workloads/ml/` | Model training, evaluation, and ONNX export scripts. |
+| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | `infrastructure/` | PostgreSQL, Prometheus, Grafana, Traefik, CrowdSec, and Terraform configuration. |
+| <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `tools/` | Rust `tool` CLI for local setup, startup, Git workflows, quality checks, and ML runs. |
+| <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="20" height="20" alt=""> | `quality/` | Integration and performance verification assets. |
 
----
+### Technology stack
 
-<a id="technology-stack"></a>
-## 3. <img src="https://api.iconify.design/lucide/layers.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Technology stack
-
-| | Component | Main technologies |
+| | Component | Technologies |
 |:-:|---|---|
-| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | **HealOps** | Stable Rust (MSRV 1.88), Axum 0.8.9, React 19, TypeScript 7, Vite 8 |
-| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | **Microservices** | Java 21, Quarkus 3.40.1.2 (Auth), Spring Boot 4.1.2 (Products and Orders) |
-| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | **Persistence** | PostgreSQL 18.7, with separate databases for HealOps and the microservices |
-| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | **Local infrastructure** | Docker Compose, Prometheus, Grafana |
-| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | **ML workload** | Python `>=3.11,<3.14`; environment and dependencies in `apps/workloads/ml/` |
-
-> [!TIP]
-> Exact dependency versions are recorded in each component's lockfiles and build manifests.
-
-### Part 1. Languages by area
-
-| | Language | Area | Usage |
-|:-:|---|---|---|
-| <img src="https://api.iconify.design/simple-icons/typescript.svg?color=%233178C6" width="20" height="20" alt=""> | TypeScript | Frontend (HealOps) | React web client. |
-| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust | Backend (HealOps) | Platform API and backend services. |
-| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java | Backend (microservices) | Auth (Quarkus), Products and Orders (Spring Boot). |
-| <img src="https://api.iconify.design/lucide/database.svg?color=%230078D4" width="20" height="20" alt=""> | SQL | Databases (HealOps and microservices) | PostgreSQL schemas, migrations, and database scripts. |
-| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | Python | ML (HealOps) | Model training, evaluation, and artifact validation. |
-| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Rust | Tooling | The `dev-tools` local operations CLI. |
-
----
-
-<a id="prerequisites"></a>
-## 4. <img src="https://api.iconify.design/lucide/list-checks.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Prerequisites
-
-| | Requirement | Needed for |
-|:-:|---|---|
-| <img src="https://api.iconify.design/lucide/app-window.svg?color=%230078D4" width="20" height="20" alt=""> | Windows 11 | Local operations CLI |
-| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Stable Rust and Cargo | Build the `dev-tools` CLI |
-| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | Docker Desktop (running) | Local infrastructure |
-| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | Java 21 | Building the Java services |
-| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | Stable Rust | HealOps backend |
-| <img src="https://api.iconify.design/simple-icons/nodedotjs.svg?color=%235FA04E" width="20" height="20" alt=""> | Node.js and pnpm | HealOps web client |
-| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | A compatible Python version | ML workload only (optional) |
+| <img src="https://api.iconify.design/simple-icons/rust.svg?color=%23CE412B" width="20" height="20" alt=""> | **HealOps** | Stable Rust 1.88+, Axum 0.8.9, React 19, TypeScript 7, Vite 8 |
+| <img src="https://api.iconify.design/simple-icons/openjdk.svg?color=%23ED8B00" width="20" height="20" alt=""> | **Microservices** | Java 21, Quarkus 3.40.1.2, Spring Boot 4.1.2 |
+| <img src="https://api.iconify.design/simple-icons/postgresql.svg?color=%234169E1" width="20" height="20" alt=""> | **Persistence** | PostgreSQL 18.7 with separate HealOps and microservices instances |
+| <img src="https://api.iconify.design/simple-icons/docker.svg?color=%232496ED" width="20" height="20" alt=""> | **Infrastructure** | Docker Compose, NATS, Prometheus, Loki, Grafana, Traefik, CrowdSec |
+| <img src="https://api.iconify.design/simple-icons/python.svg?color=%233776AB" width="20" height="20" alt=""> | **ML workload** | Python `>=3.11,<3.14`, scikit-learn, ONNX Runtime, uv |
 
 ---
 
 <a id="quick-start"></a>
-## 5. <img src="https://api.iconify.design/lucide/rocket.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quick start
+## <img src="https://api.iconify.design/lucide/rocket.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quick start
 
-### Part 1. <img src="https://api.iconify.design/lucide/key-round.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 1: Initialize local configuration
+### Prerequisites
 
-Build the Rust CLI once from the repository root:
+Install Stable Rust and Cargo, Docker Desktop, Java 21, and Node.js with pnpm. Python 3.11 through 3.13 is only needed if you run the ML workload locally.
 
-```powershell
-cargo build --manifest-path tools/Cargo.toml --release
-```
-
-The executable is `tools/target/release/dev-tools.exe`. To add its directory to your user `PATH` in PowerShell:
+### 1. Initialize local secrets once
 
 ```powershell
-$bin = (Resolve-Path .\tools\target\release).Path
-$path = [Environment]::GetEnvironmentVariable('Path', 'User')
-if (($path -split ';') -notcontains $bin) {
-    [Environment]::SetEnvironmentVariable('Path', (@($path, $bin) -join ';'), 'User')
-}
-```
-
-From the repository root, create `.env` and local secrets. Do this **once** on a new installation:
-
-```powershell
-dev-tools bootstrap init
+.\tool bootstrap init
 ```
 
 > [!IMPORTANT]
-> The initializer stops if the configuration or secrets already exist. Keep them to retain access to your local databases.
+> The initializer refuses to overwrite existing configuration or secrets so local database credentials stay intact.
 
-### Part 2. <img src="https://api.iconify.design/lucide/play.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 2: Start the platform
-
-Start the microservices and HealOps together:
+### 2. Start the full stack
 
 ```powershell
-dev-tools platform start
+.\tool up
 ```
 
-Run `dev-tools --help` for all commands. Examples: `dev-tools microservices start products`, `dev-tools observability prometheus --executable <path>`, and `dev-tools quality contracts`.
+To stop Docker containers without removing named volumes and local state:
+
+```powershell
+.\tool down
+```
 
 > [!NOTE]
-> **Local persistence & reproducibility:** `dev-tools down` stops local containers without removing named Docker volumes (`aiops_pgdata`, `app-personal-distribuidas_laboratory_pgdata`, `nats_jetstream_data`, `healops_files_data`, `healops_prometheus_data`, and `healops_loki_data`). Trained ONNX models, manifests, and seed datasets are persisted under `<repo>/.local/training-artifacts` (`AIOPS_TRAINING_STATE_DIR`); if the PostgreSQL training sample table is empty on startup, the backend automatically rehydrates it from `initial_synthetic_seed.csv` and reloads existing `.onnx` models without retraining.
-
-### Part 3. <img src="https://api.iconify.design/lucide/code.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 3: Develop the HealOps web client
-
-```powershell
-Set-Location apps\healops\client
-pnpm install
-pnpm dev
-```
-
-### Part 4. <img src="https://api.iconify.design/lucide/hammer.svg?color=%230078D4" width="22" height="22" align="center" alt=""> Step 4: Build the Java services
-
-Use the Maven Wrapper from `apps/`:
-
-```powershell
-Set-Location apps
-.\mvnw.cmd -B -DskipTests package
-```
+> Trained ONNX models, manifests, and datasets persist under `.local/training-artifacts`. On startup, the backend reloads existing `.onnx` artifacts automatically.
 
 ---
 
-<a id="utilities-cli"></a>
-## 6. <img src="https://api.iconify.design/lucide/terminal-square.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Utilities CLI
+<a id="workspace-cli"></a>
+## <img src="https://api.iconify.design/lucide/terminal-square.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Workspace CLI
 
-The repository's local utility commands are consolidated in the Rust project at [`tools/`](tools/). Build it with `cargo build --manifest-path tools/Cargo.toml --release`, then run `dev-tools --help` for command syntax. Add `tools/target/release` to your Windows user `PATH` to use `dev-tools` from the repository root or elsewhere.
+All local repository operations are consolidated in the Rust CLI at [`tools/`](tools/). Run `.\tool --help` on Windows or `./tool --help` on Unix shells from the repository root.
 
 ```powershell
-dev-tools bootstrap init
-dev-tools platform start
-dev-tools microservices start auth
-dev-tools observability prometheus --executable <path>
-dev-tools quality contracts
-dev-tools repo context --file apps/healops/server/src/main.rs
-dev-tools repo status
-dev-tools quality changed --dry-run
-dev-tools quality doctor
-dev-tools quality docs-check
+.\tool --help
+.\tool up
+.\tool down
+.\tool bootstrap init
+.\tool platform start
+.\tool microservices start products
+.\tool quality changed --dry-run
+.\tool quality doctor
+.\tool quality docs-check
+.\tool repo status
+.\tool git commit
 ```
-
-`repo context` prints the selected file, applicable agent instructions, and nearby component guides/manifests for a compact Codex context. `quality changed` detects tracked and untracked changes and selects component checks, matching CI where applicable; run it without `--dry-run` to execute the plan. The optional ML workload is never selected automatically.
-`repo status` summarizes the branch and working tree. `quality doctor` checks local tool availability without installing or starting anything, and `quality docs-check` verifies local Markdown links.
-
-The complete command reference and the rule for repository utility tasks are in [`AGENTS.md`](AGENTS.md).
 
 ---
 
 <a id="ml-workload"></a>
-## 7. <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
+## <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
 
-Model training, evaluation, and validation code lives in `apps/workloads/ml/`. Its project guide describes the OpenRCA and Colab workflow.
+Model training, evaluation, and artifact validation live in `apps/workloads/ml/`. Automated retraining runs through Google Colab CLI using real RCAEval benchmark telemetry combined with weighted live HealOps samples and Laboratory ground truth.
 
-> [!NOTE]
-> Running the ML workload is **optional** and is not part of the normal platform startup.
-
-Read [`apps/workloads/ml/README.md`](apps/workloads/ml/README.md) before running it.
-
----
-
-<a id="documentation"></a>
-## 8. <img src="https://api.iconify.design/lucide/book-open.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Documentation
-
-| | Document | Description |
-|:-:|---|---|
-| <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="20" height="20" alt=""> | [ML workload guide](apps/workloads/ml/README.md) | Training, evaluation, and the OpenRCA/Colab workflow. |
-
----
-
-<a id="quality"></a>
-## 9. <img src="https://api.iconify.design/lucide/shield-check.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quality
-
-### Part 1. Staging-to-main lead time
-
-Time from creation to merge for the 10 most recent merged `staging` → `main` pull requests. The p50 is the median: half took this long or less. The p90 is the time within which 9 out of 10 promotions finished, showing the slower end of the usual experience:
-
-The p90 uses the nearest-rank method. Both figures include checks and review in the promotion cycle; they are not commit-to-production lead time.
-
-<!-- LEAD_TIME_START -->
-
-[![Staging-to-main promotion time p50](https://img.shields.io/badge/staging%20to%20main-p50%207m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging) [![Staging-to-main promotion time p90](https://img.shields.io/badge/staging%20to%20main-p90%207m-brightgreen)](https://github.com/jeffersonmejia/app-personal-distribuidas/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Astaging)
-
-<!-- LEAD_TIME_END -->
-
-GitHub Actions and SonarQube serve different, complementary purposes.
-
-| | Tool | Purpose | Current status |
-|:-:|---|---|---|
-| <img src="https://api.iconify.design/simple-icons/githubactions.svg?color=%232088FF" width="20" height="20" alt=""> | **GitHub Actions** | Runs Rust formatting, Clippy and tests; Maven verification; frontend lint, tests and builds; ML model tests; and staging artifact builds. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Workflows under `.github/workflows/` validate pull requests to `dev`, `staging`, and `main`. |
-| <img src="https://api.iconify.design/lucide/shield.svg?color=%230078D4" width="20" height="20" alt=""> | **Security scans** | Scans repository history for exposed secrets and project dependencies for known high and critical vulnerabilities. | ![Defined](https://img.shields.io/badge/status-defined-2EA043) Defined in `.github/workflows/security.yml`. |
-| <img src="https://api.iconify.design/lucide/bug.svg?color=%230078D4" width="20" height="20" alt=""> | **SonarQube** | Centralized static analysis that tracks bugs, vulnerabilities, code smells, duplication, and imported coverage. | ![Pending](https://img.shields.io/badge/status-pending-DBAB09) Requires a reachable SonarQube endpoint and configured GitHub Actions token. |
-
-> [!WARNING]
-> GitHub branch protection must require the job checks from `quality.yml` before they can block a merge.
-
-> [!NOTE]
-> Workflows currently use standard `ubuntu-latest` runners (16 GB RAM). An 8-core/32-GB GitHub-hosted larger runner requires a GitHub Team or Enterprise organization and is billed per minute, including for public repositories. Making this personal repository public would not unlock that runner. See [larger runner availability](https://docs.github.com/en/actions/concepts/runners/larger-runners) and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing).
-
-**In short:** GitHub Actions verifies that a change passes its automated build and test steps. SonarQube adds a project-level view of maintainability and code risk over time. It can consume coverage reports produced by tests, but it does not replace those tests or create coverage by itself.
+Read [`apps/workloads/ml/README.md`](apps/workloads/ml/README.md) for local Python setup and evaluation details.
 
 ---
 
 <a id="delivery-pipeline"></a>
-## 10. <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Delivery pipeline
+## <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Delivery pipeline
 
-Start work locally, push a short-lived `feature/<name>` branch, and promote changes through the persistent `dev`, `staging`, and `main` branches. The project version remains `1.0.0` until it is explicitly changed.
-
-```mermaid
-flowchart LR
-    Local[Local work] --> Feature[feature/<name>]
-    Feature -->|Pull request and CI| Dev[dev]
-    Dev -->|Promotion PR and CI; auto-merge| Staging[staging]
-    Staging -->|Production PR, CI, artifact verification; auto-merge| Main[main]
-    Main -->|Create versioned release| Release[Release v1.0.0]
-    Main -.->|Deployment pending AWS and Terraform| Deploy[Production]
-```
-
-Applicable CI checks run on each pull request. `staging` and `main` require their configured status checks before GitHub merges their promotion pull requests automatically. `dev` has no branch protection configured. Merging to `main` creates the versioned release; deployment remains pending until AWS and Terraform are configured.
-
-The following matrix shows the current state of the delivery policy. A clock icon means the control is planned but not configured; it does not block a promotion yet.
-
-| Workflow / Control | Feature → Dev | Dev → Staging | Staging → Main |
-|---|:---:|:---:|:---:|
-| Semantic commit validation | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Lint and formatting | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Build | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Unit tests | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Integration tests | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| SonarQube Quality Gate | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Vulnerability scanning | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
-| Secret scanning | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
-| E2E tests | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Performance tests | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Load tests | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Database migration validation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Artifact generation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Artifact verification | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
-| Manual approval | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-x.svg?color=%230078D4" width="18" height="18" alt="Not required"> |
-| Automatic deployment | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
-| Smoke tests | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
-| Health checks | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
-| Automatic rollback | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
-| Semantic versioning | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
-| Release generation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
-| Changelog generation | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/minus.svg?color=%230078D4" width="18" height="18" alt="Not required"> | <img src="https://api.iconify.design/lucide/circle-check.svg?color=%230078D4" width="18" height="18" alt="Required"> |
-| Result notifications | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> | <img src="https://api.iconify.design/lucide/clock-3.svg?color=%23DBAB09" width="18" height="18" alt="Pending"> |
-
-The matrix is the target policy. SonarQube and AWS deployment are pending until their endpoints, credentials, and Terraform infrastructure are configured. Integration, database-migration, E2E, performance, load, smoke, health, and rollback checks also remain pending until their harnesses or a deployment environment exist. `.github/workflows/deploy.yml` records this status and performs no deployment. The staging workflow builds, tests, and uploads checksummed artifacts; the production workflow retrieves and verifies the artifact built from the exact staging commit. Pending environment checks are not reported as passed.
-
-### Part 1. Workflow files
+Changes start on short-lived `feature/<name>` branches or `dev`, then promote automatically through `staging` to `main` after required CI checks pass.
 
 ```mermaid
 flowchart LR
@@ -356,12 +177,14 @@ flowchart LR
     StagingChecks --> Staging["staging"]
     Staging -->|promote.yml| MainChecks["quality.yml<br/>security.yml<br/>production.yml"]
     MainChecks --> Main["main"]
-    Main -.->|Merged staging-to-main PRs| Metrics["update-metrics.yml<br/>update_lead_time.py<br/>p50 and p90"]
-    Metrics -.->|Updates| Badges["README p50 and p90 badges"]
-    Main -.->|AWS pending| Deploy["deploy.yml"]
+    Main -->|Release v1.0.0| Release[Versioned release]
 ```
 
-`feature/*` branches are short-lived; create pull requests into `dev`. The persistent branches are `dev`, `staging`, and `main`. The current p50 and p90 badges measure the open time of `staging` → `main` pull requests, not the full `feature` → `main` journey.
+| | Workflow | Scope |
+|:-:|---|---|
+| <img src="https://api.iconify.design/simple-icons/githubactions.svg?color=%232088FF" width="20" height="20" alt=""> | `quality.yml` | Rust formatting, Clippy and tests, Java verification, frontend lint, tests and build, and ML unit tests. |
+| <img src="https://api.iconify.design/lucide/shield.svg?color=%230078D4" width="20" height="20" alt=""> | `security.yml` | Secret scanning and dependency vulnerability scanning. |
+| <img src="https://api.iconify.design/lucide/package-check.svg?color=%230078D4" width="20" height="20" alt=""> | `staging.yml` and `production.yml` | Checksummed release artifact build in staging, verification in production, and release generation on `main`. |
 
 ---
 
