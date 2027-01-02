@@ -187,10 +187,8 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
       if (reconnectPhase === 'paused') {
         return (
           <div className="login-reconnecting-status is-paused" role="status" aria-live="polite">
-            <span className="login-offline-label">
-              <SfIcon name="cloudSlash" size={14} className="login-submit-offline-icon" />
-              <span>Sin conexión</span>
-            </span>
+            <SfIcon name="cloudSlash" size={14} className="login-submit-offline-icon" />
+            <span>Sin conexión</span>
             <button
               type="button"
               className="login-retry-icon-btn"
@@ -200,8 +198,8 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
               tabIndex={restoring ? -1 : 0}
             >
               <svg
-                width="14"
-                height="14"
+                width="13"
+                height="13"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
