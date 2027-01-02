@@ -1,0 +1,563 @@
+/* Liquid Glass Canvas, Neutral/Matte Surfaces, macOS Scrollbars & High-Contrast Reinforcement */
+
+.app-bg-image { position: fixed; inset: 0; z-index: 0; background: url('/images/ios-liquid-bg.jpg') center / cover no-repeat; filter: saturate(1.12) contrast(1.03); opacity: 1; pointer-events: none; }
+
+html[data-color-scheme='dark'] .app-bg-image { filter: brightness(0.46) saturate(1.2) contrast(1.08); opacity: 1; }
+
+.tutorial-theme-card-path code::-webkit-scrollbar {
+  display: none;
+}
+
+/* === LIQUID GLASS CANVAS (SAME FEEL AS LOGIN, TINTED TO APP THEME) === */
+
+.app-bg-image {
+  display: block;
+  position: fixed;
+  inset: -24px;
+  z-index: 0;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--app-accent, #007AFF) 5%, #F3F5F9);
+}
+
+.app-bg-image::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/images/ios-liquid-bg.jpg') center / cover no-repeat;
+  filter: grayscale(1) blur(18px) brightness(1.24) contrast(0.8);
+  opacity: 0.24;
+  transform: scale(1.05);
+}
+
+.app-bg-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 70% at 78% 22%, color-mix(in srgb, var(--app-accent, #007AFF) 38%, #FFFFFF) 0%, transparent 72%),
+    radial-gradient(ellipse 72% 65% at 18% 82%, color-mix(in srgb, var(--app-accent, #007AFF) 32%, #FFFFFF) 0%, transparent 74%),
+    linear-gradient(135deg, color-mix(in srgb, var(--app-accent, #007AFF) 18%, #FFFFFF) 0%, color-mix(in srgb, var(--app-accent, #007AFF) 26%, #FFFFFF) 52%, color-mix(in srgb, var(--app-accent, #007AFF) 14%, #FFFFFF) 100%);
+  mix-blend-mode: multiply;
+  opacity: 0.52;
+}
+
+html[data-color-scheme='dark'] .app-bg-image {
+  display: block;
+  background: #0b0d12;
+  filter: none;
+}
+
+html[data-color-scheme='dark'] .app-bg-image::before {
+  opacity: 0;
+}
+
+html[data-color-scheme='dark'] .app-bg-image::after {
+  background: radial-gradient(ellipse 70% 60% at 50% 0%, rgb(255 255 255 / 100%) 0%, transparent 72%);
+  mix-blend-mode: normal;
+  opacity: 0.03;
+}
+
+@keyframes app-ambient-sweep {
+  0% {
+    transform: translate3d(-12%, 0, 0) scale(1);
+    opacity: 0.32;
+  }
+  50% {
+    transform: translate3d(12%, 2%, 0) scale(1.04);
+    opacity: 0.48;
+  }
+  100% {
+    transform: translate3d(-12%, 0, 0) scale(1);
+    opacity: 0.32;
+  }
+}
+
+.app-frame > .app-header .brand-mark,
+.app-frame > .app-header .notification-trigger {
+  box-shadow: none !important;
+}
+
+.app-frame > .app-header .brand-title,
+.app-frame > .app-header .notification-trigger {
+  color: #FFFFFF;
+}
+
+.detail-card,
+.incident-card,
+.service-card,
+.service-health-card,
+.rule-catalog-card,
+.fire-diagnosis-card,
+.app-overview-card,
+.profile-stack,
+.profile-device-card {
+  background: rgb(255 255 255 / 48%);
+  border: 0.5px solid rgb(255 255 255 / 66%);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 88%),
+    0 20px 52px rgb(0 28 76 / 14%),
+    0 2px 8px rgb(0 20 60 / 6%);
+}
+
+html[data-color-scheme='dark'] .detail-card,
+html[data-color-scheme='dark'] .incident-card,
+html[data-color-scheme='dark'] .service-card,
+html[data-color-scheme='dark'] .service-health-card,
+html[data-color-scheme='dark'] .rule-catalog-card,
+html[data-color-scheme='dark'] .fire-diagnosis-card,
+html[data-color-scheme='dark'] .app-overview-card,
+html[data-color-scheme='dark'] .profile-stack,
+html[data-color-scheme='dark'] .profile-device-card {
+  background: rgb(16 22 34 / 52%);
+  border: 0.5px solid rgb(255 255 255 / 18%);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 24%),
+    0 24px 58px rgb(0 0 0 / 52%);
+}
+
+/* Pure iPhone neutral solid cards for telemetry KPIs & line charts (high readability) */
+
+.chart-card,
+.fire-chart-card,
+.health-card-expressive {
+  background: #FFFFFF !important;
+  border: 0.5px solid rgb(15 23 42 / 7%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow:
+    0 14px 32px -16px rgb(15 23 42 / 14%),
+    0 2px 8px rgb(15 23 42 / 4%) !important;
+}
+
+html[data-color-scheme='dark'] .chart-card,
+html[data-color-scheme='dark'] .fire-chart-card,
+html[data-color-scheme='dark'] .health-card-expressive {
+  background: #161A24 !important;
+  border: 0.5px solid rgb(255 255 255 / 11%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 16px 36px -14px rgb(0 0 0 / 56%) !important;
+}
+
+/* Neutral crystal mini-tiles inside sub-cards (light & dark) */
+
+.service-metric-tile,
+.fire-resource-cell,
+.profile-meta-tile {
+  background: linear-gradient(
+    150deg,
+    rgb(255 255 255 / 58%),
+    rgb(255 255 255 / 38%)
+  );
+  border: 0.5px solid rgb(255 255 255 / 72%);
+  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 85%);
+}
+
+html[data-color-scheme='dark'] .service-metric-tile,
+html[data-color-scheme='dark'] .fire-resource-cell,
+html[data-color-scheme='dark'] .profile-meta-tile {
+  background: linear-gradient(
+    150deg,
+    rgb(255 255 255 / 10%),
+    rgb(255 255 255 / 5%)
+  );
+  border: 0.5px solid rgb(255 255 255 / 16%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%);
+}
+
+.health-card,
+.service-health-card,
+.incident-card,
+.app-overview-card {
+  --health-accent: var(--app-accent, #007AFF) !important;
+}
+
+.health-card,
+.incident-card,
+.service-health-card,
+.app-overview-card {
+  border: 0.5px solid rgb(255 255 255 / 66%) !important;
+  border-radius: 1.55rem;
+  backdrop-filter: blur(22px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(190%) !important;
+  background: rgb(255 255 255 / 48%) !important;
+  color: var(--md-sys-color-on-surface);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 88%),
+    0 20px 52px rgb(0 28 76 / 14%),
+    0 2px 8px rgb(0 20 60 / 6%);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+
+button.health-card:hover,
+a.health-card:hover,
+.incident-origin-kpi:hover,
+.incident-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 96%),
+    0 24px 58px rgb(0 28 76 / 18%),
+    0 4px 12px rgb(0 20 60 / 8%);
+}
+
+html[data-color-scheme='dark'] .health-card,
+html[data-color-scheme='dark'] .incident-card,
+html[data-color-scheme='dark'] .service-health-card,
+html[data-color-scheme='dark'] .app-overview-card {
+  border: 0.5px solid rgb(255 255 255 / 18%) !important;
+  backdrop-filter: blur(22px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(190%) !important;
+  background: rgb(16 22 34 / 52%) !important;
+  color: var(--md-sys-color-on-surface);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 24%),
+    0 24px 58px rgb(0 0 0 / 52%);
+}
+
+html[data-color-scheme='dark'] button.health-card:hover,
+html[data-color-scheme='dark'] a.health-card:hover,
+html[data-color-scheme='dark'] .incident-origin-kpi:hover,
+html[data-color-scheme='dark'] .incident-card:hover {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 36%),
+    inset 0 -1px 0 rgb(255 255 255 / 10%),
+    0 20px 40px -16px rgb(0 0 0 / 68%);
+}
+
+.health-card .health-card-top p,
+html[data-color-scheme='dark'] .health-card .health-card-top p,
+.incident-card h3 a,
+.app-overview-card h3 {
+  color: var(--md-sys-color-on-surface);
+  font-weight: 660;
+}
+
+.incident-card p,
+.incident-card .incident-meta-row,
+.app-overview-card p,
+.service-health-card .service-kind-caption {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.health-card::after,
+.incident-card::after,
+.service-health-card::after,
+.app-overview-card::after {
+  display: none !important;
+}
+
+.health-card .status-traffic-pill,
+.incident-card .status-traffic-pill,
+.incident-card .pill-badge {
+  background: rgb(255 255 255 / 62%) !important;
+  border: 0.5px solid rgb(255 255 255 / 78%) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 88%) !important;
+  backdrop-filter: blur(14px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(180%) !important;
+  color: var(--md-sys-color-on-surface) !important;
+}
+
+html[data-color-scheme='dark'] .health-card .status-traffic-pill,
+html[data-color-scheme='dark'] .incident-card .status-traffic-pill,
+html[data-color-scheme='dark'] .incident-card .pill-badge {
+  background: rgb(255 255 255 / 10%) !important;
+  border: 0.5px solid rgb(255 255 255 / 16%) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%) !important;
+  color: var(--md-sys-color-on-surface) !important;
+}
+
+.incident-origin-kpi.is-selected { box-shadow: 0 0 0 1.5px var(--app-accent, #007AFF), 0 16px 36px rgb(var(--app-accent-rgb, 0 122 255) / 18%); }
+
+html[data-color-scheme='dark'] .health-card,
+html[data-color-scheme='dark'] .incident-card,
+html[data-color-scheme='dark'] .service-health-card,
+html[data-color-scheme='dark'] .app-overview-card {
+  background: rgb(22 25 34 / 92%) !important;
+  border-color: rgb(255 255 255 / 8%) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 32%) !important;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: rgb(15 23 42 / 14%);
+  transition: background-color 180ms ease;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background-color: rgb(15 23 42 / 24%);
+}
+
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
+  background-color: rgb(15 23 42 / 40%);
+}
+
+html[data-color-scheme='dark'] *::-webkit-scrollbar-thumb {
+  background-color: rgb(255 255 255 / 15%);
+}
+
+html[data-color-scheme='dark'] *:hover::-webkit-scrollbar-thumb {
+  background-color: rgb(255 255 255 / 26%);
+}
+
+html[data-color-scheme='dark'] *::-webkit-scrollbar-thumb:hover,
+html[data-color-scheme='dark'] *::-webkit-scrollbar-thumb:active {
+  background-color: rgb(255 255 255 / 42%);
+}
+
+/* ==========================================================================
+   Apple HIG Polish — Instant Theme Switch, Matte Surfaces, Applications CRUD,
+   Unified Safe-Area Rhythm, Sliding Segmented Pill & Faithful Skeletons
+   ========================================================================== */
+
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+/* Matte Apple surfaces across Inicio, Topología & Incidentes (no heavy neon/glass borders) */
+
+.chart-card,
+.incident-card,
+.incident-empty-state,
+.flow-wrap {
+  background: #FFFFFF !important;
+  border: 0.5px solid rgb(15 23 42 / 8%) !important;
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.chart-card::after,
+.incident-card::after {
+  display: none !important;
+}
+
+html[data-color-scheme='dark'] .chart-card,
+html[data-color-scheme='dark'] .incident-card,
+html[data-color-scheme='dark'] .incident-empty-state,
+html[data-color-scheme='dark'] .flow-wrap {
+  background: #161A24 !important;
+  border: 0.5px solid rgb(255 255 255 / 9%) !important;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 28%) !important;
+}
+
+/* ============================================================================
+   High-Contrast Vision Theme Reinforcement (GitHub High Contrast feel)
+   Placed at end of app.css so crisp 1.5px borders win over Liquid Glass rules
+   ============================================================================ */
+
+html[data-vision-theme='high-contrast'] {
+  --md-sys-color-on-surface: #010409;
+  --md-sys-color-on-surface-variant: #24292f;
+  --md-sys-color-outline: #0e1116;
+  --md-sys-color-outline-variant: #57606a;
+}
+
+html[data-vision-theme='high-contrast'] .primary-nav,
+html[data-vision-theme='high-contrast'] .app-header,
+html[data-vision-theme='high-contrast'] .metric-card,
+html[data-vision-theme='high-contrast'] .chart-card,
+html[data-vision-theme='high-contrast'] .detail-card,
+html[data-vision-theme='high-contrast'] .model-card,
+html[data-vision-theme='high-contrast'] .incident-card,
+html[data-vision-theme='high-contrast'] .service-detail,
+html[data-vision-theme='high-contrast'] .unavailable-card,
+html[data-vision-theme='high-contrast'] .health-card,
+html[data-vision-theme='high-contrast'] .service-health-card,
+html[data-vision-theme='high-contrast'] .app-overview-card,
+html[data-vision-theme='high-contrast'] .overview-expressive-strip .health-card.health-card-expressive,
+html[data-vision-theme='high-contrast'] .db-chart-card,
+html[data-vision-theme='high-contrast'] .flow-wrap,
+html[data-vision-theme='high-contrast'] .management-matte-card,
+html[data-vision-theme='high-contrast'] .logs-stream-surface,
+html[data-vision-theme='high-contrast'] .crud-table-wrap,
+html[data-vision-theme='high-contrast'] .settings-clean-table-wrap,
+html[data-vision-theme='high-contrast'] .skeleton-table-surface,
+html[data-vision-theme='high-contrast'] .profile-matte-group,
+html[data-vision-theme='high-contrast'] .training-cfg-card,
+html[data-vision-theme='high-contrast'] .training-metric-card,
+html[data-vision-theme='high-contrast'] .training-usage-card,
+html[data-vision-theme='high-contrast'] .skeleton-model-integration-card {
+  background: #ffffff !important;
+  border: 1.5px solid rgb(15 23 42 / 48%) !important;
+  box-shadow: 0 4px 16px rgb(15 23 42 / 10%) !important;
+}
+
+html[data-vision-theme='high-contrast'] .skeleton-block {
+  background: linear-gradient(95deg, rgb(15 23 42 / 18%) 20%, rgb(15 23 42 / 6%) 48%, rgb(15 23 42 / 18%) 78%);
+  background-size: 240% 100%;
+}
+
+html[data-vision-theme='high-contrast'] .skeleton-management-head,
+html[data-vision-theme='high-contrast'] .skeleton-management-row,
+html[data-vision-theme='high-contrast'] .skeleton-profile-sec-row,
+html[data-vision-theme='high-contrast'] .profile-matte-row-wrap {
+  border-color: rgb(15 23 42 / 28%) !important;
+}
+
+html[data-vision-theme='high-contrast'] .skeleton-model-readonly-box {
+  background: #ffffff;
+  border: 1.5px solid rgb(15 23 42 / 40%);
+}
+
+html[data-vision-theme='high-contrast'] .skeleton-model-footer,
+html[data-vision-theme='high-contrast'] .skeleton-lab-footer {
+  background: #f6f8fa;
+  border-top: 1.5px solid rgb(15 23 42 / 32%);
+}
+
+html[data-vision-theme='high-contrast'] .skeleton-lab-divider {
+  background: rgb(15 23 42 / 34%);
+}
+
+html[data-vision-theme='high-contrast'] .crud-table th,
+html[data-vision-theme='high-contrast'] .crud-table td,
+html[data-vision-theme='high-contrast'] .incident-recent-table td,
+html[data-vision-theme='high-contrast'] .logs-entry-item {
+  border-color: rgb(15 23 42 / 28%) !important;
+}
+
+html[data-vision-theme='high-contrast'] .crud-table thead th {
+  background: #f6f8fa !important;
+  color: #010409 !important;
+  border-bottom: 1.5px solid rgb(15 23 42 / 42%) !important;
+}
+
+html[data-vision-theme='high-contrast'] .crud-search-wrap,
+html[data-vision-theme='high-contrast'] .profile-input-wrap,
+html[data-vision-theme='high-contrast'] .settings-form input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']),
+html[data-vision-theme='high-contrast'] .settings-form select,
+html[data-vision-theme='high-contrast'] .settings-form textarea,
+html[data-vision-theme='high-contrast'] .rules-form input:not([type='checkbox']):not([type='radio']),
+html[data-vision-theme='high-contrast'] .rules-form select,
+html[data-vision-theme='high-contrast'] .filter-row select,
+html[data-vision-theme='high-contrast'] .ios-select-trigger,
+html[data-vision-theme='high-contrast'] .ios-segmented-control {
+  background: #ffffff !important;
+  border: 1.5px solid rgb(15 23 42 / 46%) !important;
+  color: #010409;
+  box-shadow: none !important;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] {
+  --md-sys-color-on-surface: #ffffff;
+  --md-sys-color-on-surface-variant: #e6edf3;
+  --md-sys-color-outline: #f0f6fc;
+  --md-sys-color-outline-variant: #9ea7b3;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .primary-nav,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .app-header,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .metric-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .chart-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .detail-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .incident-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .service-detail,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .unavailable-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .health-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .service-health-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .app-overview-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .overview-expressive-strip .health-card.health-card-expressive,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .db-chart-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .flow-wrap,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .management-matte-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .logs-stream-surface,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .crud-table-wrap,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .settings-clean-table-wrap,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-table-surface,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .profile-matte-group,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .training-cfg-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .training-metric-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .training-usage-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-model-integration-card {
+  background: #0a0c10 !important;
+  border: 1.5px solid rgb(255 255 255 / 46%) !important;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 60%) !important;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-block {
+  background: linear-gradient(95deg, rgb(255 255 255 / 16%) 20%, rgb(255 255 255 / 32%) 48%, rgb(255 255 255 / 16%) 78%);
+  background-size: 240% 100%;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-management-head,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-management-row,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-profile-sec-row,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .profile-matte-row-wrap {
+  border-color: rgb(255 255 255 / 30%) !important;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-model-readonly-box {
+  background: #161b22;
+  border: 1.5px solid rgb(255 255 255 / 40%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-model-footer,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-lab-footer {
+  background: #010409;
+  border-top: 1.5px solid rgb(255 255 255 / 32%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .skeleton-lab-divider {
+  background: rgb(255 255 255 / 34%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .crud-table th,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .crud-table td,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .incident-recent-table td,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .logs-entry-item {
+  border-color: rgb(255 255 255 / 30%) !important;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .crud-table thead th {
+  background: #161b22 !important;
+  color: #ffffff !important;
+  border-bottom: 1.5px solid rgb(255 255 255 / 42%) !important;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .crud-search-wrap,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .profile-input-wrap,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .settings-form input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']),
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .settings-form select,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .settings-form textarea,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .rules-form input:not([type='checkbox']):not([type='radio']),
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .rules-form select,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .filter-row select,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .ios-select-trigger,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .ios-segmented-control {
+  background: #0d1117 !important;
+  border: 1.5px solid rgb(255 255 255 / 46%) !important;
+  color: #ffffff;
+  box-shadow: none !important;
+}

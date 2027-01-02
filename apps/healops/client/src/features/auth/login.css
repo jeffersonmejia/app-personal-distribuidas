@@ -221,6 +221,12 @@ html[data-color-scheme='dark'] .login-reconnecting-status {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6E6E73;
+}
+html[data-color-scheme='dark'] .login-reconnecting-row {
+  color: rgba(255, 255, 255, 0.80);
 }
 .login-submit-offline-icon {
   flex: none;
@@ -232,9 +238,9 @@ html[data-color-scheme='dark'] .login-submit-offline-icon {
 }
 .login-reconnect-progress-track {
   position: relative;
-  width: 192px;
+  width: 150px;
   max-width: 100%;
-  height: 3px;
+  height: 2.5px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.08);
   overflow: hidden;
@@ -246,35 +252,46 @@ html[data-color-scheme='dark'] .login-reconnect-progress-track {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--status-warn, #d97706);
+  background: #007AFF;
   transition: width 250ms linear;
 }
 html[data-color-scheme='dark'] .login-reconnect-progress-fill {
-  background: var(--status-warn, #ff9f0a);
+  background: rgba(255, 255, 255, 0.85);
 }
 .login-reconnecting-status.is-paused {
   flex-direction: row;
-  gap: 8px;
+  gap: 10px;
+}
+.login-offline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #6E6E73;
+}
+html[data-color-scheme='dark'] .login-offline-label {
+  color: rgba(255, 255, 255, 0.78);
 }
 .login-retry-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 9999px;
   background: transparent;
-  color: var(--status-warn, #d97706);
+  color: #007AFF;
   cursor: pointer;
   transition: background-color 150ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
 }
 .login-retry-icon-btn:hover {
-  background: rgba(217, 119, 6, 0.10);
+  background: rgba(0, 122, 255, 0.10);
   transform: rotate(28deg);
 }
 .login-retry-icon-btn:active {
@@ -282,16 +299,17 @@ html[data-color-scheme='dark'] .login-reconnect-progress-fill {
 }
 .login-retry-icon-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgb(var(--status-warn-rgb, 217 119 6) / 24%);
+  box-shadow: 0 0 0 3px rgb(var(--app-accent-rgb, 0 122 255) / 20%);
 }
 html[data-color-scheme='dark'] .login-retry-icon-btn {
-  color: var(--status-warn, #ff9f0a);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.82);
 }
 html[data-color-scheme='dark'] .login-retry-icon-btn:hover {
-  background: rgba(255, 159, 10, 0.14);
+  background: rgba(255, 255, 255, 0.16);
 }
 html[data-color-scheme='dark'] .login-retry-icon-btn:focus-visible {
-  box-shadow: 0 0 0 3px rgb(var(--status-warn-rgb, 255 159 10) / 30%);
+  box-shadow: 0 0 0 3px rgb(var(--app-accent-rgb, 10 132 255) / 28%);
 }
 @keyframes login-reconnect-spin {
   to { transform: rotate(360deg); }

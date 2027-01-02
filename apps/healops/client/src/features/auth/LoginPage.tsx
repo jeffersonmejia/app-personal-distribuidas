@@ -54,7 +54,6 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
   const [serviceOffline, setServiceOffline] = useState(false)
   const [reconnectPhase, setReconnectPhase] = useState<'retrying' | 'paused'>('retrying')
   const [reconnectProgress, setReconnectProgress] = useState(0)
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [reconnectCycle, setReconnectCycle] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [oauthProviders, setOauthProviders] = useState<OAuthProvidersResponse | null>(null)
@@ -129,7 +128,6 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
 
     setReconnectPhase('retrying')
     setReconnectProgress(0)
-    setElapsedSeconds(0)
 
     const runProbe = () => {
       void probeBackend(controller.signal).then((online) => {
@@ -138,7 +136,6 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
           setServiceOffline(false)
           setReconnectPhase('retrying')
           setReconnectProgress(0)
-          setElapsedSeconds(0)
         }
       })
     }
@@ -154,13 +151,10 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
           phase = 'paused'
           phaseStartedAt = now
           setReconnectProgress(100)
-          setElapsedSeconds(RECONNECT_ACTIVE_SECONDS)
           setReconnectPhase('paused')
         } else {
           const pct = Math.min(100, Math.round((elapsedMs / activeMs) * 100))
-          const secs = Math.min(RECONNECT_ACTIVE_SECONDS, Math.floor(elapsedMs / 1000))
           setReconnectProgress(pct)
-          setElapsedSeconds(secs)
           if (now - lastProbeAt >= probeMs) {
             lastProbeAt = now
             runProbe()
@@ -172,7 +166,6 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
         lastProbeAt = now
         setReconnectPhase('retrying')
         setReconnectProgress(0)
-        setElapsedSeconds(0)
         runProbe()
       }
     }, 250)
@@ -194,8 +187,10 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
       if (reconnectPhase === 'paused') {
         return (
           <div className="login-reconnecting-status is-paused" role="status" aria-live="polite">
-            <SfIcon name="cloudSlash" size={14} className="login-submit-offline-icon" />
-            <span>Sin conexión</span>
+            <span className="login-offline-label">
+              <SfIcon name="cloudSlash" size={14} className="login-submit-offline-icon" />
+              <span>Sin conexión</span>
+            </span>
             <button
               type="button"
               className="login-retry-icon-btn"
@@ -204,7 +199,20 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
               title="Reintentar"
               tabIndex={restoring ? -1 : 0}
             >
-              <SfIcon name="refresh" size={15} />
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
             </button>
           </div>
         )
@@ -213,7 +221,7 @@ export function LoginPage({ restoring }: { restoring: boolean }) {
         <div className="login-reconnecting-status is-retrying" role="status" aria-live="polite">
           <div className="login-reconnecting-row">
             <SfIcon name="cloudSlash" size={14} className="login-submit-offline-icon" />
-            <span>{`Reconectando... (${elapsedSeconds}/${RECONNECT_ACTIVE_SECONDS} s)`}</span>
+            <span>Reconectando</span>
           </div>
           <div
             className="login-reconnect-progress-track"
