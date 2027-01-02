@@ -127,6 +127,8 @@ struct FireThresholdResult {
     passed: bool,
 }
 
+const MAX_VIRTUAL_USERS: u32 = 2000;
+
 fn default_vus() -> u32 {
     10
 }
@@ -357,7 +359,7 @@ async fn collect_service_resources(
         Some(
             ((f64::from(requested_vus) * limiting_factor)
                 .round()
-                .clamp(1.0, 1_000_000.0)) as u32,
+                .clamp(1.0, f64::from(MAX_VIRTUAL_USERS))) as u32,
         )
     } else {
         None
@@ -517,7 +519,18 @@ async fn run_fire_test(
             .into_response();
     }
 
-    let requested_vus = req.virtual_users.clamp(1, 1_000_000);
+    if req.virtual_users == 0 || req.virtual_users > MAX_VIRTUAL_USERS {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(FireTestError {
+                code: "INVALID_VIRTUAL_USERS",
+                message: "La cantidad de usuarios virtuales debe estar entre 1 y 2.000 por nodo.",
+            }),
+        )
+            .into_response();
+    }
+
+    let requested_vus = req.virtual_users.clamp(1, MAX_VIRTUAL_USERS);
     let worker_concurrency = requested_vus.min(512);
     let duration_secs = req.duration_seconds.clamp(3, 60);
     let ramp_up_secs = req

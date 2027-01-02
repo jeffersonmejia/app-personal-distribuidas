@@ -156,9 +156,7 @@ pub fn start_microservice(
             set("LAB_PRODUCTS_DB_USERNAME", "products_service");
             set(
                 "LAB_PRODUCTS_DB_PASSWORD",
-                fs::read_to_string(secrets.join("products-db-password"))?
-                    .trim()
-                    .to_owned(),
+                fs::read_to_string(secrets.join("products-db-password"))?.trim(),
             );
             set(
                 "LAB_PRODUCTS_JWT_PUBLIC_KEY_FILE",
@@ -179,9 +177,7 @@ pub fn start_microservice(
             set("LAB_ORDERS_DB_USERNAME", "orders_service");
             set(
                 "LAB_ORDERS_DB_PASSWORD",
-                fs::read_to_string(secrets.join("orders-db-password"))?
-                    .trim()
-                    .to_owned(),
+                fs::read_to_string(secrets.join("orders-db-password"))?.trim(),
             );
             set(
                 "LAB_ORDERS_JWT_PUBLIC_KEY_FILE",
@@ -373,9 +369,7 @@ fn launch_service(
             child.env(format!("{prefix}_DB_USERNAME"), username);
             child.env(
                 format!("{prefix}_DB_PASSWORD"),
-                fs::read_to_string(secret_dir.join(password_file))?
-                    .trim()
-                    .to_owned(),
+                fs::read_to_string(secret_dir.join(password_file))?.trim(),
             );
             child.env(
                 format!("{prefix}_JWT_PUBLIC_KEY_FILE"),
@@ -938,11 +932,7 @@ pub fn deploy_microservices(
             created.push((name, id));
         }
         for (base, _, port) in containers {
-            let url = if base.ends_with("auth") {
-                format!("http://127.0.0.1:{port}/actuator/health/readiness")
-            } else {
-                format!("http://127.0.0.1:{port}/actuator/health/readiness")
-            };
+            let url = format!("http://127.0.0.1:{port}/actuator/health/readiness");
             let deadline = Instant::now() + Duration::from_secs(120);
             let container_name = format!("{base}{suffix}");
             let ready = || {
@@ -1094,7 +1084,7 @@ fn collect_yaml(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn http_request(
+fn http_request(
     method: &str,
     url: &str,
     headers: &[(String, String)],

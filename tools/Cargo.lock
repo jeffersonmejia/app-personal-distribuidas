@@ -256,19 +256,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dev-tools"
-version = "0.1.0"
-dependencies = [
- "base64",
- "clap",
- "getrandom",
- "rsa",
- "serde_json",
- "sha2 0.10.9",
- "uuid",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -618,6 +605,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tool"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "clap",
+ "getrandom",
+ "rsa",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]

@@ -24,9 +24,7 @@ fn compose(root: &Path, args: &[&str]) -> Result<(), Error> {
         .args(args)
         .status()?;
     if !result.success() {
-        return Err(
-            "protection Compose operation failed; inspect `dev-tools network status`".into(),
-        );
+        return Err("protection Compose operation failed; inspect `tool network status`".into());
     }
     Ok(())
 }

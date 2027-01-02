@@ -25,6 +25,7 @@ export function ModelPage() {
   const [activeTab, setActiveTab] = useState<ModelTab>(
     () => parseModelTab(searchParams.get('tab')) ?? 'performance',
   )
+  const [topBarActionsNode, setTopBarActionsNode] = useState<HTMLDivElement | null>(null)
 
   useEffect(() => {
     const rawTab = searchParams.get('tab')
@@ -68,12 +69,13 @@ export function ModelPage() {
             )
           })}
         </div>
+        <div className="model-top-bar-right" ref={setTopBarActionsNode} />
       </div>
 
       <div className="model-stage section-fade-in">
         {activeTab === 'performance' ? (
           <div className="model-performance-panel">
-            <TrainingPage />
+            <TrainingPage headerActionsContainer={topBarActionsNode} />
           </div>
         ) : (
           <div className="model-integration-panel">
