@@ -1,9 +1,10 @@
-import { lazy, Suspense, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { ActiveApplicationProvider } from './features/applications/ActiveApplicationContext'
 import { AuthProvider, canAccessModule, useAuth } from './features/auth/AuthContext'
 import { LiveEventsProvider } from './features/events/LiveEventsContext'
 import { AppShell } from './features/shell/AppShell'
+import { ApiError } from './shared/api/client'
 import { GlobalErrorBoundary, HttpErrorScreen } from './shared/ui/ErrorState'
 import { LiquidGlassDefs } from './shared/ui/LiquidGlassDefs'
 import { useDeviceLocation } from './shared/security/useDeviceLocation'
@@ -57,6 +58,13 @@ function writeRememberedUsername(username: string | null) {
   }
 }
 
+function isServerConnectivityError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status >= 500
+  }
+  return true
+}
+
 function LoginScreen({ restoring }: { restoring: boolean }) {
   const { signIn, restoreError } = useAuth()
   useDeviceLocation(!restoring)
@@ -64,20 +72,82 @@ function LoginScreen({ restoring }: { restoring: boolean }) {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(() => Boolean(readRememberedUsername()))
-  const [error, setError] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [serviceOffline, setServiceOffline] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+
+  const probeBackend = useCallback(async (signal?: AbortSignal): Promise<boolean> => {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 2500)
+    const onAbort = () => controller.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      const response = await fetch('/api/v1/auth/session', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'include',
+        signal: controller.signal,
+      })
+      return response.status < 500
+    } catch {
+      return false
+    } finally {
+      window.clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (restoring) return
+    const controller = new AbortController()
+    let active = true
+    if (restoreError && isServerConnectivityError(restoreError)) {
+      setServiceOffline(true)
+    }
+    void probeBackend(controller.signal).then((online) => {
+      if (!active || controller.signal.aborted) return
+      setServiceOffline(!online)
+    })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [restoring, restoreError, probeBackend])
+
+  useEffect(() => {
+    if (restoring || !serviceOffline) return
+    const controller = new AbortController()
+    let active = true
+    const id = window.setInterval(() => {
+      void probeBackend(controller.signal).then((online) => {
+        if (!active || controller.signal.aborted) return
+        if (online) setServiceOffline(false)
+      })
+    }, 3000)
+    return () => {
+      active = false
+      window.clearInterval(id)
+      controller.abort()
+    }
+  }, [restoring, serviceOffline, probeBackend])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (serviceOffline || submitting || restoring) return
     setSubmitting(true)
-    setError('')
+    setAuthError('')
     const trimmedUsername = username.trim()
     try {
       await signIn(trimmedUsername, password)
       writeRememberedUsername(rememberMe ? trimmedUsername : null)
       setPassword('')
     } catch (error) {
-      setError(getApiErrorMessage(error, 'login'))
+      if (isServerConnectivityError(error)) {
+        setServiceOffline(true)
+        setAuthError('')
+      } else {
+        setAuthError(getApiErrorMessage(error, 'login'))
+      }
     } finally {
       setSubmitting(false)
     }
@@ -123,12 +193,41 @@ function LoginScreen({ restoring }: { restoring: boolean }) {
             <label htmlFor="username">Usuario</label>
             <span className="login-input-wrap">
               <SfIcon name="person" className="login-input-icon" size={18} />
-              <input className="login-input" id="username" placeholder="Tu usuario" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={64} tabIndex={restoring ? -1 : 0} />
+              <input
+                className="login-input"
+                id="username"
+                placeholder="Tu usuario"
+                autoComplete="username"
+                value={username}
+                onChange={(event) => {
+                  setUsername(event.target.value)
+                  if (authError) setAuthError('')
+                }}
+                required
+                minLength={3}
+                maxLength={64}
+                tabIndex={restoring ? -1 : 0}
+              />
             </span>
             <label htmlFor="password">Contraseña</label>
             <span className="login-input-wrap">
               <SfIcon name="lock" className="login-input-icon" size={18} />
-              <input className="login-input" id="password" placeholder="••••••••••••••" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={14} maxLength={72} tabIndex={restoring ? -1 : 0} />
+              <input
+                className="login-input"
+                id="password"
+                placeholder="••••••••••••••"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value)
+                  if (authError) setAuthError('')
+                }}
+                required
+                minLength={14}
+                maxLength={72}
+                tabIndex={restoring ? -1 : 0}
+              />
               <button className="login-password-toggle" type="button" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={showPassword} onClick={() => setShowPassword((current) => !current)} tabIndex={restoring ? -1 : 0}>
                 <SfIcon name={showPassword ? 'eyeSlash' : 'eye'} className="login-input-icon" size={18} />
               </button>
@@ -137,15 +236,34 @@ function LoginScreen({ restoring }: { restoring: boolean }) {
               <input id="remember-username" type="checkbox" checked={rememberMe} onChange={(event) => { const checked = event.target.checked; setRememberMe(checked); if (!checked) writeRememberedUsername(null) }} tabIndex={restoring ? -1 : 0} />
               <span>Recordar usuario</span>
             </label>
-            {(error || restoreError) && (
-              <div className="login-error-alert" role="alert">
-                <SfIcon name="exclamation" size={16} className="login-error-icon" />
-                <span>{error || getApiErrorMessage(restoreError)}</span>
+            <div
+              className={`login-auth-feedback${authError && !serviceOffline ? ' is-visible' : ''}`}
+              role="alert"
+              aria-live="polite"
+            >
+              {authError && !serviceOffline && (
+                <>
+                  <SfIcon name="exclamation" size={14} className="login-auth-feedback-icon" />
+                  <span>{authError}</span>
+                </>
+              )}
+            </div>
+            {serviceOffline ? (
+              <div className="login-reconnecting-status" role="status" aria-live="polite">
+                <SfIcon name="cloudSlash" size={16} className="login-submit-offline-icon" />
+                <span>Reconectando con el servicio...</span>
+                <span className="login-reconnect-spinner" aria-hidden="true" />
               </div>
+            ) : (
+              <button
+                className="button button-primary login-submit"
+                disabled={submitting || restoring}
+                aria-busy={submitting}
+                tabIndex={restoring ? -1 : 0}
+              >
+                {submitting ? 'Validando…' : 'Entrar'}
+              </button>
             )}
-            <button className="button button-primary login-submit" disabled={submitting || restoring} tabIndex={restoring ? -1 : 0}>
-              {submitting ? 'Validando…' : 'Entrar'}
-            </button>
           </form>
         </div>
       </div>
