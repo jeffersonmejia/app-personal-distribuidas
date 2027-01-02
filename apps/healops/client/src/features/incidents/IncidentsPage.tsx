@@ -1043,15 +1043,6 @@ export function IncidentsPage() {
                                             <>
                                               <button
                                                 type="button"
-                                                className="incident-eye-btn"
-                                                aria-label={`Ver detalle del incidente ${grp.hashId}`}
-                                                title="Ver detalle"
-                                                onClick={() => setDetailGroup(grp)}
-                                              >
-                                                <SfIcon name="eye" size={14} />
-                                              </button>
-                                              <button
-                                                type="button"
                                                 role="switch"
                                                 aria-checked={isApproved}
                                                 aria-label={isPending ? `Aprobar acción en ${grp.serviceName}` : `Acción ${decisionStatusLabel(grp.status)}`}
@@ -1063,6 +1054,15 @@ export function IncidentsPage() {
                                                 <span className="ios-approve-thumb" aria-hidden="true">
                                                   {!isPending && <SfIcon name="lock" size={10} />}
                                                 </span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="incident-eye-btn"
+                                                aria-label={`Ver detalle del incidente ${grp.hashId}`}
+                                                title="Ver detalle"
+                                                onClick={() => setDetailGroup(grp)}
+                                              >
+                                                <SfIcon name="eye" size={14} />
                                               </button>
                                             </>
                                           )
