@@ -5,16 +5,16 @@ import { TrainingIntegrationsSection } from '../settings/TrainingIntegrationsSec
 import { TrainingPage } from '../training/TrainingPage'
 import './model.css'
 
-type ModelTab = 'performance' | 'connections'
+type ModelTab = 'performance' | 'integration'
 
 const MODEL_TABS: ReadonlyArray<{ id: ModelTab; label: string }> = [
   { id: 'performance', label: 'Rendimiento' },
-  { id: 'connections', label: 'Conexiones' },
+  { id: 'integration', label: 'Integración' },
 ]
 
 function parseModelTab(raw: string | null): ModelTab | null {
   if (raw === 'performance') return 'performance'
-  if (raw === 'connections') return 'connections'
+  if (raw === 'integration' || raw === 'connections') return 'integration'
   return null
 }
 
@@ -76,7 +76,7 @@ export function ModelPage() {
             <TrainingPage />
           </div>
         ) : (
-          <div className="model-connections-panel">
+          <div className="model-integration-panel">
             <TrainingIntegrationsSection isAdmin={isDev} />
           </div>
         )}

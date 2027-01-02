@@ -111,9 +111,9 @@ html[data-color-scheme='dark'] .logs-pill-toggle.is-active {
 }
 
 .logs-pill-toggle.is-active .logs-live-dot {
-  background: #34C759;
+  background: var(--status-ok, #34c759);
   opacity: 1;
-  box-shadow: 0 0 0 3px rgb(52 199 89 / 22%);
+  box-shadow: 0 0 0 3px rgb(var(--status-ok-rgb, 52 199 89) / 22%);
   animation: logs-live-pulse 1.8s ease-in-out infinite;
 }
 
@@ -297,17 +297,17 @@ html[data-color-scheme='dark'] .logs-entry-item.is-expanded > .logs-entry-row {
 }
 
 .logs-level-indicator.level-warn {
-  color: #B26A00;
+  color: var(--status-warn-text, #B26A00);
 }
 .logs-level-indicator.level-warn .logs-level-dot {
-  background: #FF9F0A;
+  background: var(--status-warn, #FF9F0A);
 }
 
 .logs-level-indicator.level-error {
-  color: #D70015;
+  color: var(--status-crit-text, #D70015);
 }
 .logs-level-indicator.level-error .logs-level-dot {
-  background: #FF3B30;
+  background: var(--status-critical, #FF3B30);
 }
 
 .logs-level-indicator.level-debug {
@@ -322,10 +322,10 @@ html[data-color-scheme='dark'] .logs-level-indicator.level-info {
   color: var(--app-accent, #2997FF);
 }
 html[data-color-scheme='dark'] .logs-level-indicator.level-warn {
-  color: #FFB340;
+  color: var(--status-warn-text, #FFB340);
 }
 html[data-color-scheme='dark'] .logs-level-indicator.level-error {
-  color: #FF6961;
+  color: var(--status-crit-text, #FF6961);
 }
 
 .logs-entry-service {
@@ -437,14 +437,18 @@ html[data-color-scheme='dark'] .logs-json-wrap {
   --logs-copy-ok-border: rgb(99 230 190 / 32%);
 }
 
-html[data-colorblind='true'] .logs-json-wrap {
-  --logs-json-healthy: #0077B6;
-  --logs-json-error: #D55E00;
+html[data-vision-theme='high-contrast'] .logs-json-wrap {
+  --logs-json-border: rgb(15 23 42 / 34%);
+  --logs-json-healthy: var(--status-ok-text, #055d20);
+  --logs-json-warn: var(--status-warn-text, #744500);
+  --logs-json-error: var(--status-crit-text, #a0111f);
 }
 
-html[data-color-scheme='dark'][data-colorblind='true'] .logs-json-wrap {
-  --logs-json-healthy: #60A5FA;
-  --logs-json-error: #FF8A5B;
+html[data-color-scheme='dark'][data-vision-theme='high-contrast'] .logs-json-wrap {
+  --logs-json-border: rgb(255 255 255 / 34%);
+  --logs-json-healthy: var(--status-ok-text, #56f07a);
+  --logs-json-warn: var(--status-warn-text, #ffd666);
+  --logs-json-error: var(--status-crit-text, #ff9494);
 }
 
 .logs-json-copy-btn {
@@ -1064,18 +1068,18 @@ html[data-color-scheme='dark'] .logs-audit-role-chip.role-operator {
 }
 
 .logs-audit-action-icon.is-create {
-  background: rgb(52 199 89 / 12%);
-  color: #1B8A3B;
+  background: rgb(var(--status-ok-rgb, 52 199 89) / 12%);
+  color: var(--status-ok-text, #1B8A3B);
 }
 
 .logs-audit-action-icon.is-delete {
-  background: rgb(255 59 48 / 11%);
-  color: #D92D20;
+  background: rgb(var(--status-critical-rgb, 255 59 48) / 11%);
+  color: var(--status-crit-text, #D92D20);
 }
 
 .logs-audit-action-icon.is-security {
-  background: rgb(255 159 10 / 13%);
-  color: #B45309;
+  background: rgb(var(--status-warn-rgb, 255 159 10) / 13%);
+  color: var(--status-warn-text, #B45309);
 }
 
 html[data-color-scheme='dark'] .logs-audit-action-icon.is-update {
@@ -1084,18 +1088,18 @@ html[data-color-scheme='dark'] .logs-audit-action-icon.is-update {
 }
 
 html[data-color-scheme='dark'] .logs-audit-action-icon.is-create {
-  background: rgb(48 209 88 / 16%);
-  color: #63E6BE;
+  background: rgb(var(--status-ok-rgb, 48 209 88) / 16%);
+  color: var(--status-ok, #30d158);
 }
 
 html[data-color-scheme='dark'] .logs-audit-action-icon.is-delete {
-  background: rgb(255 69 58 / 16%);
-  color: #FF7B72;
+  background: rgb(var(--status-critical-rgb, 255 69 58) / 16%);
+  color: var(--status-critical, #ff453a);
 }
 
 html[data-color-scheme='dark'] .logs-audit-action-icon.is-security {
-  background: rgb(255 159 10 / 17%);
-  color: #FBBF24;
+  background: rgb(var(--status-warn-rgb, 255 159 10) / 17%);
+  color: var(--status-warn, #ff9f0a);
 }
 
 .logs-audit-action-stack {
@@ -1181,11 +1185,11 @@ html[data-color-scheme='dark'] .logs-audit-module-pill {
 }
 
 .logs-audit-http-status.is-ok {
-  color: #1F8A3D;
+  color: var(--status-ok-text, #1F8A3D);
 }
 
 html[data-color-scheme='dark'] .logs-audit-http-status.is-ok {
-  color: #30D158;
+  color: var(--status-ok, #30d158);
 }
 
 @media (max-width: 820px) {

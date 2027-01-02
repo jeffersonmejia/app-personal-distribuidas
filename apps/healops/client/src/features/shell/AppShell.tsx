@@ -9,11 +9,12 @@ import { useLiveEvents } from '../events/LiveEventsContext'
 import {
   APP_ACCENT_COLORS,
   DEFAULT_ACCENT_COLOR,
-  getColorblindMode,
+  VISION_THEMES,
   getDifferentiateWithoutColor,
+  getVisionTheme,
   resolveAccentEntry,
-  setColorblindMode,
   setDifferentiateWithoutColor,
+  setVisionTheme,
   toggleColorSchemeWithCircle,
   type ColorScheme,
 } from '../../shared/theme/initializeTheme'
@@ -282,7 +283,7 @@ export function AppShell() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [reloadingNow, setReloadingNow] = useState(false)
   const [a11yIndicators, setA11yIndicators] = useState(() => ({
-    colorblind: getColorblindMode(),
+    visionTheme: getVisionTheme(),
     differentiateWithoutColor: getDifferentiateWithoutColor(),
     audioActive: false,
   }))
@@ -290,18 +291,21 @@ export function AppShell() {
     const syncA11y = () => {
       setA11yIndicators((prev) => ({
         ...prev,
-        colorblind: getColorblindMode(),
+        visionTheme: getVisionTheme(),
         differentiateWithoutColor: getDifferentiateWithoutColor(),
       }))
     }
     window.addEventListener('healops:a11y-changed', syncA11y)
     return () => window.removeEventListener('healops:a11y-changed', syncA11y)
   }, [])
-  const visionA11yActive = a11yIndicators.colorblind || a11yIndicators.differentiateWithoutColor
-  const visionA11yTooltip = a11yIndicators.colorblind && a11yIndicators.differentiateWithoutColor
-    ? 'Accesibilidad visual: Paleta para daltonismo y Diferenciar sin color'
-    : a11yIndicators.colorblind
-      ? 'Accesibilidad visual: Paleta para daltonismo'
+  const hasCustomVisionTheme = a11yIndicators.visionTheme !== 'default'
+  const activeVisionMeta =
+    VISION_THEMES.find((theme) => theme.id === a11yIndicators.visionTheme) ?? VISION_THEMES[0]
+  const visionA11yActive = hasCustomVisionTheme || a11yIndicators.differentiateWithoutColor
+  const visionA11yTooltip = hasCustomVisionTheme && a11yIndicators.differentiateWithoutColor
+    ? `Accesibilidad visual: Tema ${activeVisionMeta.label} y Diferenciar sin color`
+    : hasCustomVisionTheme
+      ? `Accesibilidad visual: Tema ${activeVisionMeta.label}`
       : 'Accesibilidad visual: Diferenciar sin color'
   const [appThresholds, setAppThresholds] = useState<{ p95Ms: number; http5xxRate: number }>({
     p95Ms: 500,
@@ -1150,33 +1154,59 @@ export function AppShell() {
 
                 <div className="icc-a11y-subpanel" role="group" aria-label="Accesibilidad visual">
                   <span className="icc-a11y-title">Visión</span>
-                  <div
-                    className="icc-a11y-row"
-                    title="Reasigna los estados a alto contraste: azul (Saludable), amarillo (Degradado) y magenta (Caído)"
-                  >
-                    <label htmlFor="icc-a11y-colorblind">Paleta para daltonismo</label>
-                    <button
-                      id="icc-a11y-colorblind"
-                      type="button"
-                      role="switch"
-                      aria-checked={a11yIndicators.colorblind}
-                      title="Reasigna los estados a alto contraste: azul (Saludable), amarillo (Degradado) y magenta (Caído)"
-                      className={`ios-toggle-switch${a11yIndicators.colorblind ? ' is-on' : ''}`}
-                      onClick={() => {
-                        const next = !a11yIndicators.colorblind
-                        setColorblindMode(next)
-                        showIslandAlert({
-                          id: `cb-${Date.now()}`,
-                          tone: 'accent',
-                          icon: 'eye',
-                          title: next ? 'Daltonismo' : 'Color normal',
-                          detail: '',
-                        }, 1500)
-                      }}
+
+                  <div className="icc-vision-section">
+                    <span className="icc-vision-label" id="icc-vision-theme-label">
+                      Tema de visión
+                    </span>
+                    <div
+                      className="icc-vision-grid"
+                      role="radiogroup"
+                      aria-labelledby="icc-vision-theme-label"
                     >
-                      <span className="ios-toggle-knob" aria-hidden="true" />
-                    </button>
+                      {VISION_THEMES.map((theme) => {
+                        const isSelected = a11yIndicators.visionTheme === theme.id
+                        return (
+                          <button
+                            key={theme.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            tabIndex={controlCenterOpen ? 0 : -1}
+                            title={theme.description}
+                            className={`icc-vision-option${isSelected ? ' is-active' : ''}`}
+                            onClick={() => {
+                              if (a11yIndicators.visionTheme === theme.id) return
+                              setVisionTheme(theme.id)
+                              showIslandAlert({
+                                id: `vision-${Date.now()}`,
+                                tone: 'accent',
+                                icon: 'eye',
+                                title: `Tema: ${theme.shortLabel}`,
+                                detail: '',
+                              }, 1500)
+                            }}
+                          >
+                            <span className="icc-vision-head">
+                              <span className="icc-vision-swatches" aria-hidden="true">
+                                {theme.swatches.map((hex) => (
+                                  <i
+                                    key={hex}
+                                    className="icc-vision-dot"
+                                    style={{ background: hex }}
+                                  />
+                                ))}
+                              </span>
+                              <span className="icc-vision-name">{theme.label}</span>
+                            </span>
+                            <span className="icc-vision-hint">{theme.hint}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
+
+                  <div className="icc-a11y-divider" aria-hidden="true" />
 
                   <div
                     className="icc-a11y-row"
@@ -1188,6 +1218,7 @@ export function AppShell() {
                       type="button"
                       role="switch"
                       aria-checked={a11yIndicators.differentiateWithoutColor}
+                      tabIndex={controlCenterOpen ? 0 : -1}
                       title="Muestra formas distintas según el estado: ● Saludable, ▲ Degradado, ■ Caído y ○ Sin señal"
                       className={`ios-toggle-switch${a11yIndicators.differentiateWithoutColor ? ' is-on' : ''}`}
                       onClick={() => {
