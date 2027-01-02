@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthContext'
 import { request } from '../../shared/api/client'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
-import { SectionSkeleton } from '../../shared/ui/Skeleton'
+import { ModelIntegrationSkeleton } from '../../shared/ui/Skeleton'
 
 interface TrainingIntegrationsResponse {
   publicHealopsUrl: string
@@ -165,7 +165,7 @@ export function TrainingIntegrationsSection({ isAdmin }: { isAdmin: boolean }) {
   }
 
   if (loading || !config) {
-    return <SectionSkeleton label="Cargando integración…" />
+    return <ModelIntegrationSkeleton label="Cargando integración…" />
   }
 
   return (

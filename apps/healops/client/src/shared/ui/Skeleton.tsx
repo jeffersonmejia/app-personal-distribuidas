@@ -151,37 +151,100 @@ export function OverviewSectionSkeleton({
 }
 
 export function ProfileSectionSkeleton({
-  cards = 3,
-  withForm = true,
+  section = 'personal',
   label = 'Cargando perfil…',
 }: {
-  cards?: number
-  withForm?: boolean
+  section?: 'personal' | 'security'
   label?: string
 }) {
-  return (
-    <div className="page-stack" role="status" aria-busy="true">
-      <span className="sr-only">{label}</span>
-      <div className="metric-grid" aria-hidden="true">
-        {Array.from({ length: cards }).map((_, index) => (
-          <div key={index} className="metric-card health-card-skeleton">
-            <div className="health-card-top">
-              <SkeletonBlock width="1.95rem" height="1.95rem" radius="9999px" />
-              <SkeletonBlock width="52%" height="0.82rem" radius="9999px" />
+  if (section === 'security') {
+    return (
+      <div className="profile-matte-wrap" role="status" aria-busy="true">
+        <span className="sr-only">{label}</span>
+        <div className="profile-matte-group" aria-hidden="true">
+          <div className="profile-sec-head skeleton-profile-sec-head">
+            <div className="skeleton-stack-xs" style={{ flex: 1 }}>
+              <SkeletonBlock width="9.5rem" height="1rem" radius="9999px" />
+              <SkeletonBlock width="16.5rem" height="0.78rem" radius="9999px" />
             </div>
-            <SkeletonBlock width="62%" height="1.45rem" radius="0.65rem" />
+            <SkeletonBlock width="9.2rem" height="2.2rem" radius="9999px" />
+          </div>
+          <div className="skeleton-profile-sec-list">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="profile-sec-row-wrap skeleton-profile-sec-row">
+                <div className="skeleton-stack-xs" style={{ flex: 1 }}>
+                  <div className="skeleton-profile-sec-title-row">
+                    <SkeletonBlock width={index === 0 ? '13.5rem' : '11.5rem'} height="0.92rem" radius="9999px" />
+                    {index === 0 && <SkeletonBlock width="6.8rem" height="1.25rem" radius="9999px" />}
+                  </div>
+                  <SkeletonBlock width={index === 0 ? '11rem' : '9.5rem'} height="0.74rem" radius="9999px" />
+                </div>
+                <div className="skeleton-profile-sec-actions">
+                  <SkeletonBlock width="4.4rem" height="2rem" radius="9999px" />
+                  <SkeletonBlock width="7.2rem" height="2rem" radius="9999px" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="profile-matte-group" aria-hidden="true">
+          <div className="profile-sec-head skeleton-profile-sec-head">
+            <div className="skeleton-stack-xs" style={{ flex: 1 }}>
+              <SkeletonBlock width="14.5rem" height="1rem" radius="9999px" />
+              <SkeletonBlock width="18rem" height="0.78rem" radius="9999px" />
+            </div>
+            <SkeletonBlock width="7.8rem" height="2.2rem" radius="9999px" />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const rows: ReadonlyArray<{ titleWidth: string; valueWidth: string; avatar?: boolean; editable?: boolean }> = [
+    { titleWidth: '6.8rem', valueWidth: '12.5rem', avatar: true },
+    { titleWidth: '4.6rem', valueWidth: '11rem', editable: true },
+    { titleWidth: '8.2rem', valueWidth: '13.5rem', editable: true },
+    { titleWidth: '4.8rem', valueWidth: '8.5rem', editable: true },
+    { titleWidth: '6.8rem', valueWidth: '14rem' },
+    { titleWidth: '7.6rem', valueWidth: '7.2rem' },
+  ]
+
+  return (
+    <div className="profile-matte-wrap" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      <div className="profile-matte-group" aria-hidden="true">
+        {rows.map((row, index) => (
+          <div key={index} className="profile-matte-row-wrap skeleton-profile-row">
+            <SkeletonBlock width="2.25rem" height="2.25rem" radius="9999px" className="skeleton-no-shrink" />
+            <div className="skeleton-stack-xs" style={{ flex: 1, minWidth: 0 }}>
+              <SkeletonBlock width={row.titleWidth} height="0.88rem" radius="9999px" />
+              <SkeletonBlock width={row.valueWidth} height="0.76rem" radius="9999px" />
+            </div>
+            {row.avatar && (
+              <SkeletonBlock width="2.55rem" height="2.55rem" radius="9999px" className="skeleton-no-shrink" />
+            )}
+            {row.editable && (
+              <SkeletonBlock width="3.1rem" height="0.8rem" radius="9999px" className="skeleton-no-shrink" />
+            )}
           </div>
         ))}
       </div>
-      {withForm && (
-        <div className="detail-card" aria-hidden="true">
-          <div className="form-grid">
-            <SkeletonBlock width="100%" height="3.1rem" radius="9999px" />
-            <SkeletonBlock width="100%" height="3.1rem" radius="9999px" />
-          </div>
-          <SkeletonBlock width="9.5rem" height="2.65rem" radius="9999px" />
+    </div>
+  )
+}
+
+export function ProfilePageSkeleton({ label = 'Cargando perfil…' }: { label?: string }) {
+  return (
+    <div className="page-stack page-top-rhythm" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      <div className="overview-toolbar" aria-hidden="true">
+        <div className="skeleton-segmented-shell" style={{ width: '15.2rem' }}>
+          <SkeletonBlock width="8.6rem" height="2.1rem" radius="9999px" />
+          <SkeletonBlock width="5.6rem" height="2.1rem" radius="9999px" />
         </div>
-      )}
+      </div>
+      <ProfileSectionSkeleton section="personal" label={label} />
     </div>
   )
 }
@@ -254,45 +317,315 @@ export function OverviewSkeleton({ label = 'Cargando información del servicio�
   )
 }
 
-export function TrainingSkeleton({ label = 'Preparando entrenamiento…' }: { label?: string }) {
+export function TrainingSkeleton({ label = 'Cargando métricas del modelo…' }: { label?: string }) {
   return (
-    <div className="setup-stage" role="status" aria-busy="true">
+    <section className="training-full-stage" role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
-      <div className="setup-card setup-card-wide" aria-hidden="true">
-        <div className="setup-dots">
-          <SkeletonBlock width="0.48rem" height="0.48rem" radius="9999px" />
-          <SkeletonBlock width="0.48rem" height="0.48rem" radius="9999px" />
-          <SkeletonBlock width="0.48rem" height="0.48rem" radius="9999px" />
-          <SkeletonBlock width="0.48rem" height="0.48rem" radius="9999px" />
-          <SkeletonBlock width="1.75rem" height="0.48rem" radius="9999px" />
-        </div>
-        <div className="training-perf-stage">
-          <div className="training-perf-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-              <SkeletonBlock width="3rem" height="3rem" radius="9999px" />
-              <div style={{ display: 'grid', gap: '0.35rem' }}>
-                <SkeletonBlock width="13rem" height="1.4rem" radius="0.5rem" />
-                <SkeletonBlock width="18rem" height="0.82rem" radius="9999px" />
-              </div>
+      <div className="training-bento-grid" aria-hidden="true">
+        <div className="training-metric-card training-skeleton-card">
+          <div className="training-skeleton-head">
+            <SkeletonBlock width="7.8rem" height="0.95rem" radius="9999px" />
+          </div>
+          <div className="training-skeleton-bars">
+            <div className="training-skeleton-bar-col">
+              <SkeletonBlock width="2.4rem" height="0.72rem" radius="9999px" />
+              <SkeletonBlock width="2.75rem" height="5.6rem" radius="0.65rem" />
+              <SkeletonBlock width="4.4rem" height="0.68rem" radius="9999px" />
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <SkeletonBlock width="7.2rem" height="1.8rem" radius="9999px" />
-              <SkeletonBlock width="7.5rem" height="1.8rem" radius="9999px" />
+            <div className="training-skeleton-bar-col">
+              <SkeletonBlock width="2.4rem" height="0.72rem" radius="9999px" />
+              <SkeletonBlock width="2.75rem" height="4.8rem" radius="0.65rem" />
+              <SkeletonBlock width="4.8rem" height="0.68rem" radius="9999px" />
             </div>
           </div>
-          <div className="training-visual-split">
-            <div className="training-bars-panel">
-              <SkeletonBlock width="5rem" height="0.85rem" radius="9999px" />
-              <SkeletonBlock width="100%" height="2.4rem" radius="0.75rem" />
-              <SkeletonBlock width="100%" height="2.4rem" radius="0.75rem" />
+          <div className="training-skeleton-footer is-sliders">
+            <div className="training-skeleton-slider">
+              <div className="training-skeleton-slider-head">
+                <SkeletonBlock width="6.8rem" height="0.68rem" radius="9999px" />
+                <SkeletonBlock width="2.6rem" height="0.7rem" radius="9999px" />
+              </div>
+              <SkeletonBlock width="100%" height="0.34rem" radius="9999px" />
             </div>
-            <div className="training-cm-panel">
-              <SkeletonBlock width="8.5rem" height="0.85rem" radius="9999px" />
-              <SkeletonBlock width="100%" height="6.2rem" radius="0.85rem" />
+            <div className="training-skeleton-slider">
+              <div className="training-skeleton-slider-head">
+                <SkeletonBlock width="6.5rem" height="0.68rem" radius="9999px" />
+                <SkeletonBlock width="2.6rem" height="0.7rem" radius="9999px" />
+              </div>
+              <SkeletonBlock width="100%" height="0.34rem" radius="9999px" />
+            </div>
+          </div>
+        </div>
+
+        <div className="training-metric-card training-skeleton-card">
+          <div className="training-skeleton-head">
+            <SkeletonBlock width="9.5rem" height="0.95rem" radius="9999px" />
+          </div>
+          <div className="training-skeleton-rings">
+            <div className="training-skeleton-ring-col">
+              <SkeletonBlock width="5.25rem" height="5.25rem" radius="9999px" />
+              <SkeletonBlock width="4.4rem" height="0.68rem" radius="9999px" />
+            </div>
+            <div className="training-skeleton-ring-col">
+              <SkeletonBlock width="5.25rem" height="5.25rem" radius="9999px" />
+              <SkeletonBlock width="5rem" height="0.68rem" radius="9999px" />
+            </div>
+          </div>
+          <div className="training-skeleton-footer is-sliders">
+            <div className="training-skeleton-slider">
+              <div className="training-skeleton-slider-head">
+                <SkeletonBlock width="6.4rem" height="0.68rem" radius="9999px" />
+                <SkeletonBlock width="3.1rem" height="0.7rem" radius="9999px" />
+              </div>
+              <SkeletonBlock width="100%" height="0.34rem" radius="9999px" />
+            </div>
+          </div>
+        </div>
+
+        <div className="training-metric-card training-skeleton-card">
+          <div className="training-skeleton-head">
+            <SkeletonBlock width="8.5rem" height="0.95rem" radius="9999px" />
+            <SkeletonBlock width="7.2rem" height="1.7rem" radius="9999px" />
+          </div>
+          <div className="training-skeleton-matrix">
+            <SkeletonBlock width="100%" height="2.85rem" radius="0.6rem" />
+            <SkeletonBlock width="100%" height="2.85rem" radius="0.6rem" />
+            <SkeletonBlock width="100%" height="2.85rem" radius="0.6rem" />
+            <SkeletonBlock width="100%" height="2.85rem" radius="0.6rem" />
+          </div>
+          <div className="training-skeleton-footer is-stats">
+            <div className="training-skeleton-stat">
+              <SkeletonBlock width="0.9rem" height="0.9rem" radius="9999px" />
+              <SkeletonBlock width="5.4rem" height="0.72rem" radius="9999px" />
+            </div>
+            <div className="training-skeleton-stat">
+              <SkeletonBlock width="0.9rem" height="0.9rem" radius="9999px" />
+              <SkeletonBlock width="4.8rem" height="0.72rem" radius="9999px" />
             </div>
           </div>
         </div>
       </div>
+
+      <div className="training-usage-card training-skeleton-usage" aria-hidden="true">
+        <div className="training-usage-head">
+          <div className="skeleton-stack-xs">
+            <SkeletonBlock width="7.5rem" height="0.95rem" radius="9999px" />
+            <SkeletonBlock width="5.6rem" height="0.7rem" radius="9999px" />
+          </div>
+          <SkeletonBlock width="13.5rem" height="2rem" radius="9999px" />
+        </div>
+        <SkeletonBlock width="100%" height="11.5rem" radius="1rem" />
+      </div>
+    </section>
+  )
+}
+
+export function ModelIntegrationSkeleton({ label = 'Cargando integración…' }: { label?: string }) {
+  return (
+    <div className="model-integration-form" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      <section className="model-integration-card skeleton-model-integration-card" aria-hidden="true">
+        <div className="model-integration-step skeleton-model-step">
+          <SkeletonBlock width="1.9rem" height="1.9rem" radius="9999px" className="skeleton-no-shrink" />
+          <div className="model-step-content skeleton-model-step-content">
+            <div className="skeleton-stack-xs">
+              <SkeletonBlock width="10.5rem" height="1.02rem" radius="9999px" />
+              <SkeletonBlock width="24rem" height="0.78rem" radius="9999px" className="skeleton-max-full" />
+            </div>
+            <div className="model-readonly-grid skeleton-model-readonly-grid">
+              {Array.from({ length: 2 }).map((_, index) => (
+                <div key={index} className="model-readonly-item skeleton-model-readonly-box">
+                  <SkeletonBlock width="2.1rem" height="2.1rem" radius="0.65rem" className="skeleton-no-shrink" />
+                  <div className="skeleton-stack-xs" style={{ flex: 1, minWidth: 0 }}>
+                    <SkeletonBlock width={index === 0 ? '7.2rem' : '6.6rem'} height="0.7rem" radius="9999px" />
+                    <SkeletonBlock width={index === 0 ? '11.5rem' : '4.5rem'} height="0.88rem" radius="9999px" className="skeleton-max-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="model-integration-divider skeleton-model-divider" />
+
+        <div className="model-integration-step skeleton-model-step">
+          <SkeletonBlock width="1.9rem" height="1.9rem" radius="9999px" className="skeleton-no-shrink" />
+          <div className="model-step-content skeleton-model-step-content">
+            <div className="skeleton-stack-xs">
+              <SkeletonBlock width="11rem" height="1.02rem" radius="9999px" />
+              <SkeletonBlock width="27rem" height="0.78rem" radius="9999px" className="skeleton-max-full" />
+            </div>
+            <div className="model-readonly-mode skeleton-model-readonly-box">
+              <SkeletonBlock width="2.1rem" height="2.1rem" radius="0.65rem" className="skeleton-no-shrink" />
+              <div className="skeleton-stack-xs" style={{ flex: 1, minWidth: 0 }}>
+                <SkeletonBlock width="7.8rem" height="0.88rem" radius="9999px" />
+                <SkeletonBlock width="23rem" height="0.76rem" radius="9999px" className="skeleton-max-full" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer className="model-integration-footer is-actions-only skeleton-model-footer">
+          <SkeletonBlock width="6.4rem" height="2.45rem" radius="9999px" />
+        </footer>
+      </section>
+    </div>
+  )
+}
+
+export function ModelPageSkeleton({ label = 'Cargando modelo…' }: { label?: string }) {
+  return (
+    <div className="page-stack page-top-rhythm model-page" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      <div className="model-top-bar skeleton-page-top-bar" aria-hidden="true">
+        <div className="skeleton-segmented-shell" style={{ width: '13.6rem' }}>
+          <SkeletonBlock width="6.6rem" height="2.1rem" radius="9999px" />
+          <SkeletonBlock width="6rem" height="2.1rem" radius="9999px" />
+        </div>
+        <div className="skeleton-top-bar-actions">
+          <SkeletonBlock width="5.8rem" height="1.75rem" radius="9999px" />
+          <SkeletonBlock width="7.2rem" height="2.15rem" radius="9999px" />
+          <SkeletonBlock width="3.8rem" height="2.15rem" radius="9999px" />
+        </div>
+      </div>
+      <TrainingSkeleton label={label} />
+    </div>
+  )
+}
+
+export function ManagementTableSkeleton({
+  rows = 6,
+  label = 'Cargando usuarios…',
+}: {
+  rows?: number
+  label?: string
+}) {
+  return (
+    <div className="settings-clean-table-wrap management-users-table-wrap skeleton-management-table" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      <div className="skeleton-management-head" aria-hidden="true">
+        <SkeletonBlock width="4.4rem" height="0.68rem" radius="9999px" />
+        <SkeletonBlock width="2.4rem" height="0.68rem" radius="9999px" />
+        <SkeletonBlock width="4.8rem" height="0.68rem" radius="9999px" />
+        <SkeletonBlock width="3.8rem" height="0.68rem" radius="9999px" />
+        <SkeletonBlock width="4.2rem" height="0.68rem" radius="9999px" />
+      </div>
+      {Array.from({ length: rows }).map((_, index) => (
+        <div key={index} className="skeleton-management-row" aria-hidden="true">
+          <div className="skeleton-management-user">
+            <SkeletonBlock width="2.05rem" height="2.05rem" radius="9999px" className="skeleton-no-shrink" />
+            <div className="skeleton-stack-xs" style={{ flex: 1, minWidth: 0 }}>
+              <SkeletonBlock width={index % 2 === 0 ? '8.5rem' : '7.2rem'} height="0.86rem" radius="9999px" className="skeleton-max-full" />
+              <SkeletonBlock width={index % 2 === 0 ? '5.8rem' : '6.6rem'} height="0.7rem" radius="9999px" className="skeleton-max-full" />
+            </div>
+          </div>
+          <SkeletonBlock width={index % 3 === 0 ? '6.2rem' : '5.4rem'} height="1.55rem" radius="9999px" />
+          <SkeletonBlock width={index % 2 === 0 ? '7.2rem' : '6.4rem'} height="1.65rem" radius="9999px" />
+          <div className="skeleton-management-status">
+            <SkeletonBlock width="44px" height="26px" radius="9999px" className="skeleton-no-shrink" />
+            <SkeletonBlock width="3.1rem" height="0.78rem" radius="9999px" />
+          </div>
+          <SkeletonBlock width="2rem" height="2rem" radius="9999px" className="skeleton-push-end" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function ManagementSkeleton({ label = 'Cargando gestión…' }: { label?: string }) {
+  return (
+    <div className="page-stack page-top-rhythm management-page" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      <div className="management-top-bar skeleton-page-top-bar" aria-hidden="true">
+        <div className="skeleton-segmented-shell" style={{ width: '16.5rem' }}>
+          <SkeletonBlock width="5rem" height="2.1rem" radius="9999px" />
+          <SkeletonBlock width="4.2rem" height="2.1rem" radius="9999px" />
+          <SkeletonBlock width="5.8rem" height="2.1rem" radius="9999px" />
+        </div>
+        <SkeletonBlock width="9.2rem" height="2.5rem" radius="9999px" />
+      </div>
+      <div className="crud-toolbar settings-glass-toolbar" aria-hidden="true">
+        <SkeletonBlock width="21rem" height="2.55rem" radius="9999px" className="skeleton-max-full" />
+        <SkeletonBlock width="10.5rem" height="2.55rem" radius="9999px" />
+      </div>
+      <ManagementTableSkeleton rows={6} label={label} />
+    </div>
+  )
+}
+
+export function LabSkeleton({
+  embedded = false,
+  label = 'Cargando laboratorio…',
+}: {
+  embedded?: boolean
+  label?: string
+}) {
+  const workspace = (
+    <div className="lab-workspace-wrap skeleton-lab-wrap" aria-hidden="true">
+      <section className="training-cfg-card lab-panel-card lab-unified-card skeleton-lab-unified">
+        <div className="lab-unified-body skeleton-lab-body">
+          <div className="lab-unified-main skeleton-lab-main">
+            <div className="skeleton-stack-xs">
+              <SkeletonBlock width="11.5rem" height="1.05rem" radius="9999px" />
+              <SkeletonBlock width="92%" height="0.78rem" radius="9999px" />
+              <SkeletonBlock width="66%" height="0.78rem" radius="9999px" />
+            </div>
+            <div className="skeleton-lab-grid-3">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <div key={index} className="skeleton-lab-field">
+                  <SkeletonBlock width="6.2rem" height="0.74rem" radius="9999px" />
+                  <SkeletonBlock width="100%" height="2.65rem" radius="0.85rem" />
+                </div>
+              ))}
+            </div>
+            <div className="skeleton-lab-grid-2">
+              {Array.from({ length: 2 }).map((_, index) => (
+                <div key={index} className="skeleton-lab-field">
+                  <SkeletonBlock width="6.8rem" height="0.74rem" radius="9999px" />
+                  <SkeletonBlock width="100%" height="2.65rem" radius="0.85rem" />
+                </div>
+              ))}
+            </div>
+            <SkeletonBlock width="100%" height="2.5rem" radius="0.85rem" />
+          </div>
+
+          <div className="lab-unified-divider skeleton-lab-divider" />
+
+          <div className="lab-unified-side skeleton-lab-side">
+            <div className="skeleton-stack-xs">
+              <SkeletonBlock width="9.2rem" height="1.05rem" radius="9999px" />
+              <SkeletonBlock width="86%" height="0.78rem" radius="9999px" />
+            </div>
+            <div className="skeleton-lab-side-fields">
+              {Array.from({ length: 2 }).map((_, index) => (
+                <div key={index} className="skeleton-lab-field">
+                  <SkeletonBlock width="8.6rem" height="0.74rem" radius="9999px" />
+                  <SkeletonBlock width="100%" height="2.65rem" radius="0.85rem" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="lab-unified-footer skeleton-lab-footer">
+          <SkeletonBlock width="6.8rem" height="2.55rem" radius="9999px" />
+        </div>
+      </section>
+    </div>
+  )
+
+  if (embedded) {
+    return (
+      <div role="status" aria-busy="true">
+        <span className="sr-only">{label}</span>
+        {workspace}
+      </div>
+    )
+  }
+
+  return (
+    <div className="page-stack page-top-rhythm" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      {workspace}
     </div>
   )
 }

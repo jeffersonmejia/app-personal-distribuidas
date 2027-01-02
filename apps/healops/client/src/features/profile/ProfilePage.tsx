@@ -158,11 +158,6 @@ const REMEMBERED_USERNAME_KEY = 'srap.rememberedUsername'
 const SESSIONS_PER_PAGE = 4
 const SUB_SESSIONS_PER_PAGE = 5
 
-const PROFILE_SKELETON_CONFIG: Record<ProfileSection, { cards: number; withForm: boolean }> = {
-  personal: { cards: 3, withForm: true },
-  security: { cards: 3, withForm: true },
-}
-
 function parseDeviceFromUserAgent(ua: string | null): {
   browser: string
   os: string
@@ -532,7 +527,6 @@ export function ProfilePage() {
       : isAdminOrDev(session?.role)
         ? 'Lectura y escritura'
         : 'Solo lectura'
-  const skeletonConfig = PROFILE_SKELETON_CONFIG[section]
   const currentTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local'
 
   return (
@@ -563,7 +557,7 @@ export function ProfilePage() {
       </div>
 
       {sectionLoading ? (
-        <ProfileSectionSkeleton cards={skeletonConfig.cards} withForm={skeletonConfig.withForm} />
+        <ProfileSectionSkeleton section={section} />
       ) : (
         <div key={section} className="section-fade-in">
           {section === 'personal' && (

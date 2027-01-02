@@ -277,12 +277,37 @@ function RingGauge({
   )
 }
 
+function computeNiceYAxis(rawMax: number, tickCount = 4): { yMax: number; ticks: number[] } {
+  const safeMax = Math.max(rawMax, 1)
+  const paddedMax = safeMax * 1.08
+  const roughStep = paddedMax / tickCount
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep))
+  const normalized = roughStep / magnitude
+
+  let niceFactor = 10
+  if (normalized <= 1) niceFactor = 1
+  else if (normalized <= 2) niceFactor = 2
+  else if (normalized <= 2.5) niceFactor = 2.5
+  else if (normalized <= 5) niceFactor = 5
+
+  const step = niceFactor * magnitude
+  const intervals = Math.max(2, Math.ceil(paddedMax / step))
+  const yMax = Number((intervals * step).toPrecision(12))
+  const ticks = Array.from({ length: intervals + 1 }, (_, i) => Number((i * step).toPrecision(12)))
+  return { yMax, ticks }
+}
+
 function formatAxisTick(val: number): string {
-  if (val >= 1000000) return `${(val / 1000000).toFixed(1)}M`
-  if (val >= 1000) return `${(val / 1000).toFixed(1)}k`
-  if (val >= 100) return `${Math.round(val)}`
-  if (val >= 10) return `${Math.round(val)}`
-  return val.toFixed(1)
+  if (val === 0) return '0'
+  if (val >= 1000000) {
+    const m = val / 1000000
+    return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1)}M`
+  }
+  if (val >= 1000) {
+    const k = val / 1000
+    return Number.isInteger(k) ? `${k}k` : `${k.toFixed(1)}k`
+  }
+  return Number.isInteger(val) ? `${val}` : `${Number(val.toFixed(1))}`
 }
 
 export function LineSeriesChart({
@@ -314,7 +339,7 @@ export function LineSeriesChart({
 
   const values = safePoints.map((p) => p.value)
   const rawMax = Math.max(...values, threshold ?? 0, 1)
-  const yMax = rawMax * 1.15
+  const { yMax, ticks } = computeNiceYAxis(rawMax, 4)
   const peak = summaryPeak ?? Math.max(...values)
   const avg = summaryAvg ?? (values.reduce((acc, v) => acc + v, 0) / values.length)
 
@@ -339,7 +364,12 @@ export function LineSeriesChart({
     ? padTop + innerH - (Math.min(threshold, yMax) / yMax) * innerH
     : null
   const gradId = `line-grad-${title.replace(/[^a-z0-9]/gi, '').toLowerCase()}`
-  const ySteps = [0, 0.25, 0.5, 0.75, 1]
+  const centerX = padLeft + innerW / 2
+  const pillH = 17
+  const pillW = thresholdLabel ? Math.max(66, thresholdLabel.length * 5.8 + 18) : 0
+  const pillY = thresholdY !== null
+    ? Math.max(padTop - 4, Math.min(padTop + innerH - pillH, thresholdY - pillH / 2))
+    : 0
 
   return (
     <article className={`fire-chart-card fire-line-card fire-line-${tone}`}>
@@ -376,11 +406,10 @@ export function LineSeriesChart({
           className="fire-line-gridline"
         />
 
-        {ySteps.map((step) => {
-          const gy = padTop + innerH - innerH * step
-          const tickVal = yMax * step
+        {ticks.map((tickVal) => {
+          const gy = padTop + innerH - (tickVal / yMax) * innerH
           return (
-            <g key={step}>
+            <g key={tickVal}>
               <line
                 x1={padLeft}
                 x2={width - padRight}
@@ -396,20 +425,13 @@ export function LineSeriesChart({
         })}
 
         {thresholdY !== null && (
-          <>
-            <line
-              x1={padLeft}
-              x2={width - padRight}
-              y1={thresholdY}
-              y2={thresholdY}
-              className="fire-line-threshold"
-            />
-            {thresholdLabel && (
-              <text x={width - padRight - 2} y={Math.max(thresholdY - 4, 12)} textAnchor="end" className="fire-line-threshold-text">
-                {thresholdLabel}
-              </text>
-            )}
-          </>
+          <line
+            x1={padLeft}
+            x2={width - padRight}
+            y1={thresholdY}
+            y2={thresholdY}
+            className="fire-line-threshold"
+          />
         )}
 
         <path d={areaPath} fill={`url(#${gradId})`} />
@@ -427,6 +449,27 @@ export function LineSeriesChart({
             )}
           </g>
         ))}
+
+        {thresholdY !== null && thresholdLabel && (
+          <g className="fire-line-threshold-badge">
+            <rect
+              x={centerX - pillW / 2}
+              y={pillY}
+              width={pillW}
+              height={pillH}
+              rx={pillH / 2}
+              className="fire-line-threshold-pill"
+            />
+            <text
+              x={centerX}
+              y={pillY + pillH / 2 + 3.2}
+              textAnchor="middle"
+              className="fire-line-threshold-text"
+            >
+              {thresholdLabel}
+            </text>
+          </g>
+        )}
       </svg>
     </article>
   )
@@ -527,7 +570,7 @@ export function FireTestPanel({
     const estimatedTotalMs = Math.max(2000, (durationSec + rampUpSec) * 1000)
     const activityId = `fire-test-${Date.now()}`
     const targetName = serviceLabel(serviceId)
-    const activityTitle = `${activeScenario.label} (${targetName})`
+    const activityTitle = `${activeScenario.label} en ${targetName}`
     const activityDetail = activeScenario.id === 'chaos_service_down'
       ? 'Inyección controlada de caída'
       : `${effectiveVus.toLocaleString('es-ES')} VU, ${durationSec} s`
@@ -590,10 +633,10 @@ export function FireTestPanel({
         id: activityId,
         icon: hasFail ? 'exclamation' : 'checkmarkCircle',
         title: res.thresholdsPassed === false
-          ? 'Umbrales no superados'
+          ? 'Prueba fallida'
           : hasFail
             ? `Incidencias en ${serviceLabel(res.serviceId)}`
-            : 'Prueba superada',
+            : 'Prueba aprobada',
         detail: `${res.requestsPerSecond} req/s, p95 ${res.p95LatencyMs} ms`,
         progress: 100,
         tone: hasFail ? 'red' : 'green',
@@ -633,9 +676,11 @@ export function FireTestPanel({
   const maxLatencyScale = result
     ? Math.max(result.maxLatencyMs, result.p95LatencyMs, p95Limit * 1.2, 100)
     : 500
-  const rpsGaugePct = result
-    ? Math.min(100, (result.requestsPerSecond / Math.max(result.virtualUsers * 2, 100)) * 100)
-    : 0
+  const verdictPassed = result && advice
+    ? result.thresholdsPassed !== undefined
+      ? result.thresholdsPassed && result.testType !== 'chaos_service_down'
+      : advice.tone !== 'red' && result.testType !== 'chaos_service_down'
+    : true
 
   const timelinePoints = result?.timeline && result.timeline.length > 0
     ? result.timeline
@@ -653,14 +698,15 @@ export function FireTestPanel({
 
   return (
     <div className="lab-workspace-wrap">
-      <div className="lab-workspace-grid">
-        <section className="training-cfg-card lab-panel-card">
-          <div className="lab-panel-header">
-            <div className="lab-panel-heading">
-              <h3>Pruebas de carga y caos</h3>
-              <p>{activeScenario.explanation}</p>
+      <section className="training-cfg-card lab-panel-card lab-unified-card" aria-label="Configuración de pruebas y umbrales">
+        <div className="lab-unified-body">
+          <div className="lab-unified-main">
+            <div className="lab-panel-header">
+              <div className="lab-panel-heading">
+                <h3>Pruebas de carga y caos</h3>
+                <p>{activeScenario.explanation}</p>
+              </div>
             </div>
-          </div>
 
           <div className="lab-grid-3">
             <div className="form-field">
@@ -802,7 +848,7 @@ export function FireTestPanel({
                           fullWidth
                           value={rampUp}
                           options={[
-                            { value: '0', label: 'Inmediata (0 s)' },
+                            { value: '0', label: 'Inmediata' },
                             { value: '2', label: '2 segundos' },
                             { value: '5', label: '5 segundos' },
                             { value: '10', label: '10 segundos' },
@@ -819,7 +865,7 @@ export function FireTestPanel({
                           fullWidth
                           value={thinkTime}
                           options={[
-                            { value: '0', label: 'Sin pausa (0 ms)' },
+                            { value: '0', label: 'Sin pausa' },
                             { value: '50', label: '50 ms' },
                             { value: '100', label: '100 ms' },
                             { value: '250', label: '250 ms' },
@@ -830,7 +876,7 @@ export function FireTestPanel({
                       </div>
 
                       <div className="form-field">
-                        <label htmlFor="fire-target-rps">Tasa objetivo (RPS)</label>
+                        <label htmlFor="fire-target-rps">Tasa objetivo en req/s</label>
                         <input
                           id="fire-target-rps"
                           type="number"
@@ -850,59 +896,62 @@ export function FireTestPanel({
           )}
 
           {error && <p className="field-error" role="alert">{error}</p>}
-        </section>
-
-        <aside className="training-cfg-card lab-panel-card lab-side-card" aria-label="Umbrales de éxito y ejecución">
-          <div className="lab-panel-header">
-            <div className="lab-panel-heading">
-              <h3>Umbrales de éxito</h3>
-              <p>Criterios k6 para validar si la ejecución cumple el objetivo.</p>
-            </div>
           </div>
 
-          <div className="lab-grid-2">
-            <div className="form-field">
-              <label htmlFor="fire-max-p95">Latencia p95 máx. (ms)</label>
-              <input
-                id="fire-max-p95"
-                type="number"
-                min={10}
-                max={30000}
-                step={10}
-                value={maxP95Ms}
-                onChange={(event) => setMaxP95Ms(event.target.value)}
-              />
+          <div className="lab-unified-divider" aria-hidden="true" />
+
+          <div className="lab-unified-side" aria-label="Umbrales de éxito">
+            <div className="lab-panel-header">
+              <div className="lab-panel-heading">
+                <h3>Umbrales de éxito</h3>
+                <p>Criterios k6 para validar si la ejecución cumple el objetivo.</p>
+              </div>
             </div>
 
-            <div className="form-field">
-              <label htmlFor="fire-max-err">Errores HTTP máx. (%)</label>
-              <input
-                id="fire-max-err"
-                type="number"
-                min={0}
-                max={100}
-                step={0.5}
-                value={maxErrorRatePct}
-                onChange={(event) => setMaxErrorRatePct(event.target.value)}
-              />
+            <div className="lab-side-fields">
+              <div className="form-field">
+                <label htmlFor="fire-max-p95">Latencia p95 máx. en ms</label>
+                <input
+                  id="fire-max-p95"
+                  type="number"
+                  min={10}
+                  max={30000}
+                  step={10}
+                  value={maxP95Ms}
+                  onChange={(event) => setMaxP95Ms(event.target.value)}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="fire-max-err">Errores HTTP máx. en %</label>
+                <input
+                  id="fire-max-err"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.5}
+                  value={maxErrorRatePct}
+                  onChange={(event) => setMaxErrorRatePct(event.target.value)}
+                />
+              </div>
             </div>
           </div>
+        </div>
 
-          <div className="lab-form-footer">
-            {!isAdmin && (
-              <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
-            )}
-            <button
-              type="button"
-              className="training-cfg-save-btn"
-              disabled={!isAdmin || running || customVusInvalid}
-              onClick={openConfirmModal}
-            >
-              {running ? 'Ejecutando…' : 'Ejecutar'}
-            </button>
-          </div>
-        </aside>
-      </div>
+        <footer className="lab-unified-footer">
+          {!isAdmin && (
+            <span className="field-hint">Solo un Administrador puede lanzar pruebas de carga y caos.</span>
+          )}
+          <button
+            type="button"
+            className="training-cfg-save-btn"
+            disabled={!isAdmin || running || customVusInvalid}
+            onClick={openConfirmModal}
+          >
+            {running ? 'Ejecutando…' : 'Ejecutar'}
+          </button>
+        </footer>
+      </section>
 
       {result && advice && (
         <section className="lab-results-section section-fade-in" aria-live="polite" aria-label={`Resultado medido en ${serviceLabel(result.serviceId)}`}>
@@ -910,17 +959,12 @@ export function FireTestPanel({
             <div className="lab-results-title-row">
               <h4>Resultado medido en {serviceLabel(result.serviceId)}</h4>
               <span
-                className={`pill-badge fire-verdict-pill fire-verdict-${
-                  result.thresholdsPassed === false ? 'red' : advice.tone
+                className={`pill-badge fire-verdict-pill ${
+                  verdictPassed ? 'fire-verdict-ok' : 'fire-verdict-fail'
                 }`}
               >
-                <span>
-                  {result.thresholdsPassed === false
-                    ? 'Umbrales fallidos'
-                    : result.thresholdsPassed === true && advice.tone === 'green'
-                      ? 'Umbrales superados'
-                      : advice.verdict}
-                </span>
+                <SfIcon name={verdictPassed ? 'checkmarkCircle' : 'exclamation'} size={14} />
+                <span>{verdictPassed ? 'Aprobado' : 'Fallido'}</span>
               </span>
             </div>
           </header>
@@ -970,7 +1014,6 @@ export function FireTestPanel({
                   <div className="fire-chart-head lab-clean-chart-head">
                     <div>
                       <h5>Perfil de latencia</h5>
-                      <span className="fire-chart-sub">Umbral objetivo {p95Limit} ms</span>
                     </div>
                   </div>
                   <div className="fire-bars-list">
@@ -1007,37 +1050,22 @@ export function FireTestPanel({
                   </div>
                 </article>
 
-                <article className="fire-chart-card lab-flat-card">
+                <article className="fire-chart-card lab-flat-card lab-throughput-card">
                   <div className="fire-chart-head lab-clean-chart-head">
                     <div>
                       <h5>Rendimiento</h5>
                       <span className="fire-chart-sub">{result.virtualUsers} usuarios virtuales</span>
                     </div>
                   </div>
-                  <div className="fire-ring-row">
-                    <RingGauge
-                      percent={result.testType === 'chaos_service_down' ? 0 : Math.max(12, rpsGaugePct)}
-                      valueLabel={`${result.requestsPerSecond.toFixed(1)}`}
-                      unit="req/s"
-                      tone={advice.tone === 'red' ? 'red' : 'accent'}
-                    />
-                    <ul className="fire-legend-list">
-                      <li>
-                        <span className="fire-dot fire-dot-accent" />
-                        <span>Usuarios virtuales</span>
-                        <strong>{result.virtualUsers}</strong>
-                      </li>
-                      <li>
-                        <span className="fire-dot fire-dot-accent" />
-                        <span>Duración medida</span>
-                        <strong>{result.durationSeconds} s</strong>
-                      </li>
-                      <li>
-                        <span className="fire-dot fire-dot-accent" />
-                        <span>Total solicitudes</span>
-                        <strong>{result.totalRequests}</strong>
-                      </li>
-                    </ul>
+                  <div className="lab-throughput-body">
+                    <div className="lab-throughput-hero">
+                      <strong>{result.requestsPerSecond.toFixed(1)}</strong>
+                      <span>req/s</span>
+                    </div>
+                    <div className="lab-throughput-meta">
+                      <span>Duración medida</span>
+                      <strong>{result.durationSeconds} s</strong>
+                    </div>
                   </div>
                 </article>
               </div>
@@ -1071,84 +1099,83 @@ export function FireTestPanel({
 
       {confirmOpen && createPortal(
         <div
-          className="ios-modal-backdrop"
+          className="lab-alert-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="fire-test-warning-title"
           onClick={() => setConfirmOpen(false)}
         >
-          <div className="ios-modal-card" onClick={(event) => event.stopPropagation()}>
+          <div className="lab-alert-card" onClick={(event) => event.stopPropagation()}>
             {confirmStep === 1 ? (
               <>
-                <div className="ios-modal-head">
-                  <span className="ios-modal-warn-icon" aria-hidden="true">
-                    <SfIcon name="exclamation" size={20} />
-                  </span>
-                  <div>
-                    <h3 id="fire-test-warning-title">Advertencia de entorno de pruebas</h3>
-                    <p>Esta acción somete a carga y fallos controlados a tus microservicios.</p>
-                  </div>
-                </div>
-                <p className="ios-modal-body">
-                  Vas a ejecutar <strong>{activeScenario.label}</strong> sobre <strong>{serviceLabel(serviceId)}</strong>
-                  {activeScenario.id !== 'chaos_service_down' ? ` con ${effectiveVus.toLocaleString('es-ES')} usuarios virtuales` : ''}. Esta herramienta está pensada únicamente para entorno de pruebas, nunca para producción, porque genera carga activa y puede detener el servicio temporalmente.
+                <h3 id="fire-test-warning-title" className="lab-alert-title">
+                  ¿Ejecutar prueba en {serviceLabel(serviceId)}?
+                </h3>
+                <p className="lab-alert-body">
+                  Se aplicará <strong>{activeScenario.label}</strong>
+                  {activeScenario.id !== 'chaos_service_down'
+                    ? ` con ${effectiveVus.toLocaleString('es-ES')} usuarios virtuales`
+                    : ''}
+                  . Ejecútalo solo en entornos de prueba.
                 </p>
-                <div className="ios-modal-actions">
-                  <button type="button" className="button button-secondary" onClick={() => setConfirmOpen(false)}>
+                <div className="lab-alert-actions">
+                  <button
+                    type="button"
+                    className="lab-alert-btn is-secondary"
+                    onClick={() => setConfirmOpen(false)}
+                  >
                     Cancelar
                   </button>
                   {requiresDoubleConfirm ? (
                     <button
                       type="button"
-                      className="button button-primary profile-save-btn"
+                      className={`lab-alert-btn is-primary${activeScenario.category === 'chaos' ? ' is-chaos' : ''}`}
                       onClick={() => setConfirmStep(2)}
                     >
-                      Continuar a segunda confirmación
+                      Continuar
                     </button>
                   ) : (
                     <button
                       type="button"
-                      className="button button-primary profile-save-btn"
+                      className={`lab-alert-btn is-primary${activeScenario.category === 'chaos' ? ' is-chaos' : ''}`}
                       onClick={() => void executeConfirmedTest()}
                     >
-                      Entiendo, ejecutar prueba
+                      Ejecutar
                     </button>
                   )}
                 </div>
               </>
             ) : (
               <>
-                <div className="ios-modal-head">
-                  <span className="ios-modal-warn-icon" aria-hidden="true">
-                    <SfIcon name="exclamation" size={20} />
-                  </span>
-                  <div>
-                    <h3 id="fire-test-warning-title">Segunda confirmación por carga masiva</h3>
-                    <p>Has solicitado {effectiveVus.toLocaleString('es-ES')} usuarios virtuales.</p>
-                  </div>
-                </div>
-                <p className="ios-modal-body">
-                  Superar los 500 usuarios virtuales somete a <strong>{serviceLabel(serviceId)}</strong> a máxima concurrencia multiplexada sobre el entorno local, elevando el uso de CPU, memoria Heap y latencia. Confirma explícitamente antes de iniciar.
+                <h3 id="fire-test-warning-title" className="lab-alert-title">
+                  ¿Confirmar carga alta?
+                </h3>
+                <p className="lab-alert-body">
+                  Superar 500 usuarios virtuales somete a <strong>{serviceLabel(serviceId)}</strong> a alta concurrencia local.
                 </p>
-                <label className="ios-modal-checkbox">
+                <label className="lab-alert-check">
                   <input
                     type="checkbox"
                     checked={highLoadAck}
                     onChange={(event) => setHighLoadAck(event.target.checked)}
                   />
-                  <span>Confirmo que estoy en entorno de pruebas y autorizo esta carga masiva.</span>
+                  <span>Autorizo esta prueba en entorno local</span>
                 </label>
-                <div className="ios-modal-actions">
-                  <button type="button" className="button button-secondary" onClick={() => setConfirmStep(1)}>
+                <div className="lab-alert-actions">
+                  <button
+                    type="button"
+                    className="lab-alert-btn is-secondary"
+                    onClick={() => setConfirmStep(1)}
+                  >
                     Volver
                   </button>
                   <button
                     type="button"
-                    className="button button-primary profile-save-btn"
+                    className={`lab-alert-btn is-primary${activeScenario.category === 'chaos' ? ' is-chaos' : ''}`}
                     disabled={!highLoadAck}
                     onClick={() => void executeConfirmedTest()}
                   >
-                    Confirmar y ejecutar
+                    Ejecutar
                   </button>
                 </div>
               </>
