@@ -133,6 +133,16 @@ const MIGRATIONS: &[Migration] = &[
         script: "V24__ml_training_samples_run_id.sql",
         sql: include_str!("../../migrations/V24__ml_training_samples_run_id.sql"),
     },
+    Migration {
+        version: 25,
+        script: "V25__multi_tenant_oauth_billing.sql",
+        sql: include_str!("../../migrations/V25__multi_tenant_oauth_billing.sql"),
+    },
+    Migration {
+        version: 26,
+        script: "V26__security_encrypted_secrets.sql",
+        sql: include_str!("../../migrations/V26__security_encrypted_secrets.sql"),
+    },
 ];
 
 #[derive(Debug, Error, Eq, PartialEq)]

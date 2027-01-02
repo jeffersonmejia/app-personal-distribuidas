@@ -171,6 +171,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let token_issuer = Arc::new(
         Hs256AccessTokenIssuer::from_env().map_err(|_| "AIOps JWT signing key is invalid")?,
     );
+    let refresh_values = Arc::new(SecureRefreshTokenValueGenerator);
+    let clock = Arc::new(SystemClock);
     let bootstrap_secret = Arc::new(
         FileBootstrapSecretVerifier::from_env()
             .map_err(|_| "AIOps bootstrap secret file is unavailable")?,
@@ -181,18 +183,52 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
             password_hasher: hasher,
             initial_administrator: auth_repository.clone(),
             authenticator: auth_repository.clone(),
-            access_tokens: token_issuer,
+            access_tokens: token_issuer.clone(),
             refresh_tokens: auth_repository.clone(),
-            refresh_values: Arc::new(SecureRefreshTokenValueGenerator),
+            refresh_values: refresh_values.clone(),
             users: auth_repository.clone(),
-            clock: Arc::new(SystemClock),
+            clock: clock.clone(),
         },
     ));
     let verifier = Arc::new(
         Hs256TokenVerifier::from_env()
             .map_err(|_| "AIOps JWT verification key is unavailable or invalid")?,
     );
-    let auth_state = AuthHttpState::new(auth_api, verifier.clone());
+    let quota_guard = Arc::new(crate::features::workspaces::QuotaGuard::new(pool.clone()));
+    let workspaces_state = crate::features::workspaces::WorkspacesHttpState::new(pool.clone());
+    let auth_state = AuthHttpState::new(auth_api, verifier.clone()).with_quota_guard(quota_guard);
+    let platform_secret_cipher = crate::security::secrets::PlatformSecretCipher::from_env()
+        .map_err(|_| "Platform secret encryption key is unavailable or invalid")?;
+    let secret_store = Arc::new(crate::security::secrets::SecretStore::new(
+        pool.clone(),
+        platform_secret_cipher,
+    ));
+    secret_store
+        .reload_from_db()
+        .await
+        .map_err(|err| format!("failed to load encrypted platform secrets: {err}"))?;
+    let session_issuer = Arc::new(crate::security::session::SessionIssuer::new(
+        token_issuer,
+        auth_repository.clone(),
+        refresh_values,
+        clock,
+    ));
+    let local_identity_provider = Arc::new(
+        crate::security::providers::local::LocalIdentityProvider::new(auth_repository.clone()),
+    );
+    let security_service = Arc::new(
+        crate::security::SecurityService::new(
+            secret_store.clone(),
+            session_issuer,
+            pool.clone(),
+            local_identity_provider,
+        )
+        .map_err(|err| format!("failed to initialize security service: {err}"))?,
+    );
+    let billing_state = Arc::new(
+        crate::features::billing::BillingState::new(secret_store, pool.clone())
+            .map_err(|err| format!("failed to initialize PayPal billing service: {err}"))?,
+    );
     let audit_middleware_state = super::audit::AuditMiddlewareState::new(pool.clone(), verifier);
 
     let incident_reader = Arc::new(PostgresIncidentReader::new(pool.clone()));
@@ -318,7 +354,24 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .merge(prometheus_exporter_router(runtime_metrics.clone()))
         .merge(health_router(pool.clone()))
+        .nest("/api/v1/auth/oauth", crate::security::http::oauth_router(security_service.clone()))
         .nest("/api/v1/auth", auth_router(auth_state.clone()))
+        .nest("/api/v1/setup", crate::security::http::setup_router(security_service))
+        .merge(
+            crate::features::workspaces::presentation::router(workspaces_state).route_layer(
+                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+            ),
+        )
+        .nest(
+            "/api/v1/billing",
+            crate::features::billing::http::billing_router(billing_state.clone()).route_layer(
+                middleware::from_fn_with_state(auth_state.clone(), require_authenticated),
+            ),
+        )
+        .nest(
+            "/api/v1/billing",
+            crate::features::billing::http::billing_webhook_router(billing_state),
+        )
         .merge(super::avatar_files::public_router())
         .merge(
             super::avatar_files::protected_router(pool.clone()).route_layer(

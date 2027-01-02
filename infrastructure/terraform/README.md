@@ -1,4 +1,14 @@
-# AWS Academy Learner Lab
+# Terraform Infrastructure
+
+This directory hosts all Terraform IaC stacks for HealOps:
+
+| Stack | Target | Responsibility |
+| --- | --- | --- |
+| [`azure/`](azure/README.md) | Azure for Students (~60 USD) | Primary environment using Container Apps Consumption, PostgreSQL Flexible Server `B_Standard_B1ms`, and a monthly resource-group cost budget with alerts. |
+| [`aws/`](aws/README.md) | AWS Educate / Academy Learner Lab | Backup environment using default VPC/subnets, `LabInstanceProfile` without IAM mutations, temporary session credentials, and optional `db.t3.micro` RDS. |
+| Root module (`main.tf`, `modules/`) | AWS Academy Learner Lab (legacy lab host) | Single EC2 host with dedicated VPC, SSH tunnel, and modular compute/network/security layout. |
+
+## AWS Academy Learner Lab (root module)
 
 Terraform prepares one Amazon Linux 2023 x86_64 EC2 host, an encrypted gp3 disk, a dedicated VPC, one public subnet, an internet gateway, a route table and an SSH security group. It reuses the existing `LabInstanceProfile`; it never creates or modifies IAM. Credentials come from the active lab session, following the reference project's approach.
 

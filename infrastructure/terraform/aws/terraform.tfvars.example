@@ -1,0 +1,21 @@
+# Copy this file to terraform.tfvars and replace placeholder values.
+# Never commit terraform.tfvars or real credentials to Git.
+
+project_name = "healops"
+environment  = "backup"
+aws_region   = "us-east-1"
+
+instance_type             = "t3.small"
+lab_instance_profile_name = "LabInstanceProfile"
+root_volume_size_gb       = 20
+
+# Restrict SSH to your own public IP (CIDR /32), or leave empty to disable port 22.
+allowed_ssh_cidr     = ""
+ssh_key_name         = ""
+enable_api_port_8080 = true
+
+# Keep enable_rds = false to run PostgreSQL locally in Docker on EC2 with no extra RDS cost.
+# Set enable_rds = true to create a db.t3.micro PostgreSQL 16 instance and pass TF_VAR_db_password.
+enable_rds  = false
+db_name     = "aiops"
+db_username = "healopsadmin"

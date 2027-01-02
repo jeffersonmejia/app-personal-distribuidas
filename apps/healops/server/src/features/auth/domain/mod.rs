@@ -17,6 +17,68 @@ pub const VALID_MODULE_KEYS: [&str; 9] = [
     "settings",
 ];
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OnboardingStatus {
+    PendingWorkspace,
+    PendingPlan,
+    Active,
+}
+
+impl OnboardingStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PendingWorkspace => "PENDING_WORKSPACE",
+            Self::PendingPlan => "PENDING_PLAN",
+            Self::Active => "ACTIVE",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "PENDING_WORKSPACE" => Self::PendingWorkspace,
+            "PENDING_PLAN" => Self::PendingPlan,
+            _ => Self::Active,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PlanTier {
+    Free,
+    Pro,
+}
+
+impl PlanTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Free => "FREE",
+            Self::Pro => "PRO",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "PRO" => Self::Pro,
+            _ => Self::Free,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorkspaceAccessState {
+    pub user_id: Uuid,
+    pub workspace_id: Option<Uuid>,
+    pub workspace_name: Option<String>,
+    pub workspace_slug: Option<String>,
+    pub onboarding_status: OnboardingStatus,
+    pub plan_tier: PlanTier,
+    pub subscription_status: String,
+    pub cancel_at_period_end: bool,
+    pub current_period_end_unix_ms: Option<u64>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AioPsRole {
     Admin,
