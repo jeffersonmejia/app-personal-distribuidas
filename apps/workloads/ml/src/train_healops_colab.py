@@ -238,8 +238,8 @@ def split_leak_free(
     """Split dataset without temporal or run-level data leakage.
 
     Uses run-level holdout when enough distinct run_id values provide valid class
-    coverage across train and test; otherwise falls back to a strictly chronological
-    time-based split with a boundary embargo gap.
+    coverage across train and test; otherwise falls back to a per-class chronological
+    split with a boundary embargo gap preceding each class's test window.
     """
     run_split = _try_run_level_holdout(
         y_diag=y_diag,
@@ -252,34 +252,82 @@ def split_leak_free(
         train_idx, test_idx = run_split
         return train_idx, test_idx, "run_level_holdout", 0
 
-    total_rows = len(y_diag)
-    order = np.argsort(timestamps, kind="mergesort")
-    sorted_ts = timestamps[order]
-    test_count = max(1, int(round(total_rows * test_ratio)))
-    test_start_pos = max(1, total_rows - test_count)
-    time_span = float(sorted_ts[-1] - sorted_ts[0])
+    train_parts: list[np.ndarray] = []
+    test_parts: list[np.ndarray] = []
+    embargo_dropped = 0
+    overall_span = float(np.max(timestamps) - np.min(timestamps)) if len(timestamps) > 0 else 0.0
 
-    if time_span > embargo_seconds:
-        # Anchor the newest ~20% for test and enforce a strict >= embargo_seconds gap before it.
-        test_start_ts = float(sorted_ts[test_start_pos])
-        train_cutoff_ts = test_start_ts - embargo_seconds
-        train_idx = order[sorted_ts <= train_cutoff_ts]
-        test_idx = order[test_start_pos:]
-        if len(train_idx) >= max(10, int(total_rows * 0.4)) and len(test_idx) >= 1:
-            embargo_dropped = total_rows - len(train_idx) - len(test_idx)
-            return train_idx, test_idx, "time_based_30s_embargo", int(embargo_dropped)
+    for cls in sorted(set(y_diag.tolist())):
+        cls_indices = np.where(y_diag == cls)[0]
+        order = np.argsort(timestamps[cls_indices], kind="mergesort")
+        ordered = cls_indices[order]
+        cls_ts = timestamps[ordered]
+        n = len(ordered)
 
-        # Alternate anchor: oldest ~80% for train and embargo_seconds gap after it.
-        train_end_ts = float(sorted_ts[test_start_pos - 1])
-        train_idx = order[:test_start_pos]
-        test_idx = order[sorted_ts >= train_end_ts + embargo_seconds]
-        if len(train_idx) >= 1 and len(test_idx) >= max(10, int(total_rows * 0.05)):
-            embargo_dropped = total_rows - len(train_idx) - len(test_idx)
-            return train_idx, test_idx, "time_based_30s_embargo", int(embargo_dropped)
+        if n < 3:
+            train_parts.append(ordered)
+            continue
 
-    # Clean fallback when timestamps are identical or total span is too short for 30s embargo.
-    split_pos = max(1, min(total_rows - 1, total_rows - test_count))
-    return order[:split_pos], order[split_pos:], "time_based_30s_embargo", 0
+        test_count = max(1, min(n - 1, int(round(n * test_ratio))))
+        test_start_pos = n - test_count
+        test_start_ts = float(cls_ts[test_start_pos])
+        pre_idx = ordered[:test_start_pos]
+        pre_ts = cls_ts[:test_start_pos]
+        cls_test = ordered[test_start_pos:]
+
+        if float(test_start_ts - cls_ts[0]) >= embargo_seconds and embargo_seconds > 0.0:
+            train_cutoff_ts = test_start_ts - embargo_seconds
+            cls_train = pre_idx[pre_ts <= train_cutoff_ts]
+            embargo_dropped += int(len(pre_idx) - len(cls_train))
+            train_parts.append(cls_train)
+            test_parts.append(cls_test)
+        elif overall_span > embargo_seconds and embargo_seconds > 0.0:
+            # Class span before test_start_ts is shorter than embargo_seconds; keep in train
+            # to preserve strict embargo separation and avoid 0-train-support test classes.
+            train_parts.append(ordered)
+        else:
+            # Identical timestamps or dataset span too short for embargo.
+            train_parts.append(pre_idx)
+            test_parts.append(cls_test)
+
+    if not test_parts:
+        # Clean fallback if every class had span < embargo_seconds (e.g. tiny synthetic fixtures).
+        train_parts = []
+        test_parts = []
+        embargo_dropped = 0
+        for cls in sorted(set(y_diag.tolist())):
+            cls_indices = np.where(y_diag == cls)[0]
+            order = np.argsort(timestamps[cls_indices], kind="mergesort")
+            ordered = cls_indices[order]
+            n = len(ordered)
+            if n < 3:
+                train_parts.append(ordered)
+                continue
+            test_count = max(1, min(n - 1, int(round(n * test_ratio))))
+            test_start_pos = n - test_count
+            train_parts.append(ordered[:test_start_pos])
+            test_parts.append(ordered[test_start_pos:])
+
+    train_idx = np.sort(np.concatenate(train_parts)).astype(np.int64) if train_parts else np.empty(0, dtype=np.int64)
+    test_idx = np.sort(np.concatenate(test_parts)).astype(np.int64) if test_parts else np.empty(0, dtype=np.int64)
+    return train_idx, test_idx, "per_class_time_30s_embargo", int(embargo_dropped)
+
+
+def compute_smoothed_class_weights(y_train: np.ndarray) -> dict[str, float]:
+    """Compute square-root smoothed class weights normalized to mean 1.0 strictly from y_train."""
+    counts = Counter(str(lbl) for lbl in y_train.tolist())
+    if not counts:
+        return {}
+    n_train = float(len(y_train))
+    n_classes = float(len(counts))
+    raw_weights = {
+        cls: (n_train / (n_classes * float(cnt))) ** 0.5
+        for cls, cnt in sorted(counts.items())
+    }
+    mean_weight = sum(raw_weights.values()) / n_classes
+    if mean_weight <= 0.0:
+        return {cls: 1.0 for cls in raw_weights}
+    return {cls: w / mean_weight for cls, w in raw_weights.items()}
 
 
 def balance_and_augment_prediction_train(
@@ -385,15 +433,19 @@ def main() -> None:
         flush=True,
     )
 
+    diag_class_weights = compute_smoothed_class_weights(yd_train)
     diag_model = RandomForestClassifier(
         n_estimators=180,
         max_depth=18,
-        min_samples_leaf=2,
-        class_weight="balanced_subsample",
+        min_samples_leaf=3,
+        class_weight=diag_class_weights,
         random_state=42,
         n_jobs=-1,
     )
-    print("[healops] Training diagnosis RandomForestClassifier...", flush=True)
+    print(
+        f"[healops] Training diagnosis RandomForestClassifier (smoothed class weights={diag_class_weights})...",
+        flush=True,
+    )
     diag_model.fit(x_train, yd_train)
     yd_hat = diag_model.predict(x_test)
 
@@ -418,6 +470,7 @@ def main() -> None:
     yp_hat = pred_model.predict(x_test)
 
     diag_labels = [str(lbl) for lbl in diag_model.classes_]
+    present_diag_labels = [lbl for lbl in diag_labels if np.any(yd_test == lbl)]
     diag_cm = confusion_matrix(yd_test, yd_hat, labels=diag_labels).tolist()
 
     pred_labels_raw = ["0", "1"]
@@ -445,9 +498,22 @@ def main() -> None:
         "embargo_dropped_rows": int(embargo_dropped),
         "metrics": {
             "diagnosisAccuracy": round(float(accuracy_score(yd_test, yd_hat)), 4),
-            "diagnosisPrecision": round(float(precision_score(yd_test, yd_hat, average="macro", zero_division=0)), 4),
-            "diagnosisRecall": round(float(recall_score(yd_test, yd_hat, average="macro", zero_division=0)), 4),
-            "diagnosisMacroF1": round(float(f1_score(yd_test, yd_hat, average="macro", zero_division=0)), 4),
+            "diagnosisPrecision": round(
+                float(precision_score(yd_test, yd_hat, labels=present_diag_labels, average="macro", zero_division=0)),
+                4,
+            ),
+            "diagnosisRecall": round(
+                float(recall_score(yd_test, yd_hat, labels=present_diag_labels, average="macro", zero_division=0)),
+                4,
+            ),
+            "diagnosisMacroF1": round(
+                float(f1_score(yd_test, yd_hat, labels=present_diag_labels, average="macro", zero_division=0)),
+                4,
+            ),
+            "diagnosisWeightedF1": round(
+                float(f1_score(yd_test, yd_hat, labels=present_diag_labels, average="weighted", zero_division=0)),
+                4,
+            ),
             "predictionAccuracy": round(float(accuracy_score(yp_test, yp_hat)), 4),
             "predictionPrecision": round(float(precision_score(yp_test, yp_hat, pos_label="1", zero_division=0)), 4),
             "predictionRecall60s": round(float(recall_score(yp_test, yp_hat, pos_label="1", zero_division=0)), 4),
