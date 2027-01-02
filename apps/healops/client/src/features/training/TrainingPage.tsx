@@ -5,7 +5,7 @@ import { request } from '../../shared/api/client'
 import { IosSelect } from '../../shared/ui/IosSelect'
 import { getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
-import { TrainingSkeleton } from '../../shared/ui/Skeleton'
+import { SkeletonBlock, TrainingSkeleton } from '../../shared/ui/Skeleton'
 import { dispatchIslandActivity } from '../shell/islandActivity'
 
 interface ConfusionMatrixData {
@@ -123,24 +123,6 @@ function fmtUsageTick(iso: string, window: UsageWindow, detailed = false): strin
   return `${dd}/${mm}`
 }
 
-function sanitizeRunSummary(raw: string | null | undefined, isFailed: boolean): string | null {
-  if (!raw) return null
-  if (!isFailed) return raw
-  const looksRaw = /error:|usage:|╭|╰|│|\/bin\/|traceback|exception|stderr|no such command/i.test(raw)
-  if (!looksRaw) return raw
-  const lower = raw.toLowerCase()
-  if (lower.includes('command not found')) {
-    return 'No se encontró Colab CLI en Ubuntu WSL. Verifica la configuración.'
-  }
-  if (lower.includes('credential') || lower.includes('unauthenticated') || lower.includes('invalid_grant')) {
-    return 'Tu sesión de Google expiró. Vuelve a autorizar tu cuenta.'
-  }
-  if (lower.includes('quota') || lower.includes('429')) {
-    return 'Google Colab alcanzó el límite temporal de cuota. Inténtalo más tarde.'
-  }
-  return 'No se pudo completar el entrenamiento en Google Colab. Inténtalo nuevamente.'
-}
-
 function fmtInferenceTime(micros: number | null): string {
   if (micros === null || !Number.isFinite(micros)) return '—'
   if (micros < 100) return `${micros.toFixed(1)} µs`
@@ -162,6 +144,121 @@ function fmtRelativeTrained(iso: string | null | undefined): string | null {
   return `${diffDays}d`
 }
 
+interface ModelInferencePolicy {
+  enabled: boolean
+  minDiagnosisF1: number
+  minPredictionF1: number
+  maxInferenceMs: number
+}
+
+const DEFAULT_INFERENCE_POLICY: ModelInferencePolicy = {
+  enabled: true,
+  minDiagnosisF1: 0.7,
+  minPredictionF1: 0.7,
+  maxInferenceMs: 1.0,
+}
+
+const MAX_INFERENCE_MS_STEPS: readonly number[] = [0.05, 0.1, 0.25, 0.5, 1, 5, 10]
+
+function nearestInferenceStepIndex(currentMs: number): number {
+  if (!Number.isFinite(currentMs)) return 4
+  let bestIdx = 0
+  let bestDiff = Math.abs(MAX_INFERENCE_MS_STEPS[0] - currentMs)
+  for (let i = 1; i < MAX_INFERENCE_MS_STEPS.length; i += 1) {
+    const diff = Math.abs(MAX_INFERENCE_MS_STEPS[i] - currentMs)
+    if (diff < bestDiff) {
+      bestIdx = i
+      bestDiff = diff
+    }
+  }
+  return bestIdx
+}
+
+function fmtMaxInferenceMs(ms: number): string {
+  if (!Number.isFinite(ms)) return '1 ms'
+  if (ms < 1) return `${Math.round(ms * 1000)} µs`
+  return `${Number(ms.toFixed(2))} ms`
+}
+
+function ModelThresholdSlider({
+  ariaLabel,
+  label,
+  comparator,
+  value,
+  min,
+  max,
+  step,
+  formatValue,
+  readOnly,
+  onPreview,
+  onCommit,
+}: {
+  ariaLabel: string
+  label: string
+  comparator: string
+  value: number
+  min: number
+  max: number
+  step: number
+  formatValue: (v: number) => string
+  readOnly?: boolean
+  onPreview: (next: number) => void
+  onCommit: (next: number) => void
+}) {
+  const clamped = Math.min(max, Math.max(min, value))
+  const fillPct = max > min ? ((clamped - min) / (max - min)) * 100 : 0
+
+  if (readOnly) {
+    return (
+      <span className="health-threshold-hint">
+        {label} {comparator} {formatValue(value)}
+      </span>
+    )
+  }
+
+  return (
+    <div className="health-threshold-slider-wrap">
+      <div className="health-threshold-slider-head">
+        <span>{label}</span>
+        <strong>
+          {comparator} {formatValue(value)}
+        </strong>
+      </div>
+      <div className="health-threshold-track-shell">
+        <div
+          className="health-threshold-track-fill"
+          style={{ width: `${fillPct}%` }}
+          aria-hidden="true"
+        />
+        <input
+          type="range"
+          className="health-threshold-range"
+          aria-label={ariaLabel}
+          min={min}
+          max={max}
+          step={step}
+          value={clamped}
+          onChange={(e) => onPreview(Number(e.target.value))}
+          onPointerUp={(e) => onCommit(Number(e.currentTarget.value))}
+          onKeyUp={(e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
+              onCommit(Number(e.currentTarget.value))
+            }
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
+type PolicyUpdateResponse =
+  | ModelInferencePolicy
+  | {
+      inferencePolicy?: ModelInferencePolicy
+      diagnosisEligible?: boolean
+      predictionEligible?: boolean
+    }
+
 interface TrainingStateResponse {
   onnxReady: boolean
   manifest: TrainingManifest | null
@@ -169,6 +266,40 @@ interface TrainingStateResponse {
   activeRun?: TrainingRunState | null
   activeArtifacts?: UploadedArtifactRef[]
   retrainingSchedule?: RetrainingScheduleConfig
+  inferencePolicy?: ModelInferencePolicy
+  diagnosisEligible?: boolean
+  predictionEligible?: boolean
+}
+
+function extractPolicyResponse(
+  res: PolicyUpdateResponse,
+  fallback: ModelInferencePolicy,
+): {
+  policy: ModelInferencePolicy
+  diagnosisEligible?: boolean
+  predictionEligible?: boolean
+} {
+  if ('inferencePolicy' in res && res.inferencePolicy) {
+    return {
+      policy: {
+        enabled: res.inferencePolicy.enabled ?? fallback.enabled,
+        minDiagnosisF1: res.inferencePolicy.minDiagnosisF1 ?? fallback.minDiagnosisF1,
+        minPredictionF1: res.inferencePolicy.minPredictionF1 ?? fallback.minPredictionF1,
+        maxInferenceMs: res.inferencePolicy.maxInferenceMs ?? fallback.maxInferenceMs,
+      },
+      diagnosisEligible: res.diagnosisEligible,
+      predictionEligible: res.predictionEligible,
+    }
+  }
+  const direct = res as Partial<ModelInferencePolicy>
+  return {
+    policy: {
+      enabled: typeof direct.enabled === 'boolean' ? direct.enabled : fallback.enabled,
+      minDiagnosisF1: typeof direct.minDiagnosisF1 === 'number' ? direct.minDiagnosisF1 : fallback.minDiagnosisF1,
+      minPredictionF1: typeof direct.minPredictionF1 === 'number' ? direct.minPredictionF1 : fallback.minPredictionF1,
+      maxInferenceMs: typeof direct.maxInferenceMs === 'number' ? direct.maxInferenceMs : fallback.maxInferenceMs,
+    },
+  }
 }
 
 function numMetric(metrics: Record<string, number> | undefined, ...keys: string[]): number | null {
@@ -292,6 +423,7 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [savingSchedule, setSavingSchedule] = useState(false)
+  const [savingPolicy, setSavingPolicy] = useState(false)
   const [colabStatus, setColabStatus] = useState<ColabWslStatus | null>(null)
   const [inferenceTimes, setInferenceTimes] = useState<{ diagnosis: number; prediction: number } | null>(null)
   const [wizardOpen, setWizardOpen] = useState(false)
@@ -420,8 +552,12 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
 
   useEffect(() => {
     void loadState(false)
+  }, [loadState])
+
+  useEffect(() => {
+    if (!data || data.onnxReady || colabStatus !== null) return
     void refreshColabStatus()
-  }, [loadState, refreshColabStatus])
+  }, [data, colabStatus, refreshColabStatus])
 
   useEffect(() => {
     if (!data?.onnxReady) return
@@ -452,6 +588,182 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
     }, 3000)
     return () => window.clearInterval(id)
   }, [data?.activeRun?.status, loadState])
+
+  const checkAllThresholdsMet = (
+    targetPolicy: Pick<ModelInferencePolicy, 'minDiagnosisF1' | 'minPredictionF1' | 'maxInferenceMs'>,
+    stateData: TrainingStateResponse | null,
+    times: { diagnosis: number; prediction: number } | null,
+  ): boolean => {
+    if (!stateData?.onnxReady) return false
+    const metrics = stateData.manifest?.metrics
+    const currentDiagF1 = numMetric(metrics, 'diagnosisMacroF1', 'diagnosisF1', 'macroF1')
+    const currentPredF1 = numMetric(metrics, 'predictionF1', 'predictionF160s')
+    const maxMicros = targetPolicy.maxInferenceMs * 1000
+    const diagMicros = times?.diagnosis ?? null
+    const predMicros = times?.prediction ?? null
+    return (
+      (currentDiagF1 === null || currentDiagF1 >= targetPolicy.minDiagnosisF1) &&
+      (currentPredF1 === null || currentPredF1 >= targetPolicy.minPredictionF1) &&
+      (diagMicros === null || diagMicros <= maxMicros) &&
+      (predMicros === null || predMicros <= maxMicros)
+    )
+  }
+
+  const toggleModelEnabled = async () => {
+    if (!session || !isAdmin || savingPolicy || !data) return
+    const previousPolicy = data.inferencePolicy
+    const current: ModelInferencePolicy = {
+      enabled: previousPolicy?.enabled ?? DEFAULT_INFERENCE_POLICY.enabled,
+      minDiagnosisF1: previousPolicy?.minDiagnosisF1 ?? DEFAULT_INFERENCE_POLICY.minDiagnosisF1,
+      minPredictionF1: previousPolicy?.minPredictionF1 ?? DEFAULT_INFERENCE_POLICY.minPredictionF1,
+      maxInferenceMs: previousPolicy?.maxInferenceMs ?? DEFAULT_INFERENCE_POLICY.maxInferenceMs,
+    }
+    const nextEnabled = !current.enabled
+    if (nextEnabled && !checkAllThresholdsMet(current, data, inferenceTimes)) {
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `training-policy-blocked-${Date.now()}`,
+          tone: 'amber',
+          icon: 'exclamation',
+          title: 'No cumple umbrales',
+          detail: 'Revisa los límites',
+        },
+      }))
+      return
+    }
+    const optimistic: ModelInferencePolicy = { ...current, enabled: nextEnabled }
+    setSavingPolicy(true)
+    setError('')
+    setData((prev) => (prev ? { ...prev, inferencePolicy: optimistic } : prev))
+    try {
+      const res = await request<PolicyUpdateResponse>('/api/v1/training/policy', {
+        method: 'PUT',
+        token: session.accessToken,
+        csrf: csrfToken,
+        body: { enabled: nextEnabled },
+      })
+      const parsed = extractPolicyResponse(res, optimistic)
+      setData((prev) => (prev
+        ? {
+            ...prev,
+            inferencePolicy: parsed.policy,
+            ...(parsed.diagnosisEligible !== undefined ? { diagnosisEligible: parsed.diagnosisEligible } : {}),
+            ...(parsed.predictionEligible !== undefined ? { predictionEligible: parsed.predictionEligible } : {}),
+          }
+        : prev))
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: {
+          id: `training-policy-toggle-${Date.now()}`,
+          tone: parsed.policy.enabled ? 'green' : 'amber',
+          icon: parsed.policy.enabled ? 'cpu' : 'pause',
+          title: parsed.policy.enabled ? 'Modelo activado' : 'Modelo en pausa',
+          detail: parsed.policy.enabled ? 'Inferencia ONNX habilitada' : 'Usando solo reglas deterministas',
+        },
+      }))
+    } catch (err) {
+      setData((prev) => (prev ? { ...prev, inferencePolicy: previousPolicy } : prev))
+      setError(getApiErrorMessage(err, 'resource'))
+    } finally {
+      setSavingPolicy(false)
+    }
+  }
+
+  const previewPolicyThresholds = (
+    patch: Partial<Pick<ModelInferencePolicy, 'minDiagnosisF1' | 'minPredictionF1' | 'maxInferenceMs'>>,
+  ) => {
+    setData((prev) => {
+      if (!prev) return prev
+      const current: ModelInferencePolicy = {
+        enabled: prev.inferencePolicy?.enabled ?? DEFAULT_INFERENCE_POLICY.enabled,
+        minDiagnosisF1: prev.inferencePolicy?.minDiagnosisF1 ?? DEFAULT_INFERENCE_POLICY.minDiagnosisF1,
+        minPredictionF1: prev.inferencePolicy?.minPredictionF1 ?? DEFAULT_INFERENCE_POLICY.minPredictionF1,
+        maxInferenceMs: prev.inferencePolicy?.maxInferenceMs ?? DEFAULT_INFERENCE_POLICY.maxInferenceMs,
+      }
+      return { ...prev, inferencePolicy: { ...current, ...patch } }
+    })
+  }
+
+  const updatePolicyThresholds = async (
+    patch: Partial<Pick<ModelInferencePolicy, 'minDiagnosisF1' | 'minPredictionF1' | 'maxInferenceMs'>>,
+  ) => {
+    if (!session || !isAdmin || savingPolicy || !data) return
+    const previousPolicy = data.inferencePolicy
+    const current: ModelInferencePolicy = {
+      enabled: previousPolicy?.enabled ?? DEFAULT_INFERENCE_POLICY.enabled,
+      minDiagnosisF1: previousPolicy?.minDiagnosisF1 ?? DEFAULT_INFERENCE_POLICY.minDiagnosisF1,
+      minPredictionF1: previousPolicy?.minPredictionF1 ?? DEFAULT_INFERENCE_POLICY.minPredictionF1,
+      maxInferenceMs: previousPolicy?.maxInferenceMs ?? DEFAULT_INFERENCE_POLICY.maxInferenceMs,
+    }
+    const candidatePolicy: ModelInferencePolicy = { ...current, ...patch }
+    const nextAllMet = checkAllThresholdsMet(candidatePolicy, data, inferenceTimes)
+    const shouldAutoDisable = !nextAllMet
+    const shouldAutoEnable = !current.enabled && nextAllMet
+    const requestBody: Partial<ModelInferencePolicy> = shouldAutoDisable
+      ? { ...patch, enabled: false }
+      : shouldAutoEnable
+        ? { ...patch, enabled: true }
+        : patch
+    const optimistic: ModelInferencePolicy = shouldAutoDisable
+      ? { ...candidatePolicy, enabled: false }
+      : shouldAutoEnable
+        ? { ...candidatePolicy, enabled: true }
+        : candidatePolicy
+    setSavingPolicy(true)
+    setError('')
+    setData((prev) => (prev ? { ...prev, inferencePolicy: optimistic } : prev))
+    try {
+      const res = await request<PolicyUpdateResponse>('/api/v1/training/policy', {
+        method: 'PUT',
+        token: session.accessToken,
+        csrf: csrfToken,
+        body: requestBody,
+      })
+      const parsed = extractPolicyResponse(res, optimistic)
+      setData((prev) => (prev
+        ? {
+            ...prev,
+            inferencePolicy: parsed.policy,
+            ...(parsed.diagnosisEligible !== undefined ? { diagnosisEligible: parsed.diagnosisEligible } : {}),
+            ...(parsed.predictionEligible !== undefined ? { predictionEligible: parsed.predictionEligible } : {}),
+          }
+        : prev))
+      const isInferencePatch = patch.maxInferenceMs !== undefined
+      const becameDisabled = current.enabled && !parsed.policy.enabled
+      const becameEnabled = !current.enabled && parsed.policy.enabled
+      window.dispatchEvent(new CustomEvent('healops:island', {
+        detail: becameDisabled
+          ? {
+              id: `training-policy-autodisable-${Date.now()}`,
+              tone: 'amber',
+              icon: 'pause',
+              title: 'Modelo desactivado, no cumple umbrales',
+              detail: '',
+            }
+          : becameEnabled
+            ? {
+                id: `training-policy-autoenable-${Date.now()}`,
+                tone: 'green',
+                icon: 'checkmarkCircle',
+                title: 'Modelo activado',
+                detail: '',
+              }
+            : {
+                id: `training-policy-${isInferencePatch ? 'infer' : 'f1'}-${Date.now()}`,
+                tone: 'green',
+                icon: 'sliders',
+                title: isInferencePatch ? 'Umbral guardado' : 'Umbrales guardados',
+                detail: isInferencePatch
+                  ? `Inferencia < ${fmtMaxInferenceMs(parsed.policy.maxInferenceMs)}`
+                  : `Diag. ≥ ${Math.round(parsed.policy.minDiagnosisF1 * 100)}%, Pred. ≥ ${Math.round(parsed.policy.minPredictionF1 * 100)}%`,
+              },
+      }))
+    } catch (err) {
+      setData((prev) => (prev ? { ...prev, inferencePolicy: previousPolicy } : prev))
+      setError(getApiErrorMessage(err, 'resource'))
+    } finally {
+      setSavingPolicy(false)
+    }
+  }
 
   const saveSchedule = async (patch: Partial<RetrainingScheduleConfig>) => {
     if (!session || !isAdmin || savingSchedule) return
@@ -713,7 +1025,21 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
     }
   }
 
-  if (loading || !data) return <TrainingSkeleton />
+  if (loading || !data) {
+    const headerSkeleton = (
+      <div className="training-head-pills" aria-hidden="true">
+        <SkeletonBlock width="5.8rem" height="1.75rem" radius="9999px" />
+        <SkeletonBlock width="7.2rem" height="2.15rem" radius="9999px" />
+        <SkeletonBlock width="3.8rem" height="2.15rem" radius="9999px" />
+      </div>
+    )
+    return (
+      <>
+        {headerActionsContainer ? createPortal(headerSkeleton, headerActionsContainer) : null}
+        <TrainingSkeleton />
+      </>
+    )
+  }
 
   const showInstaller = wizardOpen || (!data.onnxReady && !colabStatus?.ready)
   const wizardStep: 1 | 2 | 3 = !colabStatus?.toolsReady
@@ -910,6 +1236,21 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
   const m = data.manifest?.metrics
   const diagF1 = numMetric(m, 'diagnosisMacroF1', 'diagnosisF1', 'macroF1')
   const predF1 = numMetric(m, 'predictionF1', 'predictionF160s')
+  const policy: ModelInferencePolicy = {
+    enabled: data.inferencePolicy?.enabled ?? DEFAULT_INFERENCE_POLICY.enabled,
+    minDiagnosisF1: data.inferencePolicy?.minDiagnosisF1 ?? DEFAULT_INFERENCE_POLICY.minDiagnosisF1,
+    minPredictionF1: data.inferencePolicy?.minPredictionF1 ?? DEFAULT_INFERENCE_POLICY.minPredictionF1,
+    maxInferenceMs: data.inferencePolicy?.maxInferenceMs ?? DEFAULT_INFERENCE_POLICY.maxInferenceMs,
+  }
+  const maxInferenceMicros = policy.maxInferenceMs * 1000
+  const minDiagPct = Math.min(100, Math.max(0, policy.minDiagnosisF1 * 100))
+  const minPredPct = Math.min(100, Math.max(0, policy.minPredictionF1 * 100))
+  const diagBelowThreshold = policy.enabled && (
+    diagF1 !== null ? diagF1 < policy.minDiagnosisF1 : data.diagnosisEligible === false
+  )
+  const predBelowThreshold = policy.enabled && (
+    predF1 !== null ? predF1 < policy.minPredictionF1 : data.predictionEligible === false
+  )
   const cm = resolveConfusionMatrix(data.manifest, cmMode)
   const sched: RetrainingScheduleConfig = data.retrainingSchedule ?? {
     enabled: true,
@@ -959,21 +1300,26 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
 
   const headerControls = (
     <div className="training-head-pills">
-      <span
-        className="model-top-samples"
-        title={`${data.realSamplesCollected.toLocaleString('es-EC')} muestras observadas acumuladas`}
-      >
-        {data.realSamplesCollected.toLocaleString('es-EC')} muestras
-      </span>
-
-      <span
-        className="training-status-icon"
-        role="status"
-        title={data.onnxReady ? 'Activo' : 'Pendiente'}
-        aria-label={data.onnxReady ? 'Activo' : 'Pendiente'}
-      >
-        <span className={`traffic-dot tone-${data.onnxReady ? 'green' : 'amber'}`} aria-hidden="true" />
-      </span>
+      <div className="model-policy-switch-group">
+        <span
+          id="model-policy-switch-label"
+          className={`model-policy-switch-label${policy.enabled ? ' is-active' : ''}`}
+        >
+          Modelo
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={policy.enabled}
+          aria-labelledby="model-policy-switch-label"
+          disabled={!isAdmin || savingPolicy}
+          className={`model-ios-switch${policy.enabled ? ' is-checked' : ''}${savingPolicy ? ' is-loading' : ''}`}
+          title={policy.enabled ? 'Desactivar inferencia ONNX' : 'Activar inferencia ONNX'}
+          onClick={() => void toggleModelEnabled()}
+        >
+          <span className="model-ios-switch-thumb" aria-hidden="true" />
+        </button>
+      </div>
 
       {isAdmin && <span className="training-head-sep" aria-hidden="true" />}
 
@@ -1036,22 +1382,22 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
       )}
 
       {isAdmin && (
-        colabStatus === null ? (
+        colabStatus !== null && !colabStatus.ready ? (
           <button
             type="button"
-            className="training-train-pill is-checking"
-            title="Comprobando entorno"
-            aria-label="Comprobando entorno"
-            disabled
+            className="button button-primary training-colab-btn"
+            onClick={() => {
+              setWizardOpen(true)
+              void refreshColabStatus()
+            }}
           >
-            <SfIcon name="refresh" size={14} className="is-spinning" />
-            <span className="training-schedule-island-label">--</span>
+            Configurar Colab WSL
           </button>
-        ) : colabStatus.ready ? (
+        ) : (
           <button
             type="button"
             className="training-train-pill"
-            title={data.activeRun?.status === 'running' ? 'Entrenando' : lastTrainedLabel ? `Entrenar ahora (último hace ${lastTrainedLabel})` : 'Entrenar ahora'}
+            title={data.activeRun?.status === 'running' ? 'Entrenando' : lastTrainedLabel ? `Entrenar ahora, último hace ${lastTrainedLabel}` : 'Entrenar ahora'}
             aria-label="Entrenar ahora"
             disabled={colabBusy || data.activeRun?.status === 'running'}
             onClick={() => {
@@ -1069,17 +1415,6 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
               <span className="training-schedule-island-label">{lastTrainedLabel}</span>
             ) : null}
           </button>
-        ) : (
-          <button
-            type="button"
-            className="button button-primary training-colab-btn"
-            onClick={() => {
-              setWizardOpen(true)
-              void refreshColabStatus()
-            }}
-          >
-            Configurar Colab WSL
-          </button>
         )
       )}
     </div>
@@ -1093,74 +1428,30 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
 
       {error && <div className="notice notice-error">{error}</div>}
 
-      {data.activeRun && (data.activeRun.status === 'running' || data.activeRun.status === 'failed') && (() => {
-        const total = Math.max(1, data.activeRun.phases.length)
-        const current = data.activeRun.phases.find((p) => p.status === 'running' || p.status === 'failed')
-          ?? data.activeRun.phases.find((p) => p.index === data.activeRun?.currentPhase)
-          ?? data.activeRun.phases[total - 1]
-        const stepIndex = current?.index ?? data.activeRun.currentPhase ?? 1
-        const pct = data.activeRun.status === 'failed'
-          ? Math.round((stepIndex / total) * 100)
-          : Math.min(96, Math.max(10, Math.round(((stepIndex - 0.35) / total) * 100)))
-        const isFailed = data.activeRun.status === 'failed'
-        return (
-          <div className="training-live-card">
-            <div className="training-live-bar" role="status" aria-live="polite">
-              <div className="training-live-bar-head">
-                <span className={`traffic-dot tone-${isFailed ? 'red' : 'amber'}`} aria-hidden="true" />
-                <span className="training-live-bar-title">
-                  {current?.title ?? 'Entrenando modelo'}
-                </span>
-                {(() => {
-                  const cleanSummary = sanitizeRunSummary(current?.summary, isFailed)
-                  const needsReauth = isFailed && Boolean(
-                    cleanSummary && /autoriz|sesión|permisos|expir/i.test(cleanSummary),
-                  )
-                  return (
-                    <>
-                      {cleanSummary && (
-                        <span className="training-live-bar-summary">{cleanSummary}</span>
-                      )}
-                      {needsReauth && isAdmin && (
-                        <button
-                          type="button"
-                          className="training-reauth-btn"
-                          onClick={() => {
-                            setWizardOpen(true)
-                            void runColabAuth()
-                          }}
-                        >
-                          Reautorizar
-                        </button>
-                      )}
-                    </>
-                  )
-                })()}
-                <span className="training-live-bar-step">{stepIndex}/{total}</span>
-              </div>
-              <div className="training-live-bar-track" aria-hidden="true">
-                <div
-                  className={`training-live-bar-fill${isFailed ? ' is-failed' : ''}`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        )
-      })()}
-
       {(() => {
         const isDiagWide = Boolean(cm && cm.activeMode === 'diagnosis' && cm.labels.length > 3)
         return (
       <div className={`training-bento-grid${cm ? (isDiagWide ? ' is-diag-wide' : '') : ' is-two-col'}`}>
-        <div className="training-metric-card">
-          <strong className="training-section-kicker">Rendimiento F1</strong>
+        <div className="training-metric-card is-f1-card">
+          <div className="model-f1-card-head">
+            <div className="model-f1-card-title-group">
+              <strong className="training-section-kicker">Rendimiento F1</strong>
+              {!policy.enabled && (
+                <span className="model-f1-rules-pill">Solo reglas</span>
+              )}
+            </div>
+          </div>
           {isDiagWide ? (() => {
             const diagPct = Math.min(100, Math.max(0, (diagF1 ?? 0) * 100))
             const predPct = Math.min(100, Math.max(0, (predF1 ?? 0) * 100))
             const diagOnTop = diagPct <= predPct
+            const sameThreshold = Math.abs(minDiagPct - minPredPct) < 0.5
             return (
-              <div className="training-vchart-merged" role="img" aria-label={`F1 Diagnóstico ${fmtPct(diagF1)}, F1 Predicción 60 s ${fmtPct(predF1)}`}>
+              <div
+                className={`training-vchart-merged${!policy.enabled ? ' is-paused' : ''}`}
+                role="img"
+                aria-label={`F1 Diagnóstico ${fmtPct(diagF1)}, F1 Predicción 60 s ${fmtPct(predF1)}`}
+              >
                 <div className="training-vchart-merged-plot">
                   <div className="training-vchart-yaxis is-merged" aria-hidden="true">
                     <span>100%</span>
@@ -1169,33 +1460,51 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
                   </div>
                   <div className="training-vchart-merged-track">
                     <div
-                      className="training-vchart-merged-layer is-secondary"
+                      className={`training-vchart-merged-layer is-secondary${predBelowThreshold ? ' is-below-threshold' : ''}`}
                       style={{ height: `${predPct}%`, zIndex: diagOnTop ? 1 : 2 }}
                       title={`Predicción 60 s: ${fmtPct(predF1)}`}
                     />
                     <div
-                      className="training-vchart-merged-layer is-primary"
+                      className={`training-vchart-merged-layer is-primary${diagBelowThreshold ? ' is-below-threshold' : ''}`}
                       style={{ height: `${diagPct}%`, zIndex: diagOnTop ? 2 : 1 }}
                       title={`Diagnóstico: ${fmtPct(diagF1)}`}
                     />
+                    <span
+                      className={`model-f1-threshold-line${diagF1 !== null && diagF1 < policy.minDiagnosisF1 ? ' is-missed' : ' is-met'}`}
+                      style={{ bottom: `${minDiagPct}%` }}
+                      title={`Umbral mínimo Diagnóstico ${Math.round(minDiagPct)}%`}
+                    />
+                    {!sameThreshold && (
+                      <span
+                        className={`model-f1-threshold-line is-secondary${predF1 !== null && predF1 < policy.minPredictionF1 ? ' is-missed' : ' is-met'}`}
+                        style={{ bottom: `${minPredPct}%` }}
+                        title={`Umbral mínimo Predicción 60 s ${Math.round(minPredPct)}%`}
+                      />
+                    )}
                   </div>
                 </div>
                 <div className="training-vchart-legend">
-                  <div className="training-vchart-legend-item">
-                    <span className="training-vchart-swatch is-primary" aria-hidden="true" />
+                  <div className={`training-vchart-legend-item${diagBelowThreshold ? ' is-below-threshold' : ''}`}>
+                    <span className={`training-vchart-swatch is-primary${diagBelowThreshold ? ' is-below-threshold' : ''}`} aria-hidden="true" />
                     <span>Diagnóstico</span>
+                    {diagBelowThreshold && <span className="model-f1-below-tag">Bajo umbral</span>}
                     <strong>{fmtPct(diagF1)}</strong>
                   </div>
-                  <div className="training-vchart-legend-item">
-                    <span className="training-vchart-swatch is-secondary" aria-hidden="true" />
+                  <div className={`training-vchart-legend-item${predBelowThreshold ? ' is-below-threshold' : ''}`}>
+                    <span className={`training-vchart-swatch is-secondary${predBelowThreshold ? ' is-below-threshold' : ''}`} aria-hidden="true" />
                     <span>Predicción</span>
+                    {predBelowThreshold && <span className="model-f1-below-tag">Bajo umbral</span>}
                     <strong>{fmtPct(predF1)}</strong>
                   </div>
                 </div>
               </div>
             )
           })() : (
-          <div className="training-vchart" role="img" aria-label={`F1 Diagnóstico ${fmtPct(diagF1)}, F1 Predicción 60 s ${fmtPct(predF1)}`}>
+          <div
+            className={`training-vchart${!policy.enabled ? ' is-paused' : ''}`}
+            role="img"
+            aria-label={`F1 Diagnóstico ${fmtPct(diagF1)}, F1 Predicción 60 s ${fmtPct(predF1)}`}
+          >
             <div className="training-vchart-yaxis" aria-hidden="true">
               <span>100%</span>
               <span>50%</span>
@@ -1208,28 +1517,86 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
                 <span />
               </div>
               {[
-                { label: 'Diagnóstico', value: diagF1, variant: 'is-primary' },
-                { label: 'Predicción 60 s', value: predF1, variant: 'is-secondary' },
+                {
+                  label: 'Diagnóstico',
+                  value: diagF1,
+                  variant: 'is-primary',
+                  thresholdPct: minDiagPct,
+                  belowThreshold: diagBelowThreshold,
+                },
+                {
+                  label: 'Predicción 60 s',
+                  value: predF1,
+                  variant: 'is-secondary',
+                  thresholdPct: minPredPct,
+                  belowThreshold: predBelowThreshold,
+                },
               ].map((item) => {
                 const pct = Math.min(100, Math.max(0, (item.value ?? 0) * 100))
                 return (
-                  <div key={item.label} className="training-vchart-col">
+                  <div
+                    key={item.label}
+                    className={`training-vchart-col${item.belowThreshold ? ' is-below-threshold' : ''}`}
+                  >
                     <span className="training-vchart-val">{fmtPct(item.value)}</span>
                     <div className="training-vchart-bar-wrap">
-                      <div className={`training-vchart-bar ${item.variant}`} style={{ height: `${pct}%` }} />
+                      <div
+                        className={`training-vchart-bar ${item.variant}${item.belowThreshold ? ' is-below-threshold' : ''}`}
+                        style={{ height: `${pct}%` }}
+                      />
+                      <span
+                        className={`model-f1-threshold-line${item.value !== null && item.value < item.thresholdPct / 100 ? ' is-missed' : ' is-met'}`}
+                        style={{ bottom: `${item.thresholdPct}%` }}
+                        title={`Umbral mínimo ${Math.round(item.thresholdPct)}%`}
+                      />
                     </div>
                     <span className="training-vchart-lbl">{item.label}</span>
+                    {item.belowThreshold && (
+                      <span className="model-f1-below-tag">Bajo umbral</span>
+                    )}
                   </div>
                 )
               })}
             </div>
           </div>
           )}
+          <div className="model-card-threshold-footer">
+            <ModelThresholdSlider
+              ariaLabel="Umbral mínimo F1 de diagnóstico"
+              label="Umbral Diagnóstico"
+              comparator="≥"
+              value={Math.round(policy.minDiagnosisF1 * 100)}
+              min={50}
+              max={95}
+              step={5}
+              formatValue={(v) => `${v}%`}
+              readOnly={!isAdmin}
+              onPreview={(pct) => previewPolicyThresholds({ minDiagnosisF1: pct / 100 })}
+              onCommit={(pct) => void updatePolicyThresholds({ minDiagnosisF1: pct / 100 })}
+            />
+            <ModelThresholdSlider
+              ariaLabel="Umbral mínimo F1 de predicción 60 s"
+              label="Umbral Predicción"
+              comparator="≥"
+              value={Math.round(policy.minPredictionF1 * 100)}
+              min={50}
+              max={95}
+              step={5}
+              formatValue={(v) => `${v}%`}
+              readOnly={!isAdmin}
+              onPreview={(pct) => previewPolicyThresholds({ minPredictionF1: pct / 100 })}
+              onCommit={(pct) => void updatePolicyThresholds({ minPredictionF1: pct / 100 })}
+            />
+          </div>
         </div>
 
-        <div className="training-metric-card is-centered">
-          <strong className="training-section-kicker">Tiempo de inferencia</strong>
-          <div className="training-infer-dual">
+        <div className="training-metric-card is-centered is-infer-card">
+          <div className="model-f1-card-head">
+            <div className="model-f1-card-title-group">
+              <strong className="training-section-kicker">Tiempo de inferencia</strong>
+            </div>
+          </div>
+          <div className={`training-infer-dual${!policy.enabled ? ' is-paused' : ''}`}>
             {[
               { label: 'Diagnóstico', micros: inferenceTimes?.diagnosis ?? null, variant: 'is-primary' },
               { label: 'Predicción 60 s', micros: inferenceTimes?.prediction ?? null, variant: 'is-secondary' },
@@ -1238,15 +1605,20 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
               const circumference = 2 * Math.PI * radius
               const ratio = item.micros === null
                 ? 0
-                : Math.min(1, Math.max(0.08, item.micros / 2500))
+                : Math.min(1, Math.max(0.08, item.micros / Math.max(1, maxInferenceMicros)))
               const dashOffset = circumference * (1 - ratio)
+              const overLimit = policy.enabled && item.micros !== null && item.micros > maxInferenceMicros
               return (
-                <div key={item.label} className="training-infer-ring-card" title={`Inferencia ONNX: ${item.label}`}>
+                <div
+                  key={item.label}
+                  className={`training-infer-ring-card${overLimit ? ' is-over-limit' : ''}`}
+                  title={`Inferencia ONNX: ${item.label}`}
+                >
                   <div className="training-infer-ring">
                     <svg viewBox="0 0 88 88" className="training-infer-svg" aria-hidden="true">
                       <circle className="training-infer-track" cx="44" cy="44" r={radius} />
                       <circle
-                        className={`training-infer-arc ${item.variant}`}
+                        className={`training-infer-arc ${item.variant}${overLimit ? ' is-over-limit' : ''}`}
                         cx="44"
                         cy="44"
                         r={radius}
@@ -1257,9 +1629,27 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
                     <strong className="training-infer-value">{fmtInferenceTime(item.micros)}</strong>
                   </div>
                   <span className="training-infer-label">{item.label}</span>
+                  {overLimit && (
+                    <span className="model-f1-below-tag">Sobre límite</span>
+                  )}
                 </div>
               )
             })}
+          </div>
+          <div className="model-card-threshold-footer is-single">
+            <ModelThresholdSlider
+              ariaLabel="Umbral máximo de tiempo de inferencia"
+              label="Umbral inferencia"
+              comparator="<"
+              value={nearestInferenceStepIndex(policy.maxInferenceMs ?? DEFAULT_INFERENCE_POLICY.maxInferenceMs)}
+              min={0}
+              max={MAX_INFERENCE_MS_STEPS.length - 1}
+              step={1}
+              formatValue={(idx) => fmtMaxInferenceMs(MAX_INFERENCE_MS_STEPS[idx] ?? 1)}
+              readOnly={!isAdmin}
+              onPreview={(idx) => previewPolicyThresholds({ maxInferenceMs: MAX_INFERENCE_MS_STEPS[idx] ?? 1 })}
+              onCommit={(idx) => void updatePolicyThresholds({ maxInferenceMs: MAX_INFERENCE_MS_STEPS[idx] ?? 1 })}
+            />
           </div>
         </div>
 
@@ -1268,9 +1658,6 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
             <div className="training-cm-head">
               <div>
                 <strong className="training-section-kicker">{cm.title}</strong>
-                {cmTotal !== null && (
-                  <span className="training-cm-sub">{cmTotal.toLocaleString('es-EC')} evaluadas</span>
-                )}
               </div>
               {cm.hasDiagnosis && cm.hasPrediction && (
                 <div className="training-cm-toggle" role="tablist" aria-label="Tipo de matriz de confusión">
@@ -1330,6 +1717,18 @@ export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {})
                   })()}
                 </tbody>
               </table>
+            </div>
+            <div className="training-cm-footer">
+              <span className="training-cm-stat">
+                <SfIcon name="waveform" size={14} />
+                <span>{data.realSamplesCollected.toLocaleString('es-EC')} muestras</span>
+              </span>
+              {cmTotal !== null && (
+                <span className="training-cm-stat">
+                  <SfIcon name="checkmarkCircle" size={14} />
+                  <span>{cmTotal.toLocaleString('es-EC')} evaluadas</span>
+                </span>
+              )}
             </div>
           </div>
         )}

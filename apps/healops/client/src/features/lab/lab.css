@@ -1,4 +1,4 @@
-/* Laboratory workspace alignment, symmetry & flat Apple HIG results (light & dark) */
+/* Laboratory unified Apple HIG workspace & flat results (light, dark, high-contrast) */
 
 .page-stack .lab-workspace-wrap {
   width: 100%;
@@ -8,33 +8,62 @@
   gap: 1.5rem;
 }
 
-.lab-workspace-wrap .lab-workspace-grid {
+/* Unified single-card configuration container */
+.lab-panel-card.lab-unified-card {
+  padding: 0;
+  gap: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+.lab-unified-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1.65fr) 1px minmax(0, 1fr);
   align-items: stretch;
 }
 
-.lab-workspace-grid > .lab-panel-card,
-.lab-workspace-grid > .lab-side-card {
-  height: 100%;
+.lab-unified-main,
+.lab-unified-side {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: 1.1rem;
+  padding: 1.35rem 1.5rem;
 }
 
-.lab-workspace-grid .lab-panel-header {
-  flex: 0 0 auto;
+.lab-unified-divider {
+  width: 1px;
+  background: rgb(15 23 42 / 8%);
+  align-self: stretch;
 }
 
-.lab-workspace-grid .lab-form-footer {
-  margin-top: auto;
-  padding-top: 0.75rem;
+html[data-color-scheme='dark'] .lab-unified-divider {
+  background: rgb(255 255 255 / 9%);
+}
+
+.lab-side-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+}
+
+.lab-unified-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.75rem;
-  flex: 0 0 auto;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1.5rem;
+  border-top: 0.5px solid rgb(15 23 42 / 8%);
+  background: rgb(15 23 42 / 2%);
+  border-radius: 0 0 1.5rem 1.5rem;
+}
+
+html[data-color-scheme='dark'] .lab-unified-footer {
+  border-top-color: rgb(255 255 255 / 9%);
+  background: rgb(255 255 255 / 2.5%);
 }
 
 /* Flat results section (no double-nested outer card) */
@@ -64,7 +93,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 
 .lab-results-title-row h4 {
@@ -121,17 +150,351 @@ html[data-color-scheme='dark'] .lab-results-section .fire-bar-accent {
   background: var(--app-accent, #0A84FF);
 }
 
+/* Clean Rendimiento card (typography-first, no donut) */
+.lab-throughput-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.lab-throughput-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  gap: 1rem;
+  padding-top: 0.35rem;
+}
+
+.lab-throughput-hero {
+  display: flex;
+  align-items: baseline;
+  gap: 0.42rem;
+  padding: 0.35rem 0;
+}
+
+.lab-throughput-hero strong {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 2.8vw, 2.55rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.lab-throughput-hero span {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.lab-throughput-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 0.5px solid rgb(15 23 42 / 8%);
+  font-size: 0.82rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+html[data-color-scheme='dark'] .lab-throughput-meta {
+  border-top-color: rgb(255 255 255 / 9%);
+}
+
+.lab-throughput-meta strong {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+/* High-contrast vision theme reinforcement for Lab */
+html[data-vision-theme='high-contrast'] .lab-unified-divider {
+  background: rgb(15 23 42 / 34%);
+}
+
+html[data-vision-theme='high-contrast'] .lab-unified-footer {
+  border-top: 1.5px solid rgb(15 23 42 / 32%);
+  background: #f6f8fa;
+}
+
+html[data-vision-theme='high-contrast'] .lab-throughput-meta {
+  border-top: 1px solid rgb(15 23 42 / 28%);
+}
+
+html[data-vision-theme='high-contrast'] .lab-results-section .fire-chart-card,
+html[data-vision-theme='high-contrast'] .lab-results-section .fire-line-card,
+html[data-vision-theme='high-contrast'] .lab-results-section .lab-flat-card {
+  background: #ffffff;
+  border: 1.5px solid rgb(15 23 42 / 48%);
+  box-shadow: 0 4px 16px rgb(15 23 42 / 10%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .lab-unified-divider {
+  background: rgb(255 255 255 / 34%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .lab-unified-footer {
+  border-top: 1.5px solid rgb(255 255 255 / 32%);
+  background: #010409;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .lab-throughput-meta {
+  border-top: 1px solid rgb(255 255 255 / 30%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .lab-results-section .fire-chart-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .lab-results-section .fire-line-card,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .lab-results-section .lab-flat-card {
+  background: #0a0c10;
+  border: 1.5px solid rgb(255 255 255 / 46%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 60%);
+}
+
 @media (max-width: 62rem) {
-  .lab-workspace-wrap .lab-workspace-grid {
+  .lab-unified-body {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .lab-workspace-grid > .lab-panel-card,
-  .lab-workspace-grid > .lab-side-card {
-    height: auto;
+  .lab-unified-divider {
+    width: 100%;
+    height: 1px;
+  }
+
+  .lab-side-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .lab-results-tabs {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 38rem) {
+  .lab-unified-main,
+  .lab-unified-side {
+    padding: 1.15rem 1.2rem;
+  }
+
+  .lab-unified-footer {
+    padding: 0.85rem 1.2rem;
+  }
+
+  .lab-side-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+
+/* ============================================================================
+   Apple HIG compact confirmation alert (Laboratorio)
+   ============================================================================ */
+
+.lab-alert-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(15 23 42 / 36%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: labAlertFadeIn 150ms ease both;
+}
+
+html[data-color-scheme='dark'] .lab-alert-backdrop {
+  background: rgb(0 0 0 / 56%);
+}
+
+.lab-alert-card {
+  width: min(23.75rem, 100%);
+  display: grid;
+  gap: 0.72rem;
+  padding: 1.45rem 1.4rem 1.25rem;
+  border-radius: 1.5rem;
+  border: 0.5px solid rgb(15 23 42 / 12%);
+  background: rgb(255 255 255 / 88%);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    0 24px 56px -14px rgb(15 23 42 / 26%),
+    inset 0 0.5px 0 rgb(255 255 255 / 72%);
+  text-align: center;
+  animation: labAlertPopIn 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+html[data-color-scheme='dark'] .lab-alert-card {
+  border-color: rgb(255 255 255 / 13%);
+  background: rgb(28 31 40 / 86%);
+  box-shadow:
+    0 28px 64px -14px rgb(0 0 0 / 68%),
+    inset 0 0.5px 0 rgb(255 255 255 / 12%);
+}
+
+.lab-alert-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: #0f172a;
+}
+
+html[data-color-scheme='dark'] .lab-alert-title {
+  color: #f8fafc;
+}
+
+.lab-alert-body {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: #475569;
+}
+
+.lab-alert-body strong {
+  font-weight: 620;
+  color: #0f172a;
+}
+
+html[data-color-scheme='dark'] .lab-alert-body {
+  color: #a1a1aa;
+}
+
+html[data-color-scheme='dark'] .lab-alert-body strong {
+  color: #f8fafc;
+}
+
+.lab-alert-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: #334155;
+  cursor: pointer;
+}
+
+.lab-alert-check input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--app-accent, #007aff);
+  cursor: pointer;
+}
+
+html[data-color-scheme='dark'] .lab-alert-check {
+  color: #d4d4d8;
+}
+
+.lab-alert-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.45rem;
+}
+
+.lab-alert-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.55rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 9999px;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: filter 140ms ease, background-color 140ms ease, transform 120ms ease, opacity 140ms ease;
+}
+
+.lab-alert-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.lab-alert-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lab-alert-btn.is-secondary {
+  border: 0.5px solid rgb(15 23 42 / 14%);
+  background: rgb(15 23 42 / 5%);
+  color: #1e293b;
+}
+
+.lab-alert-btn.is-secondary:hover:not(:disabled) {
+  background: rgb(15 23 42 / 9%);
+}
+
+html[data-color-scheme='dark'] .lab-alert-btn.is-secondary {
+  border-color: rgb(255 255 255 / 14%);
+  background: rgb(255 255 255 / 8%);
+  color: #f1f5f9;
+}
+
+html[data-color-scheme='dark'] .lab-alert-btn.is-secondary:hover:not(:disabled) {
+  background: rgb(255 255 255 / 13%);
+}
+
+.lab-alert-btn.is-primary {
+  border: none;
+  background: var(--app-accent, #007aff);
+  color: #ffffff;
+}
+
+.lab-alert-btn.is-primary:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+
+html[data-color-scheme='dark'] .lab-alert-btn.is-primary {
+  background: var(--app-accent, #0a84ff);
+}
+
+html[data-color-scheme='dark'] .lab-alert-btn.is-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.lab-alert-btn.is-primary.is-chaos {
+  background: var(--status-critical, #ff3b30);
+  color: #ffffff;
+}
+
+html[data-color-scheme='dark'] .lab-alert-btn.is-primary.is-chaos {
+  background: var(--status-critical, #ff453a);
+  color: #ffffff;
+}
+
+html[data-vision-theme='high-contrast'] .lab-alert-card {
+  border: 1.5px solid rgb(15 23 42 / 55%);
+  background: #ffffff;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .lab-alert-card {
+  border: 1.5px solid rgb(255 255 255 / 45%);
+  background: #0d1117;
+}
+
+@keyframes labAlertFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes labAlertPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }

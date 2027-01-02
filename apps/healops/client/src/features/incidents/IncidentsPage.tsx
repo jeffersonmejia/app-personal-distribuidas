@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
-import { getIncidents, request } from '../../shared/api/client'
-import type { IncidentStatus, IncidentSummary } from '../../shared/api/contracts'
+import { getIncident, getIncidents, request } from '../../shared/api/client'
+import type {
+  IncidentDetail,
+  IncidentStatus,
+  IncidentSummary,
+  IncidentTimelineEntry,
+} from '../../shared/api/contracts'
 import { useResource } from '../../shared/api/useResource'
 import { FilterPopover } from '../../shared/ui/FilterPopover'
 import { IosSelect, type IosSelectOption } from '../../shared/ui/IosSelect'
@@ -17,6 +21,8 @@ import './incidents.css'
 
 type DetectionOrigin = 'RULES' | 'MODEL' | 'MANUAL'
 type StatusFilter = 'ALL' | 'PENDING' | 'RESOLVED'
+type SortColumn = 'category' | 'service' | 'origin' | 'status' | 'time'
+type SortDirection = 'asc' | 'desc'
 
 function formatResolutionDuration(createdAt: string | undefined, updatedAt: string | undefined, isPending: boolean): string {
   if (isPending || !createdAt || !updatedAt) return '—'
@@ -190,9 +196,16 @@ function decisionStatusLabel(status: string): string {
 
 function decisionStatusTone(status: string): 'green' | 'amber' | 'red' | 'gray' {
   if (status === 'auto_executed' || status === 'approved_executed') return 'green'
-  if (status === 'pending_approval') return 'red'
+  if (status === 'pending_approval') return 'amber'
   if (status === 'rejected') return 'gray'
   return 'amber'
+}
+
+function decisionStatusIcon(status: string): SfIconName {
+  if (status === 'auto_executed' || status === 'approved_executed') return 'checkmarkCircle'
+  if (status === 'pending_approval') return 'clock'
+  if (status === 'rejected') return 'ellipsis'
+  return 'clock'
 }
 
 function inferIncidentOrigin(
@@ -257,6 +270,65 @@ function statusLabel(status: IncidentStatus): string {
     case 'RESUELTO': return 'Resuelto'
     case 'FALLIDO': return 'Fallido'
   }
+}
+
+function statusIcon(status: IncidentStatus): SfIconName {
+  switch (status) {
+    case 'DETECTADO':
+    case 'FALLIDO':
+      return 'exclamation'
+    case 'PENDIENTE_APROBACION':
+      return 'clock'
+    case 'EN_DIAGNOSTICO':
+      return 'waveform'
+    case 'EN_RECUPERACION':
+      return 'refresh'
+    case 'RESUELTO':
+      return 'checkmarkCircle'
+  }
+}
+
+function SortIndicator({ active, direction }: { active: boolean; direction: SortDirection }) {
+  if (!active) {
+    return (
+      <svg
+        className="incidents-sort-icon"
+        width="10"
+        height="12"
+        viewBox="0 0 10 12"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M2.5 4.4 5 1.9l2.5 2.5" />
+        <path d="M2.5 7.6 5 10.1l2.5-2.5" />
+      </svg>
+    )
+  }
+
+  return (
+    <svg
+      className="incidents-sort-icon is-active"
+      width="10"
+      height="12"
+      viewBox="0 0 10 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {direction === 'asc' ? (
+        <path d="M2.25 7.5 5 4.5l2.75 3" />
+      ) : (
+        <path d="M2.25 4.5 5 7.5l2.75-3" />
+      )}
+    </svg>
+  )
 }
 
 function isHistoricalPending(status: IncidentStatus): boolean {
@@ -479,6 +551,7 @@ type UnifiedIncidentRow =
       diagnosis: string
       statusText: string
       statusTone: 'green' | 'amber' | 'red' | 'gray'
+      statusIcon: SfIconName
       isPending: boolean
       isResolved: boolean
       timestampIso: string
@@ -500,6 +573,7 @@ type UnifiedIncidentRow =
       diagnosis: string
       statusText: string
       statusTone: 'green' | 'amber' | 'red' | 'gray'
+      statusIcon: SfIconName
       isPending: boolean
       isResolved: boolean
       timestampIso: string
@@ -508,6 +582,120 @@ type UnifiedIncidentRow =
       endedAt: string
       incident: IncidentSummary
     }
+
+function formatDrawerTimestamp(iso: string | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('es-EC', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+function normalizeTextForCompare(value: string | null | undefined): string {
+  if (!value) return ''
+  return value
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.+$/, '')
+    .toLowerCase()
+}
+
+function sanitizeDrawerCopy(value: string): string {
+  return value
+    .replace(/\s*\(([^)]*)\)/g, (_, inner: string) => {
+      const cleaned = inner.trim()
+      return cleaned ? `, ${cleaned}` : ''
+    })
+    .replace(/[()]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function formatObservedLegacyForDrawer(summary: string): string {
+  const match = summary.match(
+    /Observed state=(\w+),\s*RPS=([^,]+),\s*HTTP p95 ms=([^,]+),\s*HTTP 5xx ratio=(.+)/i,
+  )
+  if (!match) return sanitizeDrawerCopy(summary)
+  const [, rawState, rawRps, rawP95, raw5xx] = match
+  const rps = Number(rawRps)
+  const p95 = Number(rawP95)
+  const err = Number(raw5xx)
+  const rpsTxt = Number.isFinite(rps) ? `${rps.toFixed(2)} req/s` : 'N/D'
+  const p95Txt = Number.isFinite(p95) ? `${p95.toFixed(1)} ms` : 'N/D'
+  const errTxt = Number.isFinite(err) ? `${(err * 100).toFixed(2)}%` : 'N/D'
+  let cause = 'degradación operativa'
+  if (rawState.toLowerCase() === 'down') cause = 'servicio sin respuesta'
+  else if (Number.isFinite(err) && err >= 0.01) cause = `pico de errores HTTP 5xx con ${errTxt}`
+  else if (Number.isFinite(p95) && p95 >= 500) cause = `latencia p95 elevada de ${p95Txt} sobre umbral de 500 ms`
+  return `Detección automática: ${cause}. Tráfico ${rpsTxt}, latencia p95 ${p95Txt}, errores 5xx ${errTxt}.`
+}
+
+function formatTimelineEntryForDrawer(summary: string): string {
+  if (summary.startsWith('Observed state=')) {
+    return formatObservedLegacyForDrawer(summary)
+  }
+  if (summary.includes('Diagnóstico desconocido')) {
+    return 'Evaluación automática de topología sin fallo en cascada desde dependencias upstream; anomalía aislada en el servicio.'
+  }
+  if (summary.includes('Servicio observado UP; incidente marcado RESUELTO')) {
+    return 'Recuperación automática verificada por telemetría: servicio saludable e incidente resuelto.'
+  }
+  return sanitizeDrawerCopy(summary)
+}
+
+interface DrawerTimelineRow {
+  key: string
+  label: string
+  detail: string | null
+  detailSegments?: Array<string | { key: string; bold: string }>
+  timestampIso: string
+  tone: 'green' | 'amber' | 'red' | 'accent' | 'gray'
+  count: number
+}
+
+function buildHistoricalDrawerTimeline(entries: IncidentTimelineEntry[]): DrawerTimelineRow[] {
+  const compacted: Array<{
+    kind: IncidentTimelineEntry['kind']
+    at: string
+    summary: string
+    count: number
+  }> = []
+  for (const entry of entries) {
+    const formatted = formatTimelineEntryForDrawer(entry.summary)
+    const prev = compacted[compacted.length - 1]
+    if (prev && prev.kind === entry.kind && prev.summary === formatted) {
+      prev.count += 1
+      prev.at = entry.at
+    } else {
+      compacted.push({ kind: entry.kind, at: entry.at, summary: formatted, count: 1 })
+    }
+  }
+  return compacted.map((item, index) => {
+    let label = 'Observación'
+    let tone: DrawerTimelineRow['tone'] = 'accent'
+    if (item.kind === 'STATE_CHANGE') {
+      label = 'Cambio de estado'
+      tone = item.summary.toLowerCase().includes('resuelto') ? 'green' : 'amber'
+    } else if (item.kind === 'DIAGNOSIS') {
+      label = 'Diagnóstico'
+      tone = 'red'
+    }
+    return {
+      key: `hist-tl-${item.at}-${index}`,
+      label,
+      detail: item.summary,
+      timestampIso: item.at,
+      tone,
+      count: item.count,
+    }
+  })
+}
 
 const INCIDENTS_SEEN_KEY = 'healops.incidents.lastSeenAtMs'
 
@@ -524,27 +712,50 @@ export function IncidentsPage() {
   const [initialSkeleton, setInitialSkeleton] = useState(true)
   const [onnxState, setOnnxState] = useState<LiveModelInferenceResponse | null>(null)
   const [decidingId, setDecidingId] = useState<string | null>(null)
-  const [executingStep, setExecutingStep] = useState<number>(0)
-  const [completedMessage, setCompletedMessage] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL')
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | IncidentCategoryKey>('ALL')
   const [originFilter, setOriginFilter] = useState<'ALL' | DetectionOrigin>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
+  const [sortColumn, setSortColumn] = useState<SortColumn>('time')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
   const [nowTickMs, setNowTickMs] = useState(() => Date.now())
-  const [detailGroup, setDetailGroup] = useState<GroupedIncidentDecision | null>(null)
+  const [drawerRowKey, setDrawerRowKey] = useState<string | null>(null)
+  const [drawerFallbackRow, setDrawerFallbackRow] = useState<UnifiedIncidentRow | null>(null)
+  const [drawerDetail, setDrawerDetail] = useState<IncidentDetail | null>(null)
+  const [drawerDetailLoading, setDrawerDetailLoading] = useState(false)
+  const [drawerDetailError, setDrawerDetailError] = useState(false)
   const [approveGroup, setApproveGroup] = useState<GroupedIncidentDecision | null>(null)
 
+  const closeDrawer = useCallback(() => {
+    setDrawerRowKey(null)
+    setDrawerFallbackRow(null)
+    setDrawerDetail(null)
+    setDrawerDetailLoading(false)
+    setDrawerDetailError(false)
+  }, [])
+
+  const openRowDrawer = useCallback((row: UnifiedIncidentRow) => {
+    setDrawerRowKey(row.rowKey)
+    setDrawerFallbackRow(row)
+    setDrawerDetail(null)
+    setDrawerDetailError(false)
+    setDrawerDetailLoading(row.kind === 'historical')
+  }, [])
+
   useEffect(() => {
-    if (!detailGroup && !approveGroup) return
+    if (!drawerRowKey && !approveGroup) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !decidingId) {
-        setDetailGroup(null)
-        setApproveGroup(null)
+        if (approveGroup) {
+          setApproveGroup(null)
+        } else {
+          closeDrawer()
+        }
       }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [detailGroup, approveGroup, decidingId])
+  }, [drawerRowKey, approveGroup, decidingId, closeDrawer])
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTickMs(Date.now()), 30000)
@@ -583,41 +794,26 @@ export function IncidentsPage() {
   const handleOnnxDecision = async (decisionId: string, action: 'approve' | 'reject') => {
     if (!session || !isAdmin || decidingId) return
     setDecidingId(decisionId)
-    setCompletedMessage(null)
-    setExecutingStep(action === 'approve' ? 1 : 0)
     try {
-      if (action === 'approve') {
-        await new Promise((resolve) => window.setTimeout(resolve, 520))
-        setExecutingStep(2)
-      }
-      const updated = await request<OnnxDecisionItem>(`/api/v1/training/model/decisions/${decisionId}/${action}`, {
+      await request<OnnxDecisionItem>(`/api/v1/training/model/decisions/${decisionId}/${action}`, {
         method: 'POST',
         token: session.accessToken,
         csrf: csrfToken,
         body: { actorName: approverName },
       })
-      if (action === 'approve') {
-        setExecutingStep(3)
-        await new Promise((resolve) => window.setTimeout(resolve, 650))
-        setExecutingStep(4)
-        setCompletedMessage(updated.summary)
-        await new Promise((resolve) => window.setTimeout(resolve, 2200))
-      }
       window.dispatchEvent(
         new CustomEvent('healops:island', {
           detail: {
             id: `onnx-dec-${Date.now()}`,
             tone: action === 'approve' ? 'green' : 'amber',
             icon: action === 'approve' ? 'checkmarkCircle' : 'exclamation',
-            title: action === 'approve' ? 'Acción crítica aprobada' : 'Acción crítica rechazada',
-            detail: action === 'approve' ? 'Recuperación iniciada con confirmación humana' : 'Sin cambios en el servicio',
+            title: action === 'approve' ? 'Remediación aprobada' : 'Remediación rechazada',
+            detail: action === 'approve' ? 'Registrado en auditoría' : 'Sin cambios en el servicio',
           },
         }),
       )
       await loadOnnxInference()
     } finally {
-      setExecutingStep(0)
-      setCompletedMessage(null)
       setDecidingId(null)
     }
   }
@@ -666,6 +862,7 @@ export function IncidentsPage() {
         diagnosis: formatOnnxLabel(grp.diagnosisLabel),
         statusText: decisionStatusLabel(grp.status),
         statusTone: decisionStatusTone(grp.status),
+        statusIcon: decisionStatusIcon(grp.status),
         isPending,
         isResolved,
         timestampIso,
@@ -697,6 +894,7 @@ export function IncidentsPage() {
         diagnosis: item.title,
         statusText: statusLabel(item.status),
         statusTone: statusTone(item.status),
+        statusIcon: statusIcon(item.status),
         isPending,
         isResolved: item.status === 'RESUELTO',
         timestampIso,
@@ -709,6 +907,43 @@ export function IncidentsPage() {
 
     return [...decisionRows, ...historicalRows].sort((a, b) => b.timestampMs - a.timestampMs)
   }, [onnxState, resource.data])
+
+  const activeDrawerRow = useMemo(() => {
+    if (!drawerRowKey) return null
+    return unifiedRows.find((row) => row.rowKey === drawerRowKey) ?? drawerFallbackRow
+  }, [drawerRowKey, unifiedRows, drawerFallbackRow])
+
+  const drawerHistoricalIncidentId =
+    activeDrawerRow?.kind === 'historical' ? activeDrawerRow.incident.id : null
+
+  useEffect(() => {
+    if (!drawerHistoricalIncidentId || !session) {
+      setDrawerDetail(null)
+      setDrawerDetailLoading(false)
+      setDrawerDetailError(false)
+      return
+    }
+    let cancelled = false
+    setDrawerDetailLoading(true)
+    setDrawerDetailError(false)
+    getIncident(session.accessToken, drawerHistoricalIncidentId)
+      .then((detail) => {
+        if (!cancelled) {
+          setDrawerDetail(detail)
+          setDrawerDetailLoading(false)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDrawerDetail(null)
+          setDrawerDetailError(true)
+          setDrawerDetailLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [drawerHistoricalIncidentId, session])
 
   const statusCounts = useMemo(() => {
     let pending = 0
@@ -784,14 +1019,55 @@ export function IncidentsPage() {
     })
   }, [statusFilteredRows, categoryFilter, originFilter, searchQuery])
 
+  const sortedRows = useMemo(() => {
+    const factor = sortDirection === 'asc' ? 1 : -1
+    return [...filteredRows].sort((a, b) => {
+      let cmp = 0
+      switch (sortColumn) {
+        case 'category':
+          cmp = a.category.label.localeCompare(b.category.label, 'es', { sensitivity: 'base' })
+          break
+        case 'service':
+          cmp = a.serviceName.localeCompare(b.serviceName, 'es', { sensitivity: 'base' })
+          break
+        case 'origin':
+          cmp = originMeta(a.origin).label.localeCompare(originMeta(b.origin).label, 'es', { sensitivity: 'base' })
+          break
+        case 'status':
+          cmp = a.statusText.localeCompare(b.statusText, 'es', { sensitivity: 'base' })
+          break
+        case 'time':
+          cmp = a.timestampMs - b.timestampMs
+          break
+      }
+      if (cmp !== 0) return cmp * factor
+      return b.timestampMs - a.timestampMs
+    })
+  }, [filteredRows, sortColumn, sortDirection])
+
   const activePopoverFilterCount =
     (categoryFilter !== 'ALL' ? 1 : 0) + (originFilter !== 'ALL' ? 1 : 0)
 
   const hasAnyActiveFilter =
     Boolean(searchQuery.trim()) || statusFilter !== 'ALL' || activePopoverFilterCount > 0
 
-  const pagination = usePagination(filteredRows.length)
-  const pagedRows = pagination.slice(filteredRows)
+  const pagination = usePagination(sortedRows.length)
+  const pagedRows = pagination.slice(sortedRows)
+
+  const handleSort = (column: SortColumn) => {
+    if (sortColumn === column) {
+      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortColumn(column)
+      setSortDirection(column === 'time' ? 'desc' : 'asc')
+    }
+    pagination.resetPage()
+  }
+
+  const getAriaSort = (column: SortColumn): 'ascending' | 'descending' | 'none' => {
+    if (sortColumn !== column) return 'none'
+    return sortDirection === 'asc' ? 'ascending' : 'descending'
+  }
 
   const resetPopoverFilters = () => {
     setCategoryFilter('ALL')
@@ -972,12 +1248,57 @@ export function IncidentsPage() {
                             <thead>
                               <tr>
                                 <th>ID</th>
-                                <th>Tipo</th>
-                                <th>Servicio</th>
-                                <th>Origen</th>
+                                <th aria-sort={getAriaSort('category')}>
+                                  <button
+                                    type="button"
+                                    className={`incidents-sort-btn${sortColumn === 'category' ? ' is-active' : ''}`}
+                                    onClick={() => handleSort('category')}
+                                  >
+                                    <span>Tipo</span>
+                                    <SortIndicator active={sortColumn === 'category'} direction={sortDirection} />
+                                  </button>
+                                </th>
+                                <th aria-sort={getAriaSort('service')}>
+                                  <button
+                                    type="button"
+                                    className={`incidents-sort-btn${sortColumn === 'service' ? ' is-active' : ''}`}
+                                    onClick={() => handleSort('service')}
+                                  >
+                                    <span>Servicio</span>
+                                    <SortIndicator active={sortColumn === 'service'} direction={sortDirection} />
+                                  </button>
+                                </th>
+                                <th aria-sort={getAriaSort('origin')}>
+                                  <button
+                                    type="button"
+                                    className={`incidents-sort-btn${sortColumn === 'origin' ? ' is-active' : ''}`}
+                                    onClick={() => handleSort('origin')}
+                                  >
+                                    <span>Origen</span>
+                                    <SortIndicator active={sortColumn === 'origin'} direction={sortDirection} />
+                                  </button>
+                                </th>
                                 <th>Diagnóstico</th>
-                                <th>Estado</th>
-                                <th>Tiempo</th>
+                                <th aria-sort={getAriaSort('status')}>
+                                  <button
+                                    type="button"
+                                    className={`incidents-sort-btn${sortColumn === 'status' ? ' is-active' : ''}`}
+                                    onClick={() => handleSort('status')}
+                                  >
+                                    <span>Estado</span>
+                                    <SortIndicator active={sortColumn === 'status'} direction={sortDirection} />
+                                  </button>
+                                </th>
+                                <th aria-sort={getAriaSort('time')}>
+                                  <button
+                                    type="button"
+                                    className={`incidents-sort-btn${sortColumn === 'time' ? ' is-active' : ''}`}
+                                    onClick={() => handleSort('time')}
+                                  >
+                                    <span>Tiempo</span>
+                                    <SortIndicator active={sortColumn === 'time'} direction={sortDirection} />
+                                  </button>
+                                </th>
                                 <th>Resolución</th>
                                 <th className="is-actions-col">Acciones</th>
                               </tr>
@@ -1012,7 +1333,7 @@ export function IncidentsPage() {
                                     <td>
                                       <div className="incidents-status-stack">
                                         <span className={`incidents-status-pill tone-${row.statusTone}`}>
-                                          <span className="incidents-status-dot" aria-hidden="true" />
+                                          <SfIcon name={row.statusIcon} size={13} className="incidents-status-icon" />
                                           <span>{row.statusText}</span>
                                         </span>
                                         {row.kind === 'decision' && row.actionsCount > 1 && (
@@ -1035,46 +1356,44 @@ export function IncidentsPage() {
                                       <div className="incidents-actions-cell">
                                         {row.kind === 'decision' ? (() => {
                                           const grp = row.group
-                                          const targetAction = grp.pendingAction ?? grp.latestAction
-                                          const isPending = Boolean(grp.pendingAction)
-                                          const isApproved = grp.status === 'approved_executed' || grp.status === 'auto_executed'
-                                          const isLocked = !isPending || !isAdmin || decidingId === targetAction.id
+                                          const pendingAction = grp.pendingAction
+                                          const isDeciding = Boolean(pendingAction && decidingId === pendingAction.id)
                                           return (
                                             <>
-                                              <button
-                                                type="button"
-                                                role="switch"
-                                                aria-checked={isApproved}
-                                                aria-label={isPending ? `Aprobar acción en ${grp.serviceName}` : `Acción ${decisionStatusLabel(grp.status)}`}
-                                                title={isPending ? 'Aprobar y ejecutar' : 'Irreversible'}
-                                                disabled={isLocked}
-                                                className={`ios-approve-switch${isApproved ? ' is-on' : ''}${!isPending ? ' is-locked' : ''}`}
-                                                onClick={() => setApproveGroup(grp)}
-                                              >
-                                                <span className="ios-approve-thumb" aria-hidden="true">
-                                                  {!isPending && <SfIcon name="lock" size={10} />}
-                                                </span>
-                                              </button>
+                                              {pendingAction && (
+                                                <button
+                                                  type="button"
+                                                  className="incidents-approve-btn"
+                                                  aria-label={`Aprobar acción en ${grp.serviceName}`}
+                                                  aria-busy={isDeciding || undefined}
+                                                  title={isAdmin ? 'Aprobar y ejecutar' : 'Solo administradores pueden aprobar'}
+                                                  disabled={!isAdmin || isDeciding}
+                                                  onClick={() => setApproveGroup(grp)}
+                                                >
+                                                  {isDeciding ? 'Aprobando…' : 'Aprobar'}
+                                                </button>
+                                              )}
                                               <button
                                                 type="button"
                                                 className="incident-eye-btn"
                                                 aria-label={`Ver detalle del incidente ${grp.hashId}`}
                                                 title="Ver detalle"
-                                                onClick={() => setDetailGroup(grp)}
+                                                onClick={() => openRowDrawer(row)}
                                               >
                                                 <SfIcon name="eye" size={14} />
                                               </button>
                                             </>
                                           )
                                         })() : (
-                                          <Link
-                                            to={`/incidents/${row.incident.id}`}
+                                          <button
+                                            type="button"
                                             className="incident-eye-btn"
                                             aria-label={`Ver detalle del incidente ${row.hashId}`}
                                             title="Ver detalle"
+                                            onClick={() => openRowDrawer(row)}
                                           >
                                             <SfIcon name="eye" size={14} />
-                                          </Link>
+                                          </button>
                                         )}
                                       </div>
                                     </td>
@@ -1098,97 +1417,60 @@ export function IncidentsPage() {
               {approveGroup && approveGroup.pendingAction && (() => {
                 const item = approveGroup.pendingAction
                 const plan = actionPlanDetails(item)
-                const isExecuting = decidingId === item.id && executingStep > 0
+                const isBusy = decidingId === item.id
+                const actionSummary = (item.proposedAction || plan.title).trim()
                 return (
                   <div
-                    className="incident-modal-backdrop"
+                    className="incident-approve-backdrop"
                     role="presentation"
                     onClick={() => { if (!decidingId) setApproveGroup(null) }}
                   >
                     <div
-                      className="incident-modal-card"
+                      className="incident-approve-card"
                       role="dialog"
                       aria-modal="true"
-                      aria-label={`Confirmar aprobación ${approveGroup.hashId}`}
+                      aria-labelledby="incident-approve-title"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="incident-modal-head">
-                        <div className="incident-modal-title-row">
-                          <code className="incident-hash-pill">{approveGroup.hashId}</code>
-                          <h3>{item.serviceName}</h3>
-                          <span className="pill-badge">
-                            <SfIcon name={approveGroup.category.icon} size={11} />
-                            <span>{approveGroup.category.label}</span>
-                          </span>
-                          <span className="pill-badge">{Math.round(item.confidence * 100)}%</span>
-                        </div>
-                        <button
-                          type="button"
-                          className="topo-edge-popover-close"
-                          aria-label="Cerrar"
-                          disabled={Boolean(decidingId)}
-                          onClick={() => setApproveGroup(null)}
-                        >
-                          ×
-                        </button>
+                      <div className="incident-approve-meta">
+                        <span>{item.serviceName}</span>
+                        <span className="incident-approve-sep" aria-hidden="true">/</span>
+                        <span>{approveGroup.category.label}</span>
+                        <span className="incident-approve-sep" aria-hidden="true">/</span>
+                        <span>{Math.round(item.confidence * 100)}%</span>
                       </div>
 
-                      <p className="incident-ios-lead">{plan.title}</p>
-                      <p className="incident-ios-note">{item.justification || plan.impact}</p>
+                      <h3 id="incident-approve-title" className="incident-approve-title">
+                        ¿Aprobar remediación en {item.serviceName}?
+                      </h3>
 
-                      <ol className="setup-phase-list">
-                        {plan.steps.map((stepText, idx) => {
-                          const stepNum = idx + 1
-                          const tone = isExecuting
-                            ? executingStep > stepNum
-                              ? 'green'
-                              : executingStep === stepNum
-                                ? 'amber'
-                                : 'gray'
-                            : 'gray'
-                          return (
-                            <li key={idx} className="setup-phase-row incident-ios-step-row">
-                              <span className={`traffic-dot tone-${tone}`} aria-hidden="true" />
-                              <span className="setup-phase-name">{stepText}</span>
-                              <span className="setup-phase-step">{stepNum}/{plan.steps.length}</span>
-                            </li>
-                          )
-                        })}
-                      </ol>
+                      <p className="incident-approve-body">
+                        Se aplicará: <strong>{actionSummary}</strong> y quedará registrado en auditoría.
+                      </p>
 
                       {isAdmin && (
-                        <div className="incident-ios-actions">
+                        <div className="incident-approve-actions">
                           <button
                             type="button"
-                            className="button button-primary setup-primary-btn"
-                            disabled={decidingId === item.id}
-                            onClick={async () => {
-                              await handleOnnxDecision(item.id, 'approve')
-                              setApproveGroup(null)
-                            }}
-                          >
-                            <SfIcon name="checkmark" size={15} />
-                            <span>
-                              {isExecuting
-                                ? executingStep > plan.steps.length
-                                  ? 'Completado'
-                                  : `Ejecutando paso ${executingStep} de ${plan.steps.length}…`
-                                : 'Aprobar y ejecutar'}
-                            </span>
-                          </button>
-                          {isExecuting && completedMessage && (
-                            <small className="setup-decision-summary">{completedMessage}</small>
-                          )}
-                          <button
-                            type="button"
-                            className="setup-text-btn"
-                            disabled={decidingId === item.id}
+                            className="incident-approve-btn is-reject"
+                            disabled={isBusy}
                             onClick={async () => {
                               await handleOnnxDecision(item.id, 'reject')
                               setApproveGroup(null)
                             }}
                           >
                             Rechazar
+                          </button>
+                          <button
+                            type="button"
+                            className="incident-approve-btn is-confirm"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              await handleOnnxDecision(item.id, 'approve')
+                              setApproveGroup(null)
+                            }}
+                          >
+                            {isBusy ? 'Aprobando…' : 'Aprobar'}
                           </button>
                         </div>
                       )}
@@ -1197,78 +1479,352 @@ export function IncidentsPage() {
                 )
               })()}
 
-              {detailGroup && (
-                <div
-                  className="incident-modal-backdrop"
-                  role="presentation"
-                  onClick={() => setDetailGroup(null)}
-                >
+              {activeDrawerRow && (() => {
+                const originInfo = originMeta(activeDrawerRow.origin)
+                const pendingAction =
+                  activeDrawerRow.kind === 'decision' ? activeDrawerRow.group.pendingAction : null
+                const isPendingBusy = Boolean(pendingAction && decidingId === pendingAction.id)
+
+                const resolvedServices = (() => {
+                  if (activeDrawerRow.kind === 'historical' && drawerDetail?.affectedServices?.length) {
+                    const names: string[] = []
+                    const seen = new Set<string>()
+                    for (const svcId of drawerDetail.affectedServices) {
+                      const label = formatServiceShort(svcId)
+                      const key = label.toLowerCase()
+                      if (!seen.has(key)) {
+                        seen.add(key)
+                        names.push(label)
+                      }
+                    }
+                    if (names.length > 0) return names
+                  }
+                  return [activeDrawerRow.serviceName]
+                })()
+
+                const rawTimeline: DrawerTimelineRow[] = (() => {
+                  if (activeDrawerRow.kind === 'decision') {
+                    return activeDrawerRow.group.actions.map((act) => {
+                      const tone = decisionStatusTone(act.status)
+                      return {
+                        key: `dec-tl-${act.id}`,
+                        label: decisionStatusLabel(act.status),
+                        detail: sanitizeDrawerCopy(act.summary),
+                        detailSegments: renderDecisionDetail(act, approverName),
+                        timestampIso: act.updatedAt || act.createdAt,
+                        tone,
+                        count: 1,
+                      }
+                    })
+                  }
+                  if (drawerDetail && drawerDetail.timeline.length > 0) {
+                    return buildHistoricalDrawerTimeline(drawerDetail.timeline)
+                  }
+                  const fallbackEntries: DrawerTimelineRow[] = [
+                    {
+                      key: `hist-fb-start-${activeDrawerRow.rawId}`,
+                      label: 'Detección inicial',
+                      detail: sanitizeDrawerCopy(activeDrawerRow.diagnosis),
+                      timestampIso: activeDrawerRow.startedAt,
+                      tone: activeDrawerRow.statusTone === 'green' ? 'accent' : activeDrawerRow.statusTone,
+                      count: 1,
+                    },
+                  ]
+                  if (
+                    activeDrawerRow.endedAt
+                    && activeDrawerRow.endedAt !== activeDrawerRow.startedAt
+                  ) {
+                    fallbackEntries.push({
+                      key: `hist-fb-end-${activeDrawerRow.rawId}`,
+                      label: activeDrawerRow.isResolved ? 'Incidente resuelto' : 'Última actualización',
+                      detail: activeDrawerRow.isResolved
+                        ? 'Servicio verificado y marcado como resuelto.'
+                        : `Estado actual: ${activeDrawerRow.statusText}.`,
+                      timestampIso: activeDrawerRow.endedAt,
+                      tone: activeDrawerRow.statusTone,
+                      count: 1,
+                    })
+                  }
+                  return fallbackEntries
+                })()
+
+                const rawDiagnosisText = (() => {
+                  if (activeDrawerRow.kind === 'decision') {
+                    const latest = activeDrawerRow.group.latestAction
+                    const justification = latest.justification?.trim()
+                    if (justification) return sanitizeDrawerCopy(justification)
+                    const proposed = latest.proposedAction?.trim()
+                    if (proposed) return sanitizeDrawerCopy(proposed)
+                    return sanitizeDrawerCopy(actionPlanDetails(latest).title)
+                  }
+                  if (drawerDetail?.probableCause?.trim()) {
+                    return sanitizeDrawerCopy(drawerDetail.probableCause)
+                  }
+                  if (activeDrawerRow.incident.severity === 'CRITICAL') {
+                    return 'Interrupción o degradación crítica registrada por el monitor de telemetría.'
+                  }
+                  return 'Anomalía operativa registrada por las reglas de observabilidad.'
+                })()
+
+                const firstTimelineText = rawTimeline[0]?.detail ?? ''
+                const diagnosisMatchesFirstTimeline =
+                  Boolean(rawDiagnosisText)
+                  && normalizeTextForCompare(rawDiagnosisText) === normalizeTextForCompare(firstTimelineText)
+
+                const timelineItems: DrawerTimelineRow[] = rawTimeline.map((entry, idx) => {
+                  if (idx === 0 && diagnosisMatchesFirstTimeline) {
+                    return { ...entry, detail: null, detailSegments: undefined }
+                  }
+                  return entry
+                })
+
+                const confidencePercent = (() => {
+                  if (activeDrawerRow.kind === 'decision') {
+                    const c = activeDrawerRow.group.latestAction.confidence
+                    return Number.isFinite(c) && c > 0 ? Math.round(c * 100) : null
+                  }
+                  if (drawerDetail && drawerDetail.confidence !== null && Number.isFinite(drawerDetail.confidence)) {
+                    return Math.round(drawerDetail.confidence * 100)
+                  }
+                  return null
+                })()
+
+                const resolutionDuration = formatResolutionDuration(
+                  activeDrawerRow.startedAt,
+                  activeDrawerRow.endedAt,
+                  activeDrawerRow.isPending,
+                )
+
+                return (
                   <div
-                    className="incident-modal-card"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={`Detalle del incidente ${detailGroup.hashId}`}
-                    onClick={(e) => e.stopPropagation()}
+                    className="incident-drawer-backdrop"
+                    role="presentation"
+                    onClick={() => {
+                      if (!decidingId) closeDrawer()
+                    }}
                   >
-                    <div className="incident-modal-head">
-                      <div className="incident-modal-title-row">
-                        <code className="incident-hash-pill">{detailGroup.hashId}</code>
-                        <h3>{detailGroup.serviceName}</h3>
-                        <span className="status-traffic-pill setup-decision-pill">
-                          <span className={`traffic-dot tone-${decisionStatusTone(detailGroup.status)}`} aria-hidden="true" />
-                          <span>{decisionStatusLabel(detailGroup.status)}</span>
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="topo-edge-popover-close"
-                        aria-label="Cerrar"
-                        onClick={() => setDetailGroup(null)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <div className="incident-modal-meta">
-                      <span>{detailGroup.category.label}</span>
-                      <span>{formatOnnxLabel(detailGroup.diagnosisLabel)}</span>
-                      <span>Resolución {formatResolutionDuration(detailGroup.startedAt, detailGroup.endedAt, Boolean(detailGroup.pendingAction))}</span>
-                      <span>{detailGroup.actions.length} {detailGroup.actions.length === 1 ? 'acción' : 'acciones'}</span>
-                    </div>
-                    <ul className="incident-modal-timeline">
-                      {detailGroup.actions.map((act) => (
-                        <li key={act.id} className="incident-modal-step">
-                          <span
-                            className={`incident-timeline-node tone-${decisionStatusTone(act.status)}`}
-                            aria-hidden="true"
-                          />
-                          <div className="incident-modal-step-card">
-                            <div className="incident-modal-step-top">
-                              <span className="status-traffic-pill setup-decision-pill">
-                                <span className={`traffic-dot tone-${decisionStatusTone(act.status)}`} aria-hidden="true" />
-                                <span>{decisionStatusLabel(act.status)}</span>
-                              </span>
-                              <span className="pill-badge">
-                                <SfIcon name={act.source === 'RULES' ? 'sliders' : 'cpu'} size={11} />
-                                <span>{act.source === 'RULES' ? 'Por reglas' : 'Por modelo'}</span>
-                              </span>
-                              <time title={act.updatedAt || act.createdAt ? new Date(act.updatedAt || act.createdAt).toLocaleString('es-EC') : undefined}>
-                                {formatRelativeTime(act.updatedAt || act.createdAt, nowTickMs)}
+                    <aside
+                      className="incident-drawer-panel"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="incident-drawer-title"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {/* Section 1 — Compact Header */}
+                      <header className="incident-drawer-header">
+                        <div className="incident-drawer-header-top">
+                          <span className={`incidents-status-pill tone-${activeDrawerRow.statusTone}`}>
+                            <SfIcon
+                              name={activeDrawerRow.statusIcon}
+                              size={13}
+                              className="incidents-status-icon"
+                            />
+                            <span>{activeDrawerRow.statusText}</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="incident-drawer-close"
+                            aria-label="Cerrar detalle"
+                            onClick={() => {
+                              if (!decidingId) closeDrawer()
+                            }}
+                          >
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 12 12"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M2.5 2.5 9.5 9.5" />
+                              <path d="M9.5 2.5 2.5 9.5" />
+                            </svg>
+                          </button>
+                        </div>
+
+                        <h3 id="incident-drawer-title" className="incident-drawer-title">
+                          {sanitizeDrawerCopy(activeDrawerRow.diagnosis)}
+                        </h3>
+
+                        <div className="incident-drawer-meta">
+                          <span className="incident-drawer-meta-item">
+                            <SfIcon name={originInfo.icon} size={12} />
+                            <span>{originInfo.label}</span>
+                          </span>
+                          <code className="incident-drawer-id" title={activeDrawerRow.rawId}>
+                            {activeDrawerRow.hashId}
+                          </code>
+                          <span className="incident-drawer-meta-item is-time">
+                            <span>Detectado</span>
+                            <time dateTime={activeDrawerRow.startedAt}>
+                              {formatDrawerTimestamp(activeDrawerRow.startedAt)}
+                            </time>
+                          </span>
+                          {activeDrawerRow.isResolved && (
+                            <span className="incident-drawer-meta-item is-time">
+                              <span>Resuelto</span>
+                              <time dateTime={activeDrawerRow.endedAt}>
+                                {formatDrawerTimestamp(activeDrawerRow.endedAt)}
                               </time>
+                            </span>
+                          )}
+                        </div>
+                      </header>
+
+                      <div className="incident-drawer-body">
+                        {drawerDetailLoading ? (
+                          <div className="incident-drawer-skeleton" role="status" aria-label="Cargando detalle del incidente">
+                            <div className="incident-drawer-section">
+                              <span className="incident-drawer-skeleton-line is-label" />
+                              <span className="incident-drawer-skeleton-line is-wide" />
+                              <span className="incident-drawer-skeleton-line is-medium" />
                             </div>
-                            <p className="incident-modal-step-body">
-                              {renderDecisionDetail(act, approverName).map((segment, segIdx) =>
-                                typeof segment === 'string'
-                                  ? <span key={`m-${segIdx}`}>{segment}</span>
-                                  : <strong key={segment.key}>{segment.bold}</strong>,
-                              )}
-                            </p>
+                            <div className="incident-drawer-section">
+                              <span className="incident-drawer-skeleton-line is-label" />
+                              <span className="incident-drawer-skeleton-line is-wide" />
+                              <span className="incident-drawer-skeleton-line is-wide" />
+                              <span className="incident-drawer-skeleton-line is-medium" />
+                            </div>
                           </div>
-                        </li>
-                      ))}
-                    </ul>
+                        ) : (
+                          <>
+                            {/* Section 2 — Diagnosis & Affected Service */}
+                            <section className="incident-drawer-section" aria-label="Diagnóstico y servicio afectado">
+                              <h4 className="incident-drawer-section-title">Diagnóstico</h4>
+
+                              <dl className="incident-drawer-kv">
+                                <div className="incident-drawer-kv-row">
+                                  <dt>{resolvedServices.length > 1 ? 'Servicios' : 'Servicio'}</dt>
+                                  <dd className="is-strong">{resolvedServices.join(', ')}</dd>
+                                </div>
+                                <div className="incident-drawer-kv-row">
+                                  <dt>Tipo</dt>
+                                  <dd>
+                                    <span className="incident-drawer-inline-val">
+                                      <SfIcon name={activeDrawerRow.category.icon} size={13} />
+                                      <span>{activeDrawerRow.category.label}</span>
+                                    </span>
+                                  </dd>
+                                </div>
+                                {confidencePercent !== null && (
+                                  <div className="incident-drawer-kv-row">
+                                    <dt>Confianza</dt>
+                                    <dd className="is-tabular">{confidencePercent}%</dd>
+                                  </div>
+                                )}
+                                {!activeDrawerRow.isPending && resolutionDuration !== '—' && (
+                                  <div className="incident-drawer-kv-row">
+                                    <dt>Resolución</dt>
+                                    <dd className="is-tabular">{resolutionDuration}</dd>
+                                  </div>
+                                )}
+                              </dl>
+
+                              {rawDiagnosisText && (
+                                <p className="incident-drawer-diagnosis">{rawDiagnosisText}</p>
+                              )}
+
+                              {drawerDetailError && (
+                                <p className="incident-drawer-fallback-note">
+                                  Mostrando resumen local por indisponibilidad temporal del detalle completo.
+                                </p>
+                              )}
+
+                              {pendingAction && isAdmin && (
+                                <div className="incident-drawer-approval">
+                                  <div className="incident-drawer-approval-copy">
+                                    <span className="incident-drawer-approval-label">Acción propuesta</span>
+                                    <p className="incident-drawer-approval-text">
+                                      {sanitizeDrawerCopy(
+                                        pendingAction.proposedAction || actionPlanDetails(pendingAction).title,
+                                      )}
+                                    </p>
+                                  </div>
+                                  <div className="incident-drawer-approval-actions">
+                                    <button
+                                      type="button"
+                                      className="incident-approve-btn is-reject"
+                                      disabled={isPendingBusy}
+                                      onClick={() => void handleOnnxDecision(pendingAction.id, 'reject')}
+                                    >
+                                      Rechazar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="incident-approve-btn is-confirm"
+                                      disabled={isPendingBusy}
+                                      onClick={() => void handleOnnxDecision(pendingAction.id, 'approve')}
+                                    >
+                                      {isPendingBusy ? 'Aprobando…' : 'Aprobar'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </section>
+
+                            {/* Section 3 — Compact Vertical Timeline */}
+                            <section className="incident-drawer-section" aria-label="Cronología del incidente">
+                              <div className="incident-drawer-section-head">
+                                <h4 className="incident-drawer-section-title">Cronología</h4>
+                                <span className="incident-drawer-count">{timelineItems.length}</span>
+                              </div>
+
+                              {timelineItems.length === 0 ? (
+                                <p className="incident-drawer-empty">
+                                  Sin eventos registrados para este incidente.
+                                </p>
+                              ) : (
+                                <ol className="incident-drawer-timeline">
+                                  {timelineItems.map((entry) => (
+                                    <li key={entry.key} className="incident-drawer-timeline-item">
+                                      <span
+                                        className={`incident-drawer-timeline-node tone-${entry.tone}`}
+                                        aria-hidden="true"
+                                      />
+                                      <div className="incident-drawer-timeline-content">
+                                        <div className="incident-drawer-timeline-head">
+                                          <span className="incident-drawer-timeline-label">
+                                            <span>{entry.label}</span>
+                                            {entry.count > 1 && (
+                                              <span className="incident-drawer-timeline-repeat">
+                                                ×{entry.count}
+                                              </span>
+                                            )}
+                                          </span>
+                                          <time
+                                            className="incident-drawer-timeline-time"
+                                            dateTime={entry.timestampIso}
+                                          >
+                                            {formatDrawerTimestamp(entry.timestampIso)}
+                                          </time>
+                                        </div>
+                                        {entry.detailSegments ? (
+                                          <p className="incident-drawer-timeline-detail">
+                                            {entry.detailSegments.map((segment, segIdx) =>
+                                              typeof segment === 'string'
+                                                ? <span key={`d-${segIdx}`}>{sanitizeDrawerCopy(segment)}</span>
+                                                : <strong key={segment.key}>{sanitizeDrawerCopy(segment.bold)}</strong>,
+                                            )}
+                                          </p>
+                                        ) : entry.detail ? (
+                                          <p className="incident-drawer-timeline-detail">{entry.detail}</p>
+                                        ) : null}
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
+                            </section>
+                          </>
+                        )}
+                      </div>
+                    </aside>
                   </div>
-                </div>
-              )}
+                )
+              })()}
             </>
           )}
         </ResourceMessage>

@@ -38,7 +38,7 @@ Observe distributed systems, diagnose anomalies with deterministic rules and ONN
 ---
 
 <a id="overview"></a>
-## <img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Overview
+## 1. <img src="https://api.iconify.design/lucide/compass.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Overview
 
 This monorepo groups the HealOps platform, a controlled microservices workload, local observability infrastructure, and an optional machine learning pipeline.
 
@@ -51,7 +51,7 @@ This monorepo groups the HealOps platform, a controlled microservices workload, 
 ---
 
 <a id="architecture"></a>
-## <img src="https://api.iconify.design/lucide/network.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Architecture
+## 2. <img src="https://api.iconify.design/lucide/network.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Architecture
 
 ```mermaid
 flowchart LR
@@ -74,7 +74,7 @@ flowchart LR
     PROM -.->|observes| HS
 ```
 
-### Repository layout
+### 2.1. Repository layout
 
 | | Path | Responsibility |
 |:-:|---|---|
@@ -89,7 +89,7 @@ flowchart LR
 | <img src="https://api.iconify.design/lucide/terminal.svg?color=%230078D4" width="20" height="20" alt=""> | `tools/` | Rust `tool` CLI for local setup, startup, Git workflows, quality checks, and ML runs. |
 | <img src="https://api.iconify.design/lucide/clipboard-check.svg?color=%230078D4" width="20" height="20" alt=""> | `quality/` | Integration and performance verification assets. |
 
-### Technology stack
+### 2.2. Technology stack
 
 | | Component | Technologies |
 |:-:|---|---|
@@ -102,13 +102,13 @@ flowchart LR
 ---
 
 <a id="quick-start"></a>
-## <img src="https://api.iconify.design/lucide/rocket.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quick start
+## 3. <img src="https://api.iconify.design/lucide/rocket.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Quick start
 
-### Prerequisites
+### 3.1. Prerequisites
 
 Install Stable Rust and Cargo, Docker Desktop, Java 21, and Node.js with pnpm. Python 3.11 through 3.13 is only needed if you run the ML workload locally.
 
-### 1. Initialize local secrets once
+### 3.2. Initialize local secrets once
 
 ```powershell
 .\tool bootstrap init
@@ -117,7 +117,7 @@ Install Stable Rust and Cargo, Docker Desktop, Java 21, and Node.js with pnpm. P
 > [!IMPORTANT]
 > The initializer refuses to overwrite existing configuration or secrets so local database credentials stay intact.
 
-### 2. Start the full stack
+### 3.3. Start the full stack
 
 ```powershell
 .\tool up
@@ -135,7 +135,7 @@ To stop Docker containers without removing named volumes and local state:
 ---
 
 <a id="workspace-cli"></a>
-## <img src="https://api.iconify.design/lucide/terminal-square.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Workspace CLI
+## 4. <img src="https://api.iconify.design/lucide/terminal-square.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Workspace CLI
 
 All local repository operations are consolidated in the Rust CLI at [`tools/`](tools/). Run `.\tool --help` on Windows or `./tool --help` on Unix shells from the repository root.
 
@@ -156,7 +156,7 @@ All local repository operations are consolidated in the Rust CLI at [`tools/`](t
 ---
 
 <a id="ml-workload"></a>
-## <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
+## 5. <img src="https://api.iconify.design/lucide/brain.svg?color=%230078D4" width="26" height="26" align="center" alt=""> ML workload
 
 Model training, evaluation, and artifact validation live in `apps/workloads/ml/`. Automated retraining runs through Google Colab CLI using real RCAEval benchmark telemetry combined with weighted live HealOps samples and Laboratory ground truth.
 
@@ -165,7 +165,7 @@ Read [`apps/workloads/ml/README.md`](apps/workloads/ml/README.md) for local Pyth
 ---
 
 <a id="delivery-pipeline"></a>
-## <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Delivery pipeline
+## 6. <img src="https://api.iconify.design/lucide/git-branch.svg?color=%230078D4" width="26" height="26" align="center" alt=""> Delivery pipeline
 
 Changes start on short-lived `feature/<name>` branches or `dev`, then promote automatically through `staging` to `main` after required CI checks pass.
 

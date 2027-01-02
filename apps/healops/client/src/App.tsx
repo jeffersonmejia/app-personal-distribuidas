@@ -12,13 +12,15 @@ import { SfIcon } from './shared/ui/SfIcon'
 import {
   AppShellSkeleton,
   IncidentsSkeleton,
+  LabSkeleton,
   LoginSkeletonOverlay,
+  ManagementSkeleton,
+  ModelPageSkeleton,
   OverviewSkeleton,
-  ProfileSectionSkeleton,
+  ProfilePageSkeleton,
   RulesSkeleton,
   ServicesSkeleton,
   SettingsSkeleton,
-  TrainingSkeleton,
 } from './shared/ui/Skeleton'
 
 const OverviewPage = lazy(() => import('./features/dashboard/OverviewPage').then((module) => ({ default: module.OverviewPage })))
@@ -191,16 +193,16 @@ function StatusErrorRoute({ code }: { code: '403' | '404' | '500' | '503' }) {
 
 function RouteSuspenseFallback() {
   const { pathname } = useLocation()
-  if (pathname.startsWith('/model') || pathname.startsWith('/training')) return <TrainingSkeleton />
+  if (pathname.startsWith('/model') || pathname.startsWith('/training')) return <ModelPageSkeleton />
   if (pathname.startsWith('/incidents')) return <IncidentsSkeleton />
   if (pathname.startsWith('/logs')) return <SettingsSkeleton />
   if (pathname.startsWith('/audit')) return <SettingsSkeleton />
-  if (pathname.startsWith('/lab')) return <RulesSkeleton />
-  if (pathname.startsWith('/management')) return <SettingsSkeleton />
+  if (pathname.startsWith('/lab')) return <LabSkeleton />
+  if (pathname.startsWith('/management')) return <ManagementSkeleton />
   if (pathname.startsWith('/services')) return <ServicesSkeleton />
   if (pathname.startsWith('/rules')) return <RulesSkeleton />
   if (pathname.startsWith('/settings')) return <SettingsSkeleton />
-  if (pathname.startsWith('/profile')) return <ProfileSectionSkeleton />
+  if (pathname.startsWith('/profile')) return <ProfilePageSkeleton />
   return <OverviewSkeleton />
 }
 
