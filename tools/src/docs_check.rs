@@ -69,10 +69,10 @@ fn collect_markdown(root: &Path, directory: &Path, files: &mut Vec<PathBuf>) -> 
         }
         if path.is_dir() {
             collect_markdown(root, &path, files)?;
-        } else if path.extension().is_some_and(|extension| extension == "md") {
-            if path.canonicalize()?.starts_with(root) {
-                files.push(path);
-            }
+        } else if path.extension().is_some_and(|extension| extension == "md")
+            && path.canonicalize()?.starts_with(root)
+        {
+            files.push(path);
         }
     }
     Ok(())

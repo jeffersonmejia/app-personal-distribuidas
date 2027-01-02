@@ -153,7 +153,11 @@ struct Check {
 impl Check {
     fn run(&self, root: &Path) -> io::Result<()> {
         let cwd = root.join(self.cwd);
-        if cfg!(windows) && self.windows_cmd {
+        if self.program == "tool" {
+            let exe = std::env::current_exe()?;
+            let exe = exe.to_string_lossy().into_owned();
+            util::run(&exe, self.args.iter().skip(1).copied(), &cwd)
+        } else if cfg!(windows) && self.windows_cmd {
             let command_line = self.args.join(" ");
             util::run("cmd.exe", ["/D", "/S", "/C", &command_line], &cwd)
         } else if self.windows_cmd && self.args.first() == Some(&"apps\\mvnw.cmd") {
@@ -241,11 +245,11 @@ fn commands(plan: &Plan) -> Vec<Check> {
     }
     if plan.contracts {
         checks.push(Check {
-            display: "dev-tools quality contracts".into(),
-            program: "dev-tools",
-            args: vec!["dev-tools", "quality", "contracts"],
+            display: "tool quality contracts".into(),
+            program: "tool",
+            args: vec!["tool", "quality", "contracts"],
             cwd: ".",
-            windows_cmd: true,
+            windows_cmd: false,
         });
     }
     checks

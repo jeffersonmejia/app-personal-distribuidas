@@ -1,5 +1,5 @@
 use crate::util;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
@@ -71,26 +71,6 @@ fn session_list_contains(listing: &str, session: &str) -> bool {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::session_list_contains;
-
-    #[test]
-    fn matches_bracketed_session_listing() {
-        let output = "[ml] m-s-usw1c4-example | Hardware: CPU | Shape: Standard";
-        assert!(session_list_contains(output, "ml"));
-    }
-
-    #[test]
-    fn matches_legacy_unbracketed_session_listing() {
-        assert!(session_list_contains("ml\n", "ml"));
-    }
-
-    #[test]
-    fn does_not_match_a_session_name_prefix() {
-        assert!(!session_list_contains("[ml-extra] runtime-id", "ml"));
-    }
-}
 fn remote_artifacts(
     session: &str,
     remote: &str,
@@ -585,7 +565,7 @@ pub fn run(
     if colab(&log_args, false).is_err() {
         fs::write(
             out.join("colab-log-export-error.txt"),
-            "Colab log export failed; retry using dev-tools ml colab resume",
+            "Colab log export failed; retry using tool ml colab resume",
         )?;
     }
     state["downloaded"] = json!(downloaded);
@@ -675,4 +655,25 @@ pub fn status(
         serde_json::to_string(&json!({"saved_state":state,"current_colab_status":current}))?
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::session_list_contains;
+
+    #[test]
+    fn matches_bracketed_session_listing() {
+        let output = "[ml] m-s-usw1c4-example | Hardware: CPU | Shape: Standard";
+        assert!(session_list_contains(output, "ml"));
+    }
+
+    #[test]
+    fn matches_legacy_unbracketed_session_listing() {
+        assert!(session_list_contains("ml\n", "ml"));
+    }
+
+    #[test]
+    fn does_not_match_a_session_name_prefix() {
+        assert!(!session_list_contains("[ml-extra] runtime-id", "ml"));
+    }
 }

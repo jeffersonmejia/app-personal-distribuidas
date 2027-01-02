@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { isAdminOrDev, useAuth } from '../auth/AuthContext'
 import { request } from '../../shared/api/client'
 import { IosSelect } from '../../shared/ui/IosSelect'
@@ -280,7 +281,11 @@ function resolveConfusionMatrix(
   }
 }
 
-export function TrainingPage() {
+interface TrainingPageProps {
+  headerActionsContainer?: HTMLElement | null
+}
+
+export function TrainingPage({ headerActionsContainer }: TrainingPageProps = {}) {
   const { session, csrfToken } = useAuth()
   const isAdmin = isAdminOrDev(session?.role)
   const [data, setData] = useState<TrainingStateResponse | null>(null)
@@ -952,149 +957,154 @@ export function TrainingPage() {
   })()
   const lastTrainedLabel = fmtRelativeTrained(lastTrainedIso)
 
-  return (
-    <section className="training-full-stage section-fade-in" aria-label="Modelo IA">
-      {error && <div className="notice notice-error">{error}</div>}
+  const headerControls = (
+    <div className="training-head-pills">
+      <span
+        className="model-top-samples"
+        title={`${data.realSamplesCollected.toLocaleString('es-EC')} muestras observadas acumuladas`}
+      >
+        {data.realSamplesCollected.toLocaleString('es-EC')} muestras
+      </span>
 
-      <div className="training-header-card">
-        <div className="training-results-head">
-          <div>
-            <h3>Rendimiento del modelo</h3>
-            <p>
-              {data.realSamplesCollected.toLocaleString('es-EC')} muestras observadas acumuladas
-            </p>
-          </div>
-          <div className="training-head-pills">
-            <span
-              className="training-status-icon"
-              role="status"
-              title={data.onnxReady ? 'Activo' : 'Pendiente'}
-              aria-label={data.onnxReady ? 'Activo' : 'Pendiente'}
-            >
-              <span className={`traffic-dot tone-${data.onnxReady ? 'green' : 'amber'}`} aria-hidden="true" />
-            </span>
+      <span
+        className="training-status-icon"
+        role="status"
+        title={data.onnxReady ? 'Activo' : 'Pendiente'}
+        aria-label={data.onnxReady ? 'Activo' : 'Pendiente'}
+      >
+        <span className={`traffic-dot tone-${data.onnxReady ? 'green' : 'amber'}`} aria-hidden="true" />
+      </span>
 
-            {isAdmin && <span className="training-head-sep" aria-hidden="true" />}
+      {isAdmin && <span className="training-head-sep" aria-hidden="true" />}
 
-            {isAdmin && (
-              <div
-                className={`training-schedule-island${scheduleOpen ? ' is-expanded' : ''}`}
-                ref={schedulePopoverRef}
-              >
-                <button
-                  type="button"
-                  className="training-schedule-island-trigger"
-                  title="Horario de reentrenamiento"
-                  aria-label={`Horario de reentrenamiento: ${scheduleSummaryLabel}`}
-                  aria-expanded={scheduleOpen}
-                  onClick={() => setScheduleOpen((open) => !open)}
-                >
-                  <SfIcon name="clock" size={15} />
-                  {!scheduleOpen && (
-                    <span className="training-schedule-island-label">{scheduleSummaryLabel}</span>
-                  )}
-                </button>
-
-                <div className="training-schedule-island-tray" aria-hidden={!scheduleOpen}>
-                  <div className="training-schedule-island-controls">
-                    <IosSelect
-                      ariaLabel="Frecuencia de reentrenamiento"
-                      value={sched.frequency}
-                      disabled={savingSchedule}
-                      options={[
-                        { value: 'every_12h', label: 'Cada 12 h' },
-                        { value: 'daily', label: 'Diario' },
-                        { value: 'weekly', label: 'Semanal' },
-                      ]}
-                      onChange={(v) => void saveSchedule({ enabled: true, frequency: v, datasetMode: 'hybrid' })}
-                    />
-                    {sched.frequency !== 'every_12h' && (
-                      <IosSelect
-                        ariaLabel="Hora de ejecución"
-                        value={String(sched.hour)}
-                        disabled={savingSchedule}
-                        options={hourOptions}
-                        onChange={(v) => void saveSchedule({ enabled: true, hour: Number(v), datasetMode: 'hybrid' })}
-                      />
-                    )}
-                    <IosSelect
-                      ariaLabel="Muestras nuevas mínimas"
-                      value={String(sched.minNewSamples)}
-                      disabled={savingSchedule}
-                      options={[
-                        { value: '100', label: '100 muestras' },
-                        { value: '200', label: '200 muestras' },
-                        { value: '500', label: '500 muestras' },
-                        { value: '1000', label: '1 000 muestras' },
-                      ]}
-                      onChange={(v) => void saveSchedule({ enabled: true, minNewSamples: Number(v), datasetMode: 'hybrid' })}
-                    />
-                  </div>
-                </div>
-              </div>
+      {isAdmin && (
+        <div
+          className={`training-schedule-island${scheduleOpen ? ' is-expanded' : ''}`}
+          ref={schedulePopoverRef}
+        >
+          <button
+            type="button"
+            className="training-schedule-island-trigger"
+            title="Horario de reentrenamiento"
+            aria-label={`Horario de reentrenamiento: ${scheduleSummaryLabel}`}
+            aria-expanded={scheduleOpen}
+            onClick={() => setScheduleOpen((open) => !open)}
+          >
+            <SfIcon name="clock" size={15} />
+            {!scheduleOpen && (
+              <span className="training-schedule-island-label">{scheduleSummaryLabel}</span>
             )}
+          </button>
 
-            {isAdmin && (
-              colabStatus === null ? (
-                <button
-                  type="button"
-                  className="training-train-pill is-checking"
-                  title="Comprobando entorno"
-                  aria-label="Comprobando entorno"
-                  disabled
-                >
-                  <SfIcon name="refresh" size={14} className="is-spinning" />
-                  <span className="training-schedule-island-label">--</span>
-                </button>
-              ) : colabStatus.ready ? (
-                <button
-                  type="button"
-                  className="training-train-pill"
-                  title={data.activeRun?.status === 'running' ? 'Entrenando' : lastTrainedLabel ? `Entrenar ahora (último hace ${lastTrainedLabel})` : 'Entrenar ahora'}
-                  aria-label="Entrenar ahora"
-                  disabled={colabBusy || data.activeRun?.status === 'running'}
-                  onClick={() => {
-                    void triggerColabRun()
-                  }}
-                >
-                  <SfIcon
-                    name={data.activeRun?.status === 'running' || colabBusy ? 'refresh' : 'play'}
-                    size={14}
-                    className={data.activeRun?.status === 'running' || colabBusy ? 'is-spinning' : undefined}
-                  />
-                  {data.activeRun?.status === 'running' || colabBusy ? (
-                    <span className="training-schedule-island-label">--</span>
-                  ) : lastTrainedLabel ? (
-                    <span className="training-schedule-island-label">{lastTrainedLabel}</span>
-                  ) : null}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="button button-primary training-colab-btn"
-                  onClick={() => {
-                    setWizardOpen(true)
-                    void refreshColabStatus()
-                  }}
-                >
-                  Configurar Colab WSL
-                </button>
-              )
-            )}
+          <div className="training-schedule-island-tray" aria-hidden={!scheduleOpen}>
+            <div className="training-schedule-island-controls">
+              <IosSelect
+                ariaLabel="Frecuencia de reentrenamiento"
+                value={sched.frequency}
+                disabled={savingSchedule}
+                options={[
+                  { value: 'every_12h', label: 'Cada 12 h' },
+                  { value: 'daily', label: 'Diario' },
+                  { value: 'weekly', label: 'Semanal' },
+                ]}
+                onChange={(v) => void saveSchedule({ enabled: true, frequency: v, datasetMode: 'hybrid' })}
+              />
+              {sched.frequency !== 'every_12h' && (
+                <IosSelect
+                  ariaLabel="Hora de ejecución"
+                  value={String(sched.hour)}
+                  disabled={savingSchedule}
+                  options={hourOptions}
+                  onChange={(v) => void saveSchedule({ enabled: true, hour: Number(v), datasetMode: 'hybrid' })}
+                />
+              )}
+              <IosSelect
+                ariaLabel="Muestras nuevas mínimas"
+                value={String(sched.minNewSamples)}
+                disabled={savingSchedule}
+                options={[
+                  { value: '100', label: '100 muestras' },
+                  { value: '200', label: '200 muestras' },
+                  { value: '500', label: '500 muestras' },
+                  { value: '1000', label: '1 000 muestras' },
+                ]}
+                onChange={(v) => void saveSchedule({ enabled: true, minNewSamples: Number(v), datasetMode: 'hybrid' })}
+              />
+            </div>
           </div>
         </div>
+      )}
 
-        {data.activeRun && (data.activeRun.status === 'running' || data.activeRun.status === 'failed') && (() => {
-          const total = Math.max(1, data.activeRun.phases.length)
-          const current = data.activeRun.phases.find((p) => p.status === 'running' || p.status === 'failed')
-            ?? data.activeRun.phases.find((p) => p.index === data.activeRun?.currentPhase)
-            ?? data.activeRun.phases[total - 1]
-          const stepIndex = current?.index ?? data.activeRun.currentPhase ?? 1
-          const pct = data.activeRun.status === 'failed'
-            ? Math.round((stepIndex / total) * 100)
-            : Math.min(96, Math.max(10, Math.round(((stepIndex - 0.35) / total) * 100)))
-          const isFailed = data.activeRun.status === 'failed'
-          return (
+      {isAdmin && (
+        colabStatus === null ? (
+          <button
+            type="button"
+            className="training-train-pill is-checking"
+            title="Comprobando entorno"
+            aria-label="Comprobando entorno"
+            disabled
+          >
+            <SfIcon name="refresh" size={14} className="is-spinning" />
+            <span className="training-schedule-island-label">--</span>
+          </button>
+        ) : colabStatus.ready ? (
+          <button
+            type="button"
+            className="training-train-pill"
+            title={data.activeRun?.status === 'running' ? 'Entrenando' : lastTrainedLabel ? `Entrenar ahora (último hace ${lastTrainedLabel})` : 'Entrenar ahora'}
+            aria-label="Entrenar ahora"
+            disabled={colabBusy || data.activeRun?.status === 'running'}
+            onClick={() => {
+              void triggerColabRun()
+            }}
+          >
+            <SfIcon
+              name={data.activeRun?.status === 'running' || colabBusy ? 'refresh' : 'play'}
+              size={14}
+              className={data.activeRun?.status === 'running' || colabBusy ? 'is-spinning' : undefined}
+            />
+            {data.activeRun?.status === 'running' || colabBusy ? (
+              <span className="training-schedule-island-label">--</span>
+            ) : lastTrainedLabel ? (
+              <span className="training-schedule-island-label">{lastTrainedLabel}</span>
+            ) : null}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="button button-primary training-colab-btn"
+            onClick={() => {
+              setWizardOpen(true)
+              void refreshColabStatus()
+            }}
+          >
+            Configurar Colab WSL
+          </button>
+        )
+      )}
+    </div>
+  )
+
+  return (
+    <section className="training-full-stage section-fade-in" aria-label="Modelo IA">
+      {headerActionsContainer !== undefined
+        ? (headerActionsContainer ? createPortal(headerControls, headerActionsContainer) : null)
+        : headerControls}
+
+      {error && <div className="notice notice-error">{error}</div>}
+
+      {data.activeRun && (data.activeRun.status === 'running' || data.activeRun.status === 'failed') && (() => {
+        const total = Math.max(1, data.activeRun.phases.length)
+        const current = data.activeRun.phases.find((p) => p.status === 'running' || p.status === 'failed')
+          ?? data.activeRun.phases.find((p) => p.index === data.activeRun?.currentPhase)
+          ?? data.activeRun.phases[total - 1]
+        const stepIndex = current?.index ?? data.activeRun.currentPhase ?? 1
+        const pct = data.activeRun.status === 'failed'
+          ? Math.round((stepIndex / total) * 100)
+          : Math.min(96, Math.max(10, Math.round(((stepIndex - 0.35) / total) * 100)))
+        const isFailed = data.activeRun.status === 'failed'
+        return (
+          <div className="training-live-card">
             <div className="training-live-bar" role="status" aria-live="polite">
               <div className="training-live-bar-head">
                 <span className={`traffic-dot tone-${isFailed ? 'red' : 'amber'}`} aria-hidden="true" />
@@ -1135,9 +1145,9 @@ export function TrainingPage() {
                 />
               </div>
             </div>
-          )
-        })()}
-      </div>
+          </div>
+        )
+      })()}
 
       {(() => {
         const isDiagWide = Boolean(cm && cm.activeMode === 'diagnosis' && cm.labels.length > 3)
