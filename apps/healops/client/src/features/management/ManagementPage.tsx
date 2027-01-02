@@ -22,7 +22,7 @@ import { describeError, GlassErrorCard } from '../../shared/ui/ErrorState'
 import { PaginationBar, usePagination } from '../../shared/ui/PaginationBar'
 import { EmptyState, getApiErrorMessage } from '../../shared/ui/ResourceMessage'
 import { SfIcon } from '../../shared/ui/SfIcon'
-import { SkeletonBlock } from '../../shared/ui/Skeleton'
+import { ManagementTableSkeleton, SkeletonBlock } from '../../shared/ui/Skeleton'
 import { DEFAULT_MODULES_BY_ROLE, formatRoleLabel, isDeveloper, useAuth } from '../auth/AuthContext'
 import { FeedbackAdminSection } from '../settings/FeedbackAdminSection'
 import './management.css'
@@ -909,20 +909,7 @@ export function ManagementPage() {
           </div>
 
           {loading && users.length === 0 ? (
-            <div className="settings-clean-table-wrap" role="status" aria-busy="true">
-              <span className="sr-only">Cargando usuarios</span>
-              <div className="management-skeleton-list" aria-hidden="true">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="management-skeleton-row">
-                    <SkeletonBlock width="72%" height="0.9rem" radius="999px" />
-                    <SkeletonBlock width="58%" height="0.9rem" radius="999px" />
-                    <SkeletonBlock width="62%" height="0.9rem" radius="999px" />
-                    <SkeletonBlock width="48%" height="0.9rem" radius="999px" />
-                    <SkeletonBlock width="2rem" height="0.9rem" radius="999px" />
-                  </div>
-                ))}
-              </div>
-            </div>
+            <ManagementTableSkeleton rows={6} label="Cargando usuarios" />
           ) : loadError ? (
             <GlassErrorCard
               {...describeError(loadError)}

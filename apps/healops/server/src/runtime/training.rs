@@ -146,6 +146,67 @@ struct ColabWslStatusResponse {
     error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInferencePolicy {
+    #[serde(default = "default_model_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_min_diagnosis_f1")]
+    pub min_diagnosis_f1: f64,
+    #[serde(default = "default_min_prediction_f1")]
+    pub min_prediction_f1: f64,
+    #[serde(default = "default_max_inference_ms")]
+    pub max_inference_ms: f64,
+}
+
+fn default_model_enabled() -> bool {
+    true
+}
+
+fn default_min_diagnosis_f1() -> f64 {
+    0.70
+}
+
+fn default_min_prediction_f1() -> f64 {
+    0.70
+}
+
+fn default_max_inference_ms() -> f64 {
+    1.0
+}
+
+impl Default for ModelInferencePolicy {
+    fn default() -> Self {
+        Self {
+            enabled: default_model_enabled(),
+            min_diagnosis_f1: default_min_diagnosis_f1(),
+            min_prediction_f1: default_min_prediction_f1(),
+            max_inference_ms: default_max_inference_ms(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateModelInferencePolicyRequest {
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    min_diagnosis_f1: Option<f64>,
+    #[serde(default)]
+    min_prediction_f1: Option<f64>,
+    #[serde(default)]
+    max_inference_ms: Option<f64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelInferencePolicyResponse {
+    inference_policy: ModelInferencePolicy,
+    diagnosis_eligible: bool,
+    prediction_eligible: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TrainingStore {
@@ -161,6 +222,8 @@ struct TrainingStore {
     decisions: Vec<OnnxDecisionItem>,
     #[serde(default)]
     retraining_schedule: RetrainingScheduleConfig,
+    #[serde(default)]
+    inference_policy: ModelInferencePolicy,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -378,6 +441,9 @@ struct TrainingStateResponse {
     active_artifacts: Vec<UploadedArtifactInfo>,
     last_generated_dataset: Option<GeneratedDatasetSummary>,
     retraining_schedule: RetrainingScheduleConfig,
+    inference_policy: ModelInferencePolicy,
+    diagnosis_eligible: bool,
+    prediction_eligible: bool,
 }
 
 #[derive(Serialize)]
@@ -526,6 +592,7 @@ impl TrainingHttpState {
                 last_drive_upload: None,
                 decisions: Vec::new(),
                 retraining_schedule: RetrainingScheduleConfig::default(),
+                inference_policy: ModelInferencePolicy::default(),
             };
             let _ = save_store(&state_file, &fresh);
             fresh
@@ -743,7 +810,67 @@ impl TrainingHttpState {
         }
     }
 
+    pub fn is_diagnosis_model_active(&self) -> bool {
+        let policy = self.inner.read().inference_policy.clone();
+        let manifest = self.read_manifest();
+        self.is_diagnosis_eligible(&policy, manifest.as_ref())
+    }
+
+    pub fn is_prediction_model_active(&self) -> bool {
+        let policy = self.inner.read().inference_policy.clone();
+        let manifest = self.read_manifest();
+        self.is_prediction_eligible(&policy, manifest.as_ref())
+    }
+
+    fn all_thresholds_met(
+        &self,
+        policy: &ModelInferencePolicy,
+        manifest: Option<&serde_json::Value>,
+    ) -> bool {
+        let models_guard = self.models.read();
+        if models_guard.diagnosis.is_none() || models_guard.prediction.is_none() {
+            return false;
+        }
+        drop(models_guard);
+
+        if let Some(ms) = extract_manifest_metric(manifest, &["onnxDiagnosisInferenceMsPerSample"])
+            && ms > policy.max_inference_ms
+        {
+            return false;
+        }
+        if let Some(ms) = extract_manifest_metric(manifest, &["onnxPredictionInferenceMsPerSample"])
+            && ms > policy.max_inference_ms
+        {
+            return false;
+        }
+        let diag_ok =
+            extract_manifest_metric(manifest, &["diagnosisMacroF1", "diagnosisF1", "macroF1"])
+                .is_some_and(|f1| f1 >= policy.min_diagnosis_f1);
+        let pred_ok = extract_manifest_metric(manifest, &["predictionF1", "predictionF160s"])
+            .is_some_and(|f1| f1 >= policy.min_prediction_f1);
+        diag_ok && pred_ok
+    }
+
+    fn is_diagnosis_eligible(
+        &self,
+        policy: &ModelInferencePolicy,
+        manifest: Option<&serde_json::Value>,
+    ) -> bool {
+        policy.enabled && self.all_thresholds_met(policy, manifest)
+    }
+
+    fn is_prediction_eligible(
+        &self,
+        policy: &ModelInferencePolicy,
+        manifest: Option<&serde_json::Value>,
+    ) -> bool {
+        policy.enabled && self.all_thresholds_met(policy, manifest)
+    }
+
     pub fn diagnosis_model_evidence(&self, node: &ServiceNode) -> Option<DiagnosisModelEvidence> {
+        if !self.is_diagnosis_model_active() {
+            return None;
+        }
         let guard = self.models.read();
         let (model, artifact_id, sha256) = guard.diagnosis.as_ref()?;
         let features = extract_service_features(node);
@@ -800,6 +927,10 @@ pub fn protected_router(state: TrainingHttpState) -> Router {
         .route(
             "/api/v1/training/schedule",
             axum::routing::put(update_retraining_schedule),
+        )
+        .route(
+            "/api/v1/training/policy",
+            axum::routing::put(update_inference_policy),
         )
         .route(
             "/api/v1/training/colab-cli/status",
@@ -1072,6 +1203,18 @@ fn scenario_presets() -> Vec<ScenarioPreset> {
     ]
 }
 
+fn extract_manifest_metric(manifest: Option<&serde_json::Value>, keys: &[&str]) -> Option<f64> {
+    let metrics = manifest?.get("metrics")?.as_object()?;
+    for key in keys {
+        if let Some(val) = metrics.get(*key).and_then(serde_json::Value::as_f64)
+            && val.is_finite()
+        {
+            return Some(val);
+        }
+    }
+    None
+}
+
 fn onnx_artifacts_ready(artifacts: &[UploadedArtifactInfo]) -> bool {
     let has_diagnosis = artifacts.iter().any(|a| a.kind == "diagnosis_onnx");
     let has_prediction = artifacts.iter().any(|a| a.kind == "prediction_onnx");
@@ -1261,11 +1404,21 @@ async fn get_live_model_inference(State(state): State<TrainingHttpState>) -> imp
         .active_run
         .as_ref()
         .map(|r| r.run_id.clone());
+    let diag_active = state.is_diagnosis_model_active();
+    let pred_active = state.is_prediction_model_active();
     let (diag_opt, pred_opt) = {
         let guard = state.models.read();
         (
-            guard.diagnosis.as_ref().map(|(m, _, _)| m.clone()),
-            guard.prediction.as_ref().map(|(m, _, _)| m.clone()),
+            if diag_active {
+                guard.diagnosis.as_ref().map(|(m, _, _)| m.clone())
+            } else {
+                None
+            },
+            if pred_active {
+                guard.prediction.as_ref().map(|(m, _, _)| m.clone())
+            } else {
+                None
+            },
         )
     };
     let Some(diag_model) = diag_opt else {
@@ -1324,11 +1477,21 @@ pub fn spawn_onnx_monitor(state: TrainingHttpState) -> tokio::task::JoinHandle<(
                     maybe_run_scheduled_retraining(&state).await;
                 }
             }
+            let diag_active = state.is_diagnosis_model_active();
+            let pred_active = state.is_prediction_model_active();
             let (diag_opt, pred_opt) = {
                 let guard = state.models.read();
                 (
-                    guard.diagnosis.as_ref().map(|(m, _, _)| m.clone()),
-                    guard.prediction.as_ref().map(|(m, _, _)| m.clone()),
+                    if diag_active {
+                        guard.diagnosis.as_ref().map(|(m, _, _)| m.clone())
+                    } else {
+                        None
+                    },
+                    if pred_active {
+                        guard.prediction.as_ref().map(|(m, _, _)| m.clone())
+                    } else {
+                        None
+                    },
                 )
             };
             if let Some(diag_model) = diag_opt {
@@ -2041,32 +2204,159 @@ async fn get_training_state(
     tokio::spawn(async move {
         sync_from_google_drive_if_configured(&bg_state).await;
     });
-    let guard = state.inner.read();
-    let is_dev = actor.role.is_developer();
+    let manifest = state.read_manifest();
+    let (
+        sync_token,
+        sync_token_masked,
+        colab_notebook_url,
+        public_healops_url,
+        drive_configured,
+        drive_file_name,
+        last_drive_upload,
+        onnx_ready,
+        active_run,
+        active_artifacts,
+        last_generated_dataset,
+        retraining_schedule,
+        inference_policy,
+    ) = {
+        let guard = state.inner.read();
+        let is_dev = actor.role.is_developer();
+        (
+            if is_dev {
+                Some(guard.sync_token.clone())
+            } else {
+                None
+            },
+            mask_token(&guard.sync_token),
+            guard.integrations.colab_notebook_url(),
+            guard.integrations.public_healops_url.clone(),
+            guard.integrations.drive_configured(),
+            guard.integrations.drive_file_name.clone(),
+            guard.last_drive_upload.clone(),
+            onnx_artifacts_ready(&guard.active_artifacts),
+            guard.active_run.clone(),
+            guard.active_artifacts.clone(),
+            guard.last_generated_dataset.clone(),
+            guard.retraining_schedule.clone(),
+            guard.inference_policy.clone(),
+        )
+    };
+    let diagnosis_eligible = state.is_diagnosis_eligible(&inference_policy, manifest.as_ref());
+    let prediction_eligible = state.is_prediction_eligible(&inference_policy, manifest.as_ref());
     let response = TrainingStateResponse {
-        sync_token: if is_dev {
-            Some(guard.sync_token.clone())
-        } else {
-            None
-        },
-        sync_token_masked: mask_token(&guard.sync_token),
-        colab_notebook_url: guard.integrations.colab_notebook_url(),
-        public_healops_url: guard.integrations.public_healops_url.clone(),
-        drive_configured: guard.integrations.drive_configured(),
-        drive_file_name: guard.integrations.drive_file_name.clone(),
-        last_drive_upload: guard.last_drive_upload.clone(),
-        onnx_ready: onnx_artifacts_ready(&guard.active_artifacts),
-        manifest: state.read_manifest(),
+        sync_token,
+        sync_token_masked,
+        colab_notebook_url,
+        public_healops_url,
+        drive_configured,
+        drive_file_name,
+        last_drive_upload,
+        onnx_ready,
+        manifest,
         real_samples_collected: state.real_samples_count(),
         real_capture_schedule: "Captura automática cada 60 s con fusión al reentrenar".to_owned(),
         base_datasets: base_dataset_catalog(),
         scenarios: scenario_presets(),
-        active_run: guard.active_run.clone(),
-        active_artifacts: guard.active_artifacts.clone(),
-        last_generated_dataset: guard.last_generated_dataset.clone(),
-        retraining_schedule: guard.retraining_schedule.clone(),
+        active_run,
+        active_artifacts,
+        last_generated_dataset,
+        retraining_schedule,
+        inference_policy,
+        diagnosis_eligible,
+        prediction_eligible,
     };
     (StatusCode::OK, Json(response))
+}
+
+async fn update_inference_policy(
+    State(state): State<TrainingHttpState>,
+    Extension(actor): Extension<AuthenticatedUser>,
+    Json(body): Json<UpdateModelInferencePolicyRequest>,
+) -> Response {
+    if !actor.role.is_developer() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error:
+                    "Solo un desarrollador puede configurar la política de inferencia del modelo."
+                        .to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    if let Some(min_diag) = body.min_diagnosis_f1
+        && (!min_diag.is_finite() || !(0.0..=1.0).contains(&min_diag))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorBody {
+                error: "minDiagnosisF1 debe estar entre 0.0 y 1.0.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    if let Some(min_pred) = body.min_prediction_f1
+        && (!min_pred.is_finite() || !(0.0..=1.0).contains(&min_pred))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorBody {
+                error: "minPredictionF1 debe estar entre 0.0 y 1.0.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    if let Some(max_ms) = body.max_inference_ms
+        && (!max_ms.is_finite() || !(0.01..=100.0).contains(&max_ms))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorBody {
+                error: "maxInferenceMs debe estar entre 0.01 y 100.0.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+
+    let manifest = state.read_manifest();
+    let updated = {
+        let mut guard = state.inner.write();
+        if let Some(enabled) = body.enabled {
+            guard.inference_policy.enabled = enabled;
+        }
+        if let Some(min_diag) = body.min_diagnosis_f1 {
+            guard.inference_policy.min_diagnosis_f1 = min_diag;
+        }
+        if let Some(min_pred) = body.min_prediction_f1 {
+            guard.inference_policy.min_prediction_f1 = min_pred;
+        }
+        if let Some(max_ms) = body.max_inference_ms {
+            guard.inference_policy.max_inference_ms = max_ms;
+        }
+        let all_met = state.all_thresholds_met(&guard.inference_policy, manifest.as_ref());
+        if !all_met {
+            guard.inference_policy.enabled = false;
+        } else if body.enabled.is_none() {
+            guard.inference_policy.enabled = true;
+        }
+        let cloned = guard.inference_policy.clone();
+        state.persist(&guard);
+        cloned
+    };
+
+    let diagnosis_eligible = state.is_diagnosis_eligible(&updated, manifest.as_ref());
+    let prediction_eligible = state.is_prediction_eligible(&updated, manifest.as_ref());
+
+    (
+        StatusCode::OK,
+        Json(ModelInferencePolicyResponse {
+            inference_policy: updated,
+            diagnosis_eligible,
+            prediction_eligible,
+        }),
+    )
+        .into_response()
 }
 
 async fn update_retraining_schedule(
@@ -3039,6 +3329,35 @@ fn humanize_colab_error(raw: &str) -> String {
     }
 }
 
+fn training_phase_island_copy(phase_index: u8) -> (&'static str, String) {
+    let clamped = phase_index.clamp(1, 6);
+    let title = match clamped {
+        1 => "Preparando dataset",
+        2 => "Conectando con Colab",
+        3 => "Subiendo muestras",
+        4 => "Entrenando Random Forest",
+        5 => "Exportando modelos ONNX",
+        _ => "Cargando modelos",
+    };
+    (title, format!("Paso {clamped}/6"))
+}
+
+fn colab_error_island_detail(raw: &str) -> &'static str {
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("invalid_grant")
+        || lower.contains("unauthenticated")
+        || lower.contains("reauthentication")
+        || lower.contains("credential")
+        || lower.contains("unauthorized")
+        || lower.contains("403")
+        || lower.contains("expir")
+    {
+        "Sesión de Colab expirada"
+    } else {
+        "Revisa Colab"
+    }
+}
+
 fn set_colab_run_phase(
     state: &TrainingHttpState,
     phase_index: u8,
@@ -3132,13 +3451,14 @@ async fn execute_healops_colab_training(
 ) -> Result<usize, String> {
     let result: Result<usize, String> = async {
         let session = "ml";
+        let (phase_title, phase_detail) = training_phase_island_copy(2);
         state.emit_training_progress(
             run_id,
-            1,
-            Some(15),
+            2,
+            Some(20),
             "running",
-            "Conectando con Google Colab",
-            Some("Verificando sesión remota en Ubuntu WSL…".to_owned()),
+            phase_title,
+            Some(phase_detail),
         );
         let sessions_out = run_wsl_colab(&["sessions".to_owned()]).await?;
         let has_session = sessions_out.lines().any(|line| {
@@ -3160,13 +3480,14 @@ async fn execute_healops_colab_training(
         let dataset_wsl = to_wsl_path(dataset_path)?;
         let trainer_wsl = to_wsl_path(&trainer_path)?;
 
+        let (phase_title, phase_detail) = training_phase_island_copy(3);
         state.emit_training_progress(
             run_id,
-            2,
-            Some(30),
+            3,
+            Some(35),
             "running",
-            "Subiendo dataset a Colab",
-            Some("Transfiriendo dataset balanceado y script de entrenamiento…".to_owned()),
+            phase_title,
+            Some(phase_detail),
         );
         // Upload balanced stratified dataset and trainer script to Colab VM
         run_wsl_colab(&[
@@ -3187,13 +3508,14 @@ async fn execute_healops_colab_training(
         ])
         .await?;
 
+        let (phase_title, phase_detail) = training_phase_island_copy(3);
         state.emit_training_progress(
             run_id,
             3,
             Some(45),
             "running",
-            "Preparando entorno Colab",
-            Some("Verificando dependencias ONNX y scikit-learn…".to_owned()),
+            phase_title,
+            Some(phase_detail),
         );
         // Ensure ML, ONNX, and Hugging Face dataset dependencies are available on the Colab VM
         let deps_script = state.artifacts_dir.join("_colab_ensure_deps.py");
@@ -3213,13 +3535,14 @@ async fn execute_healops_colab_training(
         ])
         .await?;
 
+        let (phase_title, phase_detail) = training_phase_island_copy(4);
         state.emit_training_progress(
             run_id,
             4,
             Some(65),
             "running",
-            "Entrenando modelos en Colab",
-            Some("Ejecutando Random Forest de diagnóstico y predicción…".to_owned()),
+            phase_title,
+            Some(phase_detail),
         );
         // Run training on Colab VM
         let launcher_script = state.artifacts_dir.join("_colab_run_healops.py");
@@ -3246,13 +3569,14 @@ async fn execute_healops_colab_training(
         .await?;
         tracing::info!(run_id = %run_id, output = %train_out.trim(), "Colab remote training finished");
 
+        let (phase_title, phase_detail) = training_phase_island_copy(5);
         state.emit_training_progress(
             run_id,
             5,
             Some(85),
             "running",
-            "Descargando artefactos ONNX",
-            Some("Obteniendo modelos entrenados y manifiesto…".to_owned()),
+            phase_title,
+            Some(phase_detail),
         );
         // Download trained ONNX artifacts and manifest directly into artifacts_dir
         let mut downloaded = 0usize;
@@ -3310,8 +3634,8 @@ async fn execute_healops_colab_training(
             6,
             None,
             "error",
-            "Error en entrenamiento Colab",
-            Some(humanize_colab_error(raw_err)),
+            "Error en entrenamiento",
+            Some(colab_error_island_detail(raw_err).to_owned()),
         );
     }
     result
@@ -3397,6 +3721,15 @@ async fn run_colab_wsl_training(
     let bg_state = state.clone();
     let bg_run_id = run_id.clone();
     tokio::spawn(async move {
+        let (phase_title, phase_detail) = training_phase_island_copy(1);
+        bg_state.emit_training_progress(
+            &bg_run_id,
+            1,
+            Some(10),
+            "running",
+            phase_title,
+            Some(phase_detail),
+        );
         let (csv_bytes, total_rows, class_count) =
             build_balanced_stratified_dataset(&bg_state).await;
         set_colab_run_phase(
@@ -3457,6 +3790,15 @@ async fn run_colab_wsl_training(
                     Some("Recargando artefactos ONNX…".to_owned()),
                     "running",
                 );
+                let (phase_title, phase_detail) = training_phase_island_copy(6);
+                bg_state.emit_training_progress(
+                    &bg_run_id,
+                    6,
+                    Some(95),
+                    "running",
+                    phase_title,
+                    Some(phase_detail),
+                );
                 bg_state.reload_onnx_models();
                 set_colab_run_phase(
                     &bg_state,
@@ -3470,10 +3812,8 @@ async fn run_colab_wsl_training(
                     6,
                     Some(100),
                     "success",
-                    "Modelo ONNX actualizado",
-                    Some(format!(
-                        "{total_rows} muestras balanceadas activadas en inferencia."
-                    )),
+                    "Modelo actualizado",
+                    Some("ONNX activo".to_owned()),
                 );
                 format!(
                     "Entrenamiento {bg_run_id} completado ({total_rows} muestras balanceadas y estratificadas)."
@@ -3621,7 +3961,7 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
     }
     let in_flight_guard = RetrainingInFlightGuard(state.retraining_in_flight.clone());
 
-    let (csv_bytes, total_rows, _class_count) = build_balanced_stratified_dataset(state).await;
+    let (csv_bytes, _total_rows, _class_count) = build_balanced_stratified_dataset(state).await;
     if integrations.drive_configured() {
         let upload_res =
             upload_csv_to_google_drive(&state.http_client, &integrations, &csv_bytes).await;
@@ -3639,13 +3979,18 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
         let doctor = run_colab_doctor_cmd().await;
         if !doctor.ready {
             let msg = "Requiere autorizar Google Colab en Ajustes → Modelo IA.".to_owned();
+            let island_detail = if doctor.tools_ready && !doctor.adc_valid {
+                "Sesión de Colab expirada"
+            } else {
+                "Revisa Colab"
+            };
             state.emit_training_progress(
                 &run_id,
                 1,
                 None,
                 "error",
-                "Reentrenamiento pendiente",
-                Some(msg.clone()),
+                "Error en entrenamiento",
+                Some(island_detail.to_owned()),
             );
             let mut guard = state.inner.write();
             guard.retraining_schedule.last_status = Some(msg);
@@ -3653,15 +3998,14 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
             return;
         }
 
+        let (phase_title, phase_detail) = training_phase_island_copy(1);
         state.emit_training_progress(
             &run_id,
             1,
             Some(10),
             "running",
-            "Reentrenamiento automático",
-            Some(format!(
-                "Iniciando Colab WSL con {total_rows} muestras balanceadas…"
-            )),
+            phase_title,
+            Some(phase_detail),
         );
         let bg_state = state.clone();
         let bg_run_id = run_id.clone();
@@ -3678,6 +4022,15 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
             .await
             {
                 Ok(_) => {
+                    let (phase_title, phase_detail) = training_phase_island_copy(6);
+                    bg_state.emit_training_progress(
+                        &bg_run_id,
+                        6,
+                        Some(95),
+                        "running",
+                        phase_title,
+                        Some(phase_detail),
+                    );
                     bg_state.reload_onnx_models();
                     let ok_msg =
                         format!("Entrenamiento automático {bg_run_id} completado en Colab WSL.");
@@ -3686,8 +4039,8 @@ async fn maybe_run_scheduled_retraining(state: &TrainingHttpState) {
                         6,
                         Some(100),
                         "success",
-                        "Modelo ONNX actualizado",
-                        Some(ok_msg.clone()),
+                        "Modelo actualizado",
+                        Some("ONNX activo".to_owned()),
                     );
                     ok_msg
                 }
@@ -4772,18 +5125,24 @@ async fn report_colab_phase(
         cloned
     };
 
-    let phase_title = updated_run
-        .phases
-        .iter()
-        .find(|p| p.index == payload.phase_index)
-        .map(|p| p.title.clone())
-        .unwrap_or_else(|| format!("Fase {}/6", payload.phase_index));
     let ws_state = if payload.status == "failed" || payload.status == "error" {
         "error"
     } else if payload.phase_index == 6 && payload.status == "completed" {
         "success"
     } else {
         "running"
+    };
+    let (phase_title, phase_detail) = match ws_state {
+        "error" => {
+            let detail = payload
+                .summary
+                .as_deref()
+                .map(colab_error_island_detail)
+                .unwrap_or("Revisa Colab");
+            ("Error en entrenamiento", detail.to_owned())
+        }
+        "success" => ("Modelo actualizado", "ONNX activo".to_owned()),
+        _ => training_phase_island_copy(payload.phase_index),
     };
     let progress = ((u16::from(payload.phase_index) * 100) / 6).min(100) as u8;
     state.emit_training_progress(
@@ -4792,7 +5151,7 @@ async fn report_colab_phase(
         Some(progress),
         ws_state,
         phase_title,
-        payload.summary.clone(),
+        Some(phase_detail),
     );
 
     (StatusCode::OK, Json(updated_run)).into_response()

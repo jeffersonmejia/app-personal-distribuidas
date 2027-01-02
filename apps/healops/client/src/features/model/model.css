@@ -41,6 +41,111 @@ html[data-color-scheme='dark'] .model-top-samples {
   color: #a1a1aa;
 }
 
+/* Compact Apple HIG iOS Switch for Model Activation in Top Bar */
+.model-policy-switch-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.model-policy-switch-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #64748b;
+  user-select: none;
+  transition: color 160ms ease;
+}
+
+.model-policy-switch-label.is-active {
+  color: #0f172a;
+}
+
+html[data-color-scheme='dark'] .model-policy-switch-label {
+  color: #8e8e93;
+}
+
+html[data-color-scheme='dark'] .model-policy-switch-label.is-active {
+  color: #f8fafc;
+}
+
+.model-ios-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: 0;
+  border-radius: 9999px;
+  background: rgb(120 120 128 / 26%);
+  box-shadow: inset 0 0 0 0.5px rgb(15 23 42 / 10%);
+  cursor: pointer;
+  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-color-scheme='dark'] .model-ios-switch {
+  background: rgb(120 120 128 / 38%);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 10%);
+}
+
+.model-ios-switch.is-checked {
+  background: var(--status-ok, #34c759);
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 5%);
+}
+
+html[data-color-scheme='dark'] .model-ios-switch.is-checked {
+  background: var(--status-ok, #30d158);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 8%);
+}
+
+.model-ios-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1.5px 4px rgb(0 0 0 / 20%), 0 0.5px 1px rgb(0 0 0 / 12%);
+  transform: translateX(0);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 160ms ease;
+  pointer-events: none;
+}
+
+.model-ios-switch.is-checked .model-ios-switch-thumb {
+  transform: translateX(16px);
+}
+
+.model-ios-switch:active:not(:disabled) .model-ios-switch-thumb {
+  width: 21px;
+}
+
+.model-ios-switch.is-checked:active:not(:disabled) .model-ios-switch-thumb {
+  transform: translateX(13px);
+}
+
+.model-ios-switch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(var(--app-accent-rgb, 0 122 255) / 30%);
+}
+
+.model-ios-switch:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.model-ios-switch.is-loading {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-ios-switch,
+  .model-ios-switch-thumb {
+    transition: none;
+  }
+}
+
 .model-top-bar .training-schedule-island,
 .model-top-bar .training-train-pill {
   background: #ffffff;
@@ -92,7 +197,6 @@ html[data-color-scheme='dark'] .model-top-bar .training-schedule-island.is-expan
    Solid HIG cards (no distracting glass/blur on content or form cards)
    ============================================================================ */
 
-.model-page .training-live-card,
 .model-page .training-metric-card,
 .model-page .training-usage-card,
 .model-page .model-integration-card,
@@ -104,7 +208,6 @@ html[data-color-scheme='dark'] .model-top-bar .training-schedule-island.is-expan
   -webkit-backdrop-filter: none;
 }
 
-html[data-color-scheme='dark'] .model-page .training-live-card,
 html[data-color-scheme='dark'] .model-page .training-metric-card,
 html[data-color-scheme='dark'] .model-page .training-usage-card,
 html[data-color-scheme='dark'] .model-page .model-integration-card,
@@ -119,18 +222,60 @@ html[data-color-scheme='dark'] .model-page .setup-card {
    ============================================================================ */
 
 .model-page .training-full-stage {
-  gap: 1.15rem;
+  gap: 0.9rem;
 }
 
-.model-page .training-live-card {
-  padding: 0.95rem 1.35rem;
-  border-radius: 1.25rem;
+.model-page .training-bento-grid {
+  gap: 0.85rem;
 }
 
 .model-page .training-metric-card,
 .model-page .training-usage-card {
-  padding: 1.4rem 1.5rem;
-  border-radius: 1.5rem;
+  padding: 1.05rem 1.15rem;
+  border-radius: 1.35rem;
+}
+
+.model-page .training-metric-card {
+  gap: 0.6rem;
+}
+
+.model-page .training-usage-card {
+  gap: 0.55rem;
+}
+
+.model-page .training-vchart-col {
+  gap: 0.25rem;
+}
+
+.model-page .training-vchart-bar-wrap {
+  height: 5.5rem;
+}
+
+.model-page .training-infer-dual {
+  gap: 0.55rem;
+}
+
+.model-page .training-infer-ring-card {
+  gap: 0.3rem;
+}
+
+.model-page .training-infer-ring {
+  width: 4.9rem;
+  height: 4.9rem;
+}
+
+.model-page .training-cm-table {
+  border-spacing: 0.26rem;
+}
+
+.model-page .training-cm-table th {
+  padding: 0.22rem 0.42rem;
+}
+
+.model-page .training-cm-table td {
+  min-width: 3.9rem;
+  padding: 0.5rem 0.68rem;
+  border-radius: 0.62rem;
 }
 
 .model-page .training-section-kicker {
@@ -151,6 +296,315 @@ html[data-color-scheme='dark'] .model-page .training-section-kicker {
 
 html[data-color-scheme='dark'] .model-page .training-cm-sub {
   color: #a1a1aa;
+}
+
+/* F1 & Inference Card Header, Inline Threshold Footer & Chart Guide Lines */
+.model-page .training-metric-card.is-f1-card,
+.model-page .training-metric-card.is-infer-card {
+  position: relative;
+}
+
+.model-page .training-metric-card:has(.ios-select-wrap.is-open) {
+  z-index: 30;
+}
+
+.model-page .model-f1-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.model-page .model-f1-card-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  min-width: 0;
+}
+
+.model-page .model-f1-rules-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: 9999px;
+  background: rgb(15 23 42 / 7%);
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 620;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+html[data-color-scheme='dark'] .model-page .model-f1-rules-pill {
+  background: rgb(255 255 255 / 11%);
+  color: #a1a1aa;
+}
+
+.model-page .model-card-threshold-footer {
+  display: grid;
+  gap: 0.48rem;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgb(15 23 42 / 7%);
+}
+
+html[data-color-scheme='dark'] .model-page .model-card-threshold-footer {
+  border-top-color: rgb(255 255 255 / 9%);
+}
+
+.model-page .model-card-threshold-footer .health-threshold-slider-wrap {
+  width: 100%;
+  margin-top: 0;
+}
+
+.model-page .training-cm-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgb(15 23 42 / 7%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-cm-footer {
+  border-top-color: rgb(255 255 255 / 9%);
+}
+
+.model-page .training-cm-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  color: #475569;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cm-stat {
+  color: #a1a1aa;
+}
+
+.model-page .training-cm-stat .sf-icon {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+html[data-color-scheme='dark'] .model-page .training-cm-stat .sf-icon {
+  color: #8e8e93;
+}
+
+.model-page .model-card-threshold-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.model-page .model-card-threshold-label {
+  font-size: 0.72rem;
+  font-weight: 580;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-color-scheme='dark'] .model-page .model-card-threshold-label {
+  color: #a1a1aa;
+}
+
+.model-page .model-card-threshold-item .ios-select-trigger {
+  min-height: 1.85rem;
+  min-width: 4.65rem;
+  padding: 0.16rem 0.58rem;
+  font-size: 0.74rem;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+}
+
+.model-page .model-card-threshold-item .ios-select-menu {
+  min-width: 6.25rem;
+  z-index: 35;
+}
+
+.model-page .training-bento-grid.is-diag-wide .model-card-threshold-footer {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.42rem;
+}
+
+/* Training performance skeleton (matches 3-card metrics row + usage chart) */
+.model-page .training-skeleton-card {
+  min-height: 13.75rem;
+}
+
+.model-page .training-skeleton-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.model-page .training-skeleton-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  justify-items: center;
+  gap: 0.85rem;
+  padding: 0.5rem 0.5rem 0.25rem;
+  margin: auto 0;
+}
+
+.model-page .training-skeleton-bar-col {
+  display: grid;
+  justify-items: center;
+  gap: 0.42rem;
+}
+
+.model-page .training-skeleton-rings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  gap: 0.75rem;
+  margin: auto 0;
+}
+
+.model-page .training-skeleton-ring-col {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+}
+
+.model-page .training-skeleton-matrix {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: auto 0;
+}
+
+.model-page .training-skeleton-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding-top: 0.72rem;
+  border-top: 1px solid rgb(15 23 42 / 7%);
+}
+
+html[data-color-scheme='dark'] .model-page .training-skeleton-footer {
+  border-top-color: rgb(255 255 255 / 9%);
+}
+
+.model-page .training-skeleton-usage {
+  gap: 0.9rem;
+}
+
+/* F1 bar chart threshold lines, paused state, and below-threshold amber highlight */
+.model-page .training-vchart-bar-wrap {
+  position: relative;
+}
+
+.model-page .model-f1-threshold-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 0;
+  border-top: 2px dashed var(--status-ok, #248a3d);
+  filter: drop-shadow(0 0 1.5px rgb(255 255 255 / 85%));
+  pointer-events: none;
+  transition: bottom 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
+}
+
+.model-page .model-f1-threshold-line.is-missed {
+  border-top-color: var(--status-warn, #d97706);
+}
+
+.model-page .model-f1-threshold-line.is-secondary {
+  opacity: 0.78;
+}
+
+html[data-color-scheme='dark'] .model-page .model-f1-threshold-line {
+  border-top-color: var(--status-ok, #30d158);
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 75%));
+}
+
+html[data-color-scheme='dark'] .model-page .model-f1-threshold-line.is-missed {
+  border-top-color: var(--status-warn, #ff9f0a);
+}
+
+/* Under colorblind themes where --status-ok shifts to blue/teal and could clash with app accent, use crisp high-contrast neutral */
+html[data-vision-theme='protanopia'] .model-page .model-f1-threshold-line.is-met,
+html[data-vision-theme='tritanopia'] .model-page .model-f1-threshold-line.is-met {
+  border-top-color: #0f172a;
+}
+
+html[data-vision-theme='protanopia'][data-color-scheme='dark'] .model-page .model-f1-threshold-line.is-met,
+html[data-vision-theme='tritanopia'][data-color-scheme='dark'] .model-page .model-f1-threshold-line.is-met {
+  border-top-color: #ffffff;
+}
+
+.model-page .training-vchart.is-paused .training-vchart-bar,
+.model-page .training-vchart-merged.is-paused .training-vchart-merged-layer,
+.model-page .training-infer-dual.is-paused .training-infer-arc {
+  opacity: 0.38;
+}
+
+.model-page .training-infer-arc.is-over-limit {
+  stroke: var(--status-warn, #ff9f0a);
+}
+
+.model-page .training-infer-arc.is-secondary.is-over-limit {
+  stroke: rgb(var(--status-warn-rgb, 255 159 10) / 76%);
+}
+
+.model-page .training-infer-ring-card.is-over-limit .training-infer-value {
+  color: var(--status-warn-text, #b45309);
+}
+
+html[data-color-scheme='dark'] .model-page .training-infer-ring-card.is-over-limit .training-infer-value {
+  color: var(--status-warn-text, #fbbf24);
+}
+
+.model-page .training-vchart-bar.is-below-threshold,
+.model-page .training-vchart-merged-layer.is-below-threshold {
+  background: var(--status-warn, #ff9f0a);
+}
+
+.model-page .training-vchart-bar.is-secondary.is-below-threshold,
+.model-page .training-vchart-merged-layer.is-secondary.is-below-threshold {
+  background: rgb(var(--status-warn-rgb, 255 159 10) / 72%);
+}
+
+.model-page .training-vchart-col.is-below-threshold .training-vchart-val {
+  color: var(--status-warn-text, #b45309);
+}
+
+.model-page .training-vchart-swatch.is-below-threshold {
+  background: var(--status-warn, #ff9f0a);
+}
+
+.model-page .training-vchart-legend-item.is-below-threshold strong {
+  color: var(--status-warn-text, #b45309);
+}
+
+.model-page .model-f1-below-tag {
+  font-size: 0.66rem;
+  font-weight: 660;
+  letter-spacing: -0.005em;
+  color: var(--status-warn-text, #b45309);
+  white-space: nowrap;
+}
+
+html[data-color-scheme='dark'] .model-page .training-vchart-col.is-below-threshold .training-vchart-val,
+html[data-color-scheme='dark'] .model-page .training-vchart-legend-item.is-below-threshold strong,
+html[data-color-scheme='dark'] .model-page .model-f1-below-tag {
+  color: var(--status-warn-text, #fbbf24);
 }
 
 /* Homologated Apple HIG time-range segmented control (matches Resumen) */
@@ -844,7 +1298,6 @@ html[data-color-scheme='dark'] .model-page .model-integration-save-btn:disabled 
    High-contrast vision theme overrides (Light & Dark)
    ============================================================================ */
 
-html[data-vision-theme='high-contrast'] .model-page .training-live-card,
 html[data-vision-theme='high-contrast'] .model-page .training-metric-card,
 html[data-vision-theme='high-contrast'] .model-page .training-usage-card,
 html[data-vision-theme='high-contrast'] .model-page .model-integration-card,
@@ -856,6 +1309,45 @@ html[data-vision-theme='high-contrast'] .model-page .setup-card {
 
 html[data-vision-theme='high-contrast'] .model-top-samples {
   color: #0f172a;
+}
+
+html[data-vision-theme='high-contrast'] .model-policy-switch-label {
+  color: #334155;
+}
+
+html[data-vision-theme='high-contrast'] .model-policy-switch-label.is-active {
+  color: #0b0f19;
+}
+
+html[data-vision-theme='high-contrast'] .model-ios-switch {
+  box-shadow: inset 0 0 0 1.5px rgb(15 23 42 / 46%);
+}
+
+html[data-vision-theme='high-contrast'] .model-ios-switch.is-checked {
+  box-shadow: inset 0 0 0 1.5px rgb(15 23 42 / 32%);
+}
+
+html[data-vision-theme='high-contrast'] .model-page .model-f1-rules-pill {
+  background: #f1f5f9;
+  border: 1px solid rgb(15 23 42 / 34%);
+  color: #0f172a;
+}
+
+html[data-vision-theme='high-contrast'] .model-page .model-card-threshold-footer,
+html[data-vision-theme='high-contrast'] .model-page .training-skeleton-footer {
+  border-top-color: rgb(15 23 42 / 30%);
+}
+
+html[data-vision-theme='high-contrast'] .model-page .model-card-threshold-label {
+  color: #1e293b;
+}
+
+html[data-vision-theme='high-contrast'] .model-page .model-f1-threshold-line.is-met {
+  border-top: 2px dashed var(--status-ok, #1a7f37);
+}
+
+html[data-vision-theme='high-contrast'] .model-page .model-f1-threshold-line.is-missed {
+  border-top: 2px dashed var(--status-warn, #b45309);
 }
 
 html[data-vision-theme='high-contrast'] .model-top-bar .training-schedule-island,
@@ -887,7 +1379,6 @@ html[data-vision-theme='high-contrast'] .model-page .model-integration-footer {
   background: #f6f8fa;
 }
 
-html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-live-card,
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-metric-card,
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-usage-card,
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-integration-card,
@@ -899,6 +1390,45 @@ html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .s
 
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-top-samples {
   color: #f8fafc;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-policy-switch-label {
+  color: #d4d4d8;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-policy-switch-label.is-active {
+  color: #ffffff;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-ios-switch {
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 44%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-ios-switch.is-checked {
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 32%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-f1-rules-pill {
+  background: #161b22;
+  border: 1px solid rgb(255 255 255 / 36%);
+  color: #f8fafc;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-card-threshold-footer,
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .training-skeleton-footer {
+  border-top-color: rgb(255 255 255 / 32%);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-card-threshold-label {
+  color: #e4e4e7;
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-f1-threshold-line.is-met {
+  border-top: 2px dashed var(--status-ok, #26cd4d);
+}
+
+html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-page .model-f1-threshold-line.is-missed {
+  border-top: 2px dashed var(--status-warn, #fbbf24);
 }
 
 html[data-vision-theme='high-contrast'][data-color-scheme='dark'] .model-top-bar .training-schedule-island,

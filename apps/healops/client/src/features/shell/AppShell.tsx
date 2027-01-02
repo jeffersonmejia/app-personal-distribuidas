@@ -798,13 +798,20 @@ export function AppShell() {
         : lastTrainingEvent.state === 'success'
           ? 'green'
           : 'accent'
+    const fallbackTitle =
+      lastTrainingEvent.state === 'error'
+        ? 'Error al entrenar'
+        : lastTrainingEvent.state === 'success'
+          ? 'Modelo actualizado'
+          : 'Entrenando modelo'
+    const title = lastTrainingEvent.title?.trim() || fallbackTitle
     const detail =
-      lastTrainingEvent.detail ??
+      lastTrainingEvent.detail?.trim() ||
       `Fase ${lastTrainingEvent.phaseIndex} de ${lastTrainingEvent.totalPhases}`
     dispatchIslandActivity({
       id: `training-${lastTrainingEvent.runId}`,
       icon: 'cpu',
-      title: lastTrainingEvent.title,
+      title,
       detail,
       progress: lastTrainingEvent.progress,
       tone,
