@@ -1,0 +1,35 @@
+# Copy this file to terraform.tfvars and replace placeholder values.
+# Never commit terraform.tfvars or real credentials to Git.
+
+project_name = "healops"
+environment  = "prod"
+location     = "eastus2"
+
+# Leave empty to use ARM_SUBSCRIPTION_ID from the environment.
+subscription_id = ""
+
+# Cost guardrail for Azure for Students (~60 USD monthly budget).
+monthly_budget_usd  = 55
+budget_alert_emails = ["operator@example.com"]
+
+# PostgreSQL Flexible Server (Burstable B1ms, 32 GiB storage).
+postgres_sku_name       = "B_Standard_B1ms"
+postgres_version        = "16"
+postgres_storage_mb     = 32768
+postgres_database_name  = "aiops"
+postgres_admin_username = "healopsadmin"
+# Set postgres_admin_password via environment variable instead of storing it in plain text:
+#   $env:TF_VAR_postgres_admin_password = "replace-with-strong-password"
+
+# HealOps Container Apps (Consumption plan).
+container_image_server      = "ghcr.io/healops/server:latest"
+container_image_client      = "ghcr.io/healops/client:latest"
+enable_client_container_app = false
+server_min_replicas         = 0
+server_max_replicas         = 2
+server_cpu                  = 0.5
+server_memory               = "1Gi"
+server_port                 = 8080
+
+app_env     = "production"
+config_mode = "FALSE"

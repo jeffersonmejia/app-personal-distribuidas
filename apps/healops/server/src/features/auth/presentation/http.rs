@@ -520,11 +520,24 @@ impl AccessTokenVerifier for Hs256TokenVerifier {
 pub struct AuthHttpState {
     api: Arc<dyn AuthHttpApi>,
     verifier: Arc<dyn AccessTokenVerifier>,
+    quota_guard: Option<Arc<crate::features::workspaces::QuotaGuard>>,
 }
 
 impl AuthHttpState {
     pub fn new(api: Arc<dyn AuthHttpApi>, verifier: Arc<dyn AccessTokenVerifier>) -> Self {
-        Self { api, verifier }
+        Self {
+            api,
+            verifier,
+            quota_guard: None,
+        }
+    }
+
+    pub fn with_quota_guard(
+        mut self,
+        quota_guard: Arc<crate::features::workspaces::QuotaGuard>,
+    ) -> Self {
+        self.quota_guard = Some(quota_guard);
+        self
     }
 }
 
@@ -681,6 +694,16 @@ struct AccessTokenResponse {
     username: String,
     role: &'static str,
     module_permissions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace_slug: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    onboarding_status: Option<crate::features::auth::domain::OnboardingStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_tier: Option<crate::features::auth::domain::PlanTier>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1083,7 +1106,7 @@ async fn login(
                     client_ip.as_deref(),
                 )
                 .await;
-            session_response(session, id)
+            session_response(session, id, state.quota_guard.as_ref()).await
         }
         Err(error) => ApiError::from_auth(error, id).into_response(),
     }
@@ -1101,7 +1124,7 @@ async fn refresh(State(state): State<AuthHttpState>, headers: HeaderMap) -> Resp
         return ApiError::invalid_authentication(id).into_response();
     };
     match state.api.refresh(&token, id).await {
-        Ok(session) => session_response(session, id),
+        Ok(session) => session_response(session, id, state.quota_guard.as_ref()).await,
         Err(error) => ApiError::from_auth(error, id).into_response(),
     }
 }
@@ -1549,6 +1572,8 @@ pub async fn require_csrf(request: Request<Body>, next: Next) -> Response {
             | axum::http::Method::TRACE
     ) || (method == axum::http::Method::POST && path == "/api/v1/auth/bootstrap")
         || (method == axum::http::Method::POST && path.starts_with("/api/v1/training/colab/"))
+        || (method == axum::http::Method::POST && path == "/api/v1/billing/webhooks/paypal")
+        || path.starts_with("/api/v1/setup/")
     {
         return next.run(request).await;
     }
@@ -1563,7 +1588,15 @@ pub fn csrf_is_valid(headers: &HeaderMap) -> bool {
     validate_csrf(headers, Uuid::nil()).is_ok()
 }
 
-fn session_response(session: AuthSession, id: Uuid) -> Response {
+async fn session_response(
+    session: AuthSession,
+    id: Uuid,
+    quota_guard: Option<&Arc<crate::features::workspaces::QuotaGuard>>,
+) -> Response {
+    let access = match quota_guard {
+        Some(guard) => guard.resolve_user_access(session.user.id).await.ok(),
+        None => None,
+    };
     let response = AccessTokenResponse {
         access_token: session.access_token.value,
         token_type: "Bearer",
@@ -1572,6 +1605,11 @@ fn session_response(session: AuthSession, id: Uuid) -> Response {
         username: session.user.username,
         role: role_name(session.user.role),
         module_permissions: session.user.module_permissions,
+        workspace_id: access.as_ref().and_then(|item| item.workspace_id),
+        workspace_name: access.as_ref().and_then(|item| item.workspace_name.clone()),
+        workspace_slug: access.as_ref().and_then(|item| item.workspace_slug.clone()),
+        onboarding_status: access.as_ref().map(|item| item.onboarding_status),
+        plan_tier: access.as_ref().map(|item| item.plan_tier),
     };
     json_with_correlation_and_cookie(
         StatusCode::OK,

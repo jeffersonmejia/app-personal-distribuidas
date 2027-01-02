@@ -400,6 +400,10 @@ export type AppModuleKey =
   | 'management'
   | 'settings'
 
+export type OnboardingStatus = 'PENDING_WORKSPACE' | 'PENDING_PLAN' | 'ACTIVE'
+
+export type PlanTier = 'FREE' | 'PRO'
+
 export interface AccessTokenResponse {
   accessToken: string
   tokenType: 'Bearer'
@@ -408,6 +412,98 @@ export interface AccessTokenResponse {
   username: string
   role: UserRole
   modulePermissions?: AppModuleKey[] | null
+  workspaceId?: string | null
+  workspaceName?: string | null
+  workspaceSlug?: string | null
+  onboardingStatus?: OnboardingStatus
+  planTier?: PlanTier
+  avatarUrl?: string | null
+  email?: string | null
+}
+
+export interface OnboardingStateResponse {
+  userId: string
+  username: string
+  displayName: string
+  email: string
+  emailVerified: boolean
+  avatarUrl: string
+  onboardingStatus: OnboardingStatus
+  workspaceId: string | null
+  workspaceName: string | null
+  workspaceSlug: string | null
+  planTier: PlanTier
+  subscriptionStatus: 'APPROVAL_PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'SUSPENDED' | 'EXPIRED'
+  cancelAtPeriodEnd: boolean
+  currentPeriodEnd: string | null
+}
+
+export interface PlanQuotaSummary {
+  planTier: PlanTier
+  maxApplications: number
+  maxServices: number
+  maxCustomRules: number | null
+  maxLabVus: number
+  chaosLabEnabled: boolean
+  mlDiagnosisEnabled: boolean
+  autoRemediationEnabled: boolean
+  telegramEnabled: boolean
+  retentionDays: number
+}
+
+export interface BillingCheckoutResponse {
+  subscriptionId: string
+  approvalUrl: string
+  status: string
+}
+
+export interface BillingVerifyResponse {
+  verified: boolean
+  status: string
+  planTier: PlanTier
+  onboardingStatus: OnboardingStatus
+  currentPeriodEnd: string | null
+}
+
+export interface OAuthProvidersResponse {
+  googleEnabled: boolean
+  githubEnabled: boolean
+  localFallbackEnabled: boolean
+}
+
+export type SetupSectionId = 'ml' | 'google' | 'github' | 'paypal' | 'cloud'
+
+export interface SetupSecretItem {
+  key: string
+  label: string
+  category: 'ml' | 'google' | 'github' | 'paypal' | 'azure' | 'aws' | 'general'
+  configured: boolean
+  source: 'env' | 'database' | 'none'
+  maskedPreview: string | null
+  required: boolean
+  sensitive: boolean
+}
+
+export interface SetupSectionStatus {
+  id: SetupSectionId
+  title: string
+  configured: boolean
+  activeProvider?: string | null
+  secrets: SetupSecretItem[]
+}
+
+export interface SetupOverviewResponse {
+  configMode: boolean
+  appEnv: string
+  sections: SetupSectionStatus[]
+}
+
+export interface SetupSelfTestResponse {
+  section: SetupSectionId
+  ok: boolean
+  provider: string
+  message: string
+  checkedAt: string
 }
 
 export interface ActiveSession {

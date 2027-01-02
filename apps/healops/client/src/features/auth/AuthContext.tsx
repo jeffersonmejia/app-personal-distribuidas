@@ -1,7 +1,13 @@
 /* oxlint-disable react/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, loadCsrfToken, login as apiLogin, logout as apiLogout, restoreSession } from '../../shared/api/client'
-import type { AccessTokenResponse, AppModuleKey, UserRole } from '../../shared/api/contracts'
+import type {
+  AccessTokenResponse,
+  AppModuleKey,
+  OnboardingStatus,
+  PlanTier,
+  UserRole,
+} from '../../shared/api/contracts'
 
 export const ALL_APP_MODULES: readonly AppModuleKey[] = [
   'overview',
@@ -50,6 +56,13 @@ export interface AuthSession {
   username: string
   role: UserRole
   modulePermissions?: AppModuleKey[] | null
+  workspaceId?: string | null
+  workspaceName?: string | null
+  workspaceSlug?: string | null
+  onboardingStatus?: OnboardingStatus
+  planTier?: PlanTier
+  avatarUrl?: string | null
+  email?: string | null
   expiresAtMs: number
 }
 
@@ -177,6 +190,13 @@ function toSession(value: AccessTokenResponse): AuthSession {
     username: value.username,
     role: value.role,
     modulePermissions: value.modulePermissions ?? null,
+    workspaceId: value.workspaceId ?? null,
+    workspaceName: value.workspaceName ?? null,
+    workspaceSlug: value.workspaceSlug ?? null,
+    onboardingStatus: value.onboardingStatus ?? 'ACTIVE',
+    planTier: value.planTier ?? 'FREE',
+    avatarUrl: value.avatarUrl ?? null,
+    email: value.email ?? null,
     expiresAtMs: Date.now() + value.expiresInSeconds * 1_000,
   }
 }
